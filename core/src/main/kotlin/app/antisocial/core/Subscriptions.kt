@@ -411,6 +411,7 @@ object CrossPosts {
      * grouping. These portable checks do not assert common account control. */
     fun articlePreviewCollection(posts:List<Post>):Boolean=SharedArticlePreviews.accepts(posts)
     fun articlePreviewKeys(posts:List<Post>):Set<String> = SharedArticlePreviews.previewKeys(posts)
+    fun illustratedArticleCollection(posts:List<Post>):Boolean=IllustratedArticles.accepts(posts)
     fun carriedRecordingCollection(posts:List<Post>):Boolean=CarriedRecording.accepts(posts)
     /** Portable proof for an exact declared recording and its already-matching
      * caption editions. Sharing stays distinct from original authorship. Every
@@ -1323,6 +1324,8 @@ object CrossPosts {
         if(distance>WINDOW.toULong())return false
         if(quotedCreditContext(a,b)&&AnnouncementEditions.composeQuotedCredits(listOf(a.post,b.post))!=null)return true
         if(!repeated&&acronymReferenceFusion(listOf(a.post,b.post))!=null)return true
+        if(!repeated&&distance<=600_000uL&&!a.truncated&&!b.truncated&&
+            RecordingAnnouncements.compose(listOf(a.post,b.post))!=null)return true
         if(!repeated&&distance<=600_000uL&&fieldCaptionMatch(a,b,sameMedia))return true
         if(!repeated&&distance<=600_000uL&&headingMatch(a,b,sameMedia))return true
         // Linked publishers often make a small literal wording edit while
@@ -1478,6 +1481,7 @@ object CrossPosts {
             if(terms.size in 3..19&&key.length<120)add("text:"+key)
         }
         if(row.owner!=null)AnnouncementHeadings.key(row.post)?.let {add("heading:${row.owner}:$it")}
+        if(row.owner!=null)RecordingAnnouncements.anchor(row.post)?.let {add("recording-caption:${row.owner}:$it")}
         if(row.owner!=null)ResourceAnnouncements.key(row.post)?.let {add("resource-tail:${row.owner}:"+it.length+":"+it.hashCode())}
         speaker(row.post)?.let {subject->(row.curator ?: repeatAccount)?.let {add("speaker:$it:$subject")}}
         CrossPostFusion.candidateAnchors(row.post).forEach {
@@ -1730,7 +1734,8 @@ object CrossPosts {
         val pictures=CuratedImageReposts.collect(quotations,::curatedImageCollection,checkpoint)
         val declared=DeclaredVideo.collect(pictures,::declaredRecordingCollection,checkpoint)
         val articles=SharedArticlePreviews.collect(declared,owners,checkpoint)
-        val carried=CarriedRecording.collect(articles,owners,checkpoint)
+        val illustrated=IllustratedArticles.collect(articles,owners,checkpoint)
+        val carried=CarriedRecording.collect(illustrated,owners,checkpoint)
         return (if(sharedFootage==null)carried else SharedVideoCollections.collect(carried,owners,sharedFootage,checkpoint))
             .sortedWith(compareByDescending<PostGroup> {it.primary.publishedAt ?: Long.MIN_VALUE}.thenBy {originalKey(it.primary)})
     }

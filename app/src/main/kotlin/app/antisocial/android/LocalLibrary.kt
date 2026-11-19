@@ -91,7 +91,7 @@ class LocalLibrary(private val repo: Repository) {
         val contentCopies=CrossPosts.sameContentCopies(roots,repo.images.identities::same)
         val declared=CrossPosts.declaredRecordingCollection(roots)||CrossPosts.carriedRecordingCollection(roots)
         val curatedImage=CrossPosts.curatedImageCollection(roots)
-        val article=CrossPosts.articlePreviewCollection(roots)
+        val article=CrossPosts.articlePreviewCollection(roots)||CrossPosts.illustratedArticleCollection(roots)
         val quotation=QuotedSources.accepts(roots)
         val footage by lazy(LazyThreadSafetyMode.NONE){VideoFootage.collection(roots)}
         val gallery=CrossPosts.galleryCollection(roots,repo.images.identities::same)

@@ -11,7 +11,7 @@ internal object SharedArticlePreviews {
     private fun eligible(post:Post)=!post.preview&&post.parentId==null&&post.recoveredArchive==null&&
         post.body.length.toLong()+post.title.length<=16_384&&post.publishedAt?.let {it>0}==true&&post.media.isNotEmpty()&&
         SocialLinkHosts.platform(post.canonicalUrl)==post.platform&&ContentIdentity.key(post.platform,post.canonicalUrl).startsWith("post:")
-    private fun article(raw:String):String? {
+    internal fun article(raw:String):String? {
         if(raw.length !in 1..4096||raw.any(Char::isISOControl)||CrossPosts.opaqueLink(raw)||SocialLinkHosts.platform(raw)!=null)return null
         val url=raw.toHttpUrlOrNull()?.takeIf {it.isHttps&&it.port==443&&it.username.isEmpty()&&it.password.isEmpty()&&it.query==null&&it.fragment==null&&AutomaticLinks.mayRead(it)} ?: return null
         val parts=url.pathSegments.filter(String::isNotEmpty)

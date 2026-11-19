@@ -1,5 +1,24 @@
 # Attachment collections
 
+## Linked recording captions and illustrated articles (0.38.118)
+
+Recording announcements from linked publishers can share a card when the same
+complete sentence surrounds an exactly spelled name or its concatenated handle,
+and the editions end with a brief watch prompt. A single middle initial can be
+absent from the handle. The originals must arrive within ten minutes and include
+a video. Each name, prompt and supplied link retains its source path. Distinct
+recordings and previews remain selectable.
+
+An illustrated article can collect closely timed copies from linked publishers
+when the literal headline and detailed whole-image observations agree. The
+caption can differ by a newspaper quote wrapper or an explicit Read footer.
+A link-only X post can join when the exact recorded article matches the
+illustrated announcement and a nearby pictured edition comes from the same X
+account. Competing links or images prevent that proof. The card shows the headline
+and picture once. Original captions, links, discussions and source image
+editions stay accessible, including in saved copies. The image route needs local
+decoder observations from the captured images before it can qualify them.
+
 ## Exact recording carriers and article previews (0.38.117)
 
 An exact approved progressive recording URL can arrive inside posts from several
