@@ -6,6 +6,7 @@ Call the donor Darwin in product language, documentation and user-facing updates
 anti social must run on stock, unrooted Android. Do not require root, ADB, a custom ROM,
 or privileged system installation for any user-facing feature.
 
+Start with [the engineering guide](docs/README.md) for development tasks.
 For architecture and review, start with docs/ARCHITECTURE.md and docs/REVIEWING.md.
 They connect the app-wide Tor setting, shared gateway, source pools, worker boundaries
 and dated validation; follow those paths when assessing an individual component.

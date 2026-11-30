@@ -125,6 +125,7 @@ Public-source access varies. A login wall, an empty frontend and unavailable com
 ### For the curious and the builders
 
 - [Reader guide](docs/READER_GUIDE.md)
+- [Engineering guide](docs/README.md)
 - [Architecture and protection layers](docs/ARCHITECTURE.md)
 - [Review the implementation and its evidence](docs/REVIEWING.md)
 - [Related-account discovery](docs/ADJACENT_DISCOVERY.md)
