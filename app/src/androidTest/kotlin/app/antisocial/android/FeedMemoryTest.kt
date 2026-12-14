@@ -643,15 +643,28 @@ class FeedMemoryTest {
             LaunchedEffect(state) {state.snapTo(1f)}
             ReaderPull(state,current.value,androidx.compose.ui.Modifier)
         }}}
-        for(line in bank) {
+        val metrics=StringBuilder()
+        val clipped=mutableListOf<String>()
+        for((number,line) in bank.withIndex()) {
             ui.runOnIdle {current.value=line}
             val layout=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             ui.onNodeWithTag("Feed refresh line").assertTextEquals(line)
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult){it(layout)}
             val result=layout.single()
-            assertFalse(line,result.hasVisualOverflow)
-            assertEquals(line,line.length,result.getLineEnd(result.lineCount-1,visibleEnd=true))
+            val bounds=ui.onNodeWithTag("Feed refresh line").fetchSemanticsNode().boundsInRoot
+            val pill=ui.onNodeWithTag("Feed refresh indicator").fetchSemanticsNode().boundsInRoot
+            // Compare visible glyph extents to the real, clipped node, including
+            // both ends of centered lines. Allow one physical pixel of rounding.
+            val fits= !result.didOverflowHeight && bounds.height+1>=result.size.height &&
+                bounds.left>=pill.left && bounds.right<=pill.right && (0 until result.lineCount).all { i->
+                    !result.isLineEllipsized(i) && result.getLineLeft(i)>=-1f && result.getLineRight(i)<=bounds.width+1
+                } && result.getLineEnd(result.lineCount-1,visibleEnd=true)==line.length
+            metrics.appendLine("$line · ${result.size} · $bounds · paragraph ${result.multiParagraph.width} × ${result.multiParagraph.height} · overflow=${result.hasVisualOverflow} · fits=$fits")
+            if(number==0 || line==bank.maxBy {it.length} || !fits && clipped.isEmpty())evidence("pull-line-$number")
+            if(!fits)clipped+=line
         }
+        File(requireNotNull(ui.activity.getExternalFilesDir("validation")),"pull-layout.txt").writeText(metrics.toString())
+        assertTrue("Clipped refresh lines: $clipped",clipped.isEmpty())
     }
 
     @Test fun userRefreshShowsThePullMascotAndFinishedBatchKeepsAStableNudge() {
