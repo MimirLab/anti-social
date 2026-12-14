@@ -237,9 +237,11 @@ private fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     PullToRefreshDefaults.IndicatorBox(
         state = state, isRefreshing = refreshing, containerColor = BrandInk, shape = CircleShape,
-        modifier = modifier.width((252 * fontScale).dp).height((24 + 32 * fontScale).dp).testTag("Feed refresh indicator")
+        modifier = modifier.width((252 * fontScale).dp).height((24 + 32 * fontScale).dp)
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        // The outer box is the unshifted pull target. Track the visible pill
+        // inside its translation so the label and artwork share coordinates.
+        Row(Modifier.fillMaxSize().testTag("Feed refresh indicator").padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
             val clock = if (refreshing) cycle(1700, .25f) else null
             Canvas(Modifier.size(36.dp)

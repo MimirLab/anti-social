@@ -661,7 +661,8 @@ class FeedMemoryTest {
                 (0 until result.lineCount).all { i->
                     !result.isLineEllipsized(i) && result.getLineRight(i)-result.getLineLeft(i)<=bounds.width+1
                 } && result.getLineEnd(result.lineCount-1,visibleEnd=true)==line.length
-            metrics.appendLine("$line · ${result.size} · $bounds · paragraph ${result.multiParagraph.width} × ${result.multiParagraph.height} · overflow=${result.hasVisualOverflow} · fits=$fits")
+            val widths=(0 until result.lineCount).map {result.getLineRight(it)-result.getLineLeft(it)}
+            metrics.appendLine("$line · ${result.size} · $bounds · pill $pill · widths $widths · fits=$fits")
             if(number==0 || line==bank.maxBy {it.length} || !fits && clipped.isEmpty())evidence("pull-line-$number")
             if(!fits)clipped+=line
         }
