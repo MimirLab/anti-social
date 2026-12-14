@@ -293,14 +293,17 @@ class SearchFeedTest {
         val vm=model {query->SearchFeed(query,discover={started.complete(Unit);page.await()},read={error("No hydration")})}
         try {
             val sample=InstrumentationRegistry.getArguments().getString("antisocialMotionFrames")=="true"
+            val destination=if(sample)repo.routes.search(Platform.X,"doomscrolling") else target
             if(sample)ui.mainClock.autoAdvance=false
-            show(vm)
+            show(vm,destination)
             ui.waitUntil(10_000){started.isCompleted}
             ui.mainClock.advanceTimeBy(600)
             ui.onNodeWithTag("Slop press",useUnmergedTree=true).assertIsDisplayed()
             ui.onNodeWithText("Stop").assertIsDisplayed()
             ui.onNodeWithTag("Search loading placeholder").assertDoesNotExist()
-            val heading=ui.onNodeWithText(target.identity).fetchSemanticsNode().boundsInRoot
+            val heading=ui.onNodeWithText(destination.identity).fetchSemanticsNode().boundsInRoot
+            val firstStop=ui.onNodeWithText("Stop").fetchSemanticsNode()
+            assertEquals(firstStop.size.height.toFloat(),firstStop.boundsInRoot.height,1f)
             evidence("search-first-wait")
             // Optional one-loop replay on a disposable emulator. No live source data.
             if(sample)repeat(57){frame->
@@ -312,7 +315,7 @@ class SearchFeedTest {
             ui.waitUntil(10_000){vm.screen.value.page?.posts?.size==1&&!vm.screen.value.loading}
             ui.onNodeWithText(post(1).body).assertIsDisplayed()
             ui.onNodeWithTag("Slop press",useUnmergedTree=true).assertDoesNotExist()
-            assertEquals(heading,ui.onNodeWithText(target.identity).fetchSemanticsNode().boundsInRoot)
+            assertEquals(heading,ui.onNodeWithText(destination.identity).fetchSemanticsNode().boundsInRoot)
             evidence("search-first-post")
         }finally {ui.mainClock.autoAdvance=true;clean(vm)}
     }

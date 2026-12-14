@@ -146,9 +146,9 @@ private fun DrawScope.panel(x: Float, y: Float, w: Float, h: Float, r: Float, fi
 
 // The same little machine peeks out of the pull gesture. Eyes track the paper
 // and a quick blink covers the change of direction.
-private fun DrawScope.face(t: Float) {
-    drawLine(BrandInk, Offset(0f, -13f), Offset(0f, -21f), 2.8f)
-    drawCircle(BrandInk, 4.6f, Offset(0f, -22f))
+private fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
+    drawLine(antenna, Offset(0f, -13f), Offset(0f, -21f), 2.8f)
+    drawCircle(antenna, 4.6f, Offset(0f, -22f))
     drawCircle(Coral, 2.55f, Offset(0f, -22f))
     panel(-24f, -15f, 48f, 31f, 11f, BrandMint, BrandInk)
     drawRoundRect(BrandInk, Offset(-18f, -9f), Size(36f, 19f), CornerRadius(7f))
@@ -177,7 +177,7 @@ private fun DrawScope.face(t: Float) {
                 val turn = clock?.value ?: (state.distanceFraction.coerceIn(0f, 1f) * .33f)
                 translate(center.x, center.y + 2.dp.toPx()) {
                     rotate(if (refreshing) wave(turn) * 6f else -15f + turn * 45f, Offset.Zero) {
-                        scale(size.width / 55f, pivot = Offset.Zero) { face(turn) }
+                        scale(size.width / 55f, pivot = Offset.Zero) { face(turn, BrandMint) }
                     }
                 }
             }
@@ -191,24 +191,27 @@ private fun DrawScope.face(t: Float) {
 
 /** Likes in, plain posts out. All shapes are local and the loop has no cut. */
 @Composable private fun SlopPress() {
-    val clock = cycle(2850, .505f)
+    val clock = cycle(2850, 0f)
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
     Box(Modifier.widthIn(max = 246.dp).fillMaxWidth().aspectRatio(2.2f).testTag("Slop press").drawWithCache {
+        // Older Android renderers cache paths at their unscaled size. Start with
+        // a large outline so a sparkle never becomes an enlarged 2 x 2 texture.
         val sparkle = Path().apply {
-            moveTo(0f, -1f)
-            quadraticTo(0f, 0f, 1f, 0f)
-            quadraticTo(0f, 0f, 0f, 1f)
-            quadraticTo(0f, 0f, -1f, 0f)
-            quadraticTo(0f, 0f, 0f, -1f)
+            moveTo(0f, -48f)
+            quadraticTo(0f, 0f, 48f, 0f)
+            quadraticTo(0f, 0f, 0f, 48f)
+            quadraticTo(0f, 0f, -48f, 0f)
+            quadraticTo(0f, 0f, 0f, -48f)
         }
         val heart = Path().apply {
-            moveTo(0f, 9f)
-            cubicTo(-20f, -5f, -6f, -14f, 0f, -6f)
-            cubicTo(6f, -14f, 20f, -5f, 0f, 9f)
+            moveTo(0f, 36f)
+            cubicTo(-80f, -20f, -24f, -56f, 0f, -24f)
+            cubicTo(24f, -56f, 80f, -20f, 0f, 36f)
         }
         onDrawBehind {
-            val t = clock.value
+            // Put both the incoming like and outgoing post in the first frame.
+            val t = (clock.value + .51f) % 1f
             scale(size.width / 242f, pivot = Offset.Zero) {
                 // A moving belt with three rollers on either side of the press.
                 panel(12f, 78f, 218f, 17f, 9f, MintShade, ink)
@@ -223,7 +226,7 @@ private fun DrawScope.face(t: Float) {
                     scale(appear, pivot = Offset.Zero) {
                         rotate(-10f * (1f - t), Offset.Zero) {
                             panel(-19f, -15f, 38f, 29f, 9f, Coral, ink)
-                            drawPath(heart, BrandInk)
+                            scale(.25f, pivot = Offset.Zero) { drawPath(heart, BrandInk) }
                         }
                     }
                 }
@@ -250,7 +253,7 @@ private fun DrawScope.face(t: Float) {
                 drawCircle(BrandInk, 3f, Offset(150f, 92f))
                 for (side in -1..1 step 2) {
                     translate(121f + side * 60f, 19f + side * 3f) {
-                        scale(9f + side * 2.5f * wave(t), pivot = Offset.Zero) { drawPath(sparkle, accent) }
+                        scale((9f + side * 2.5f * wave(t)) / 48f, pivot = Offset.Zero) { drawPath(sparkle, accent) }
                     }
                     drawCircle(ink, 2f, Offset(121f + side * 77f, 28f + side * 5f))
                 }
