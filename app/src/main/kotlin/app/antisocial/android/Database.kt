@@ -7,7 +7,22 @@ import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.sqlite.db.SimpleSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
-private const val LIBRARY_SEARCH_SQL="SELECT d.* FROM local_documents d JOIN local_documents_fts ON d.rowid=local_documents_fts.rowid WHERE local_documents_fts MATCH :match AND ((:includeSaved AND d.kind='saved') OR (:includeHistory AND d.kind='history')) AND (:collectionId IS NULL OR (d.kind='saved' AND EXISTS (SELECT 1 FROM saved_collections c WHERE c.ownerKey=d.ownerKey AND c.collectionId=:collectionId))) GROUP BY d.kind,d.ownerKey ORDER BY d.sortAt DESC,d.ownerKey,d.entryKey LIMIT MIN(200,MAX(0,:limit))"
+// A GROUP BY over d.* can return a different original on different Android
+// versions. Prefer the combined view when the root matches. Otherwise open
+// the first indexed matching edition or reply, even within one platform.
+private const val LIBRARY_SEARCH_SQL="""
+    SELECT result.* FROM local_documents result WHERE result.rowid IN (
+        SELECT COALESCE(MIN(CASE WHEN d.entryKey=d.ownerKey THEN d.rowid END), MIN(d.rowid))
+        FROM local_documents d JOIN local_documents_fts ON d.rowid=local_documents_fts.rowid
+        WHERE local_documents_fts MATCH :match
+        AND ((:includeSaved AND d.kind='saved') OR (:includeHistory AND d.kind='history'))
+        AND (:collectionId IS NULL OR (d.kind='saved' AND EXISTS (
+            SELECT 1 FROM saved_collections c WHERE c.ownerKey=d.ownerKey AND c.collectionId=:collectionId
+        )))
+        GROUP BY d.kind,d.ownerKey
+    )
+    ORDER BY result.sortAt DESC,result.ownerKey,result.entryKey LIMIT MIN(200,MAX(0,:limit))
+"""
 /** Only fixed SQL and parameter names enter this compiler. All words remain
  * bound MATCH arguments; original ownership/scope/collection limits are shared. */
 internal fun librarySearchPaths(paths:List<String>,includeSaved:Boolean=true,includeHistory:Boolean=false,collectionId:String?=null,limit:Int=200,excluded:List<String> = emptyList()):SupportSQLiteQuery {

@@ -108,6 +108,21 @@ class LocalLibraryMigrationTest {
             assertTrue(dao.allRetainedHistory().isEmpty());assertEquals(2,dao.allDocuments().size)
         }finally {db.close()}
     }
+    @Test fun sharedWordsPreferTheRootAndUniqueWordsOpenTheMatchingEdition()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,AntiSocialDatabase::class.java).build()
+        try {
+            val dao=db.dao()
+            // Put the primary in the middle so neither first nor last row wins by accident.
+            dao.putDocument(document(entry="first",body="Shared workshop copper"))
+            dao.putDocument(document(body="Shared workshop"))
+            dao.putDocument(document(entry="last",body="Shared workshop cobalt"))
+            for((word,entry) in listOf("shared" to "saved","copper" to "first","cobalt" to "last")) {
+                val match=requireNotNull(LocalSearch.query(word))
+                assertEquals(entry,dao.searchDocuments(match).first().single().entryKey)
+                assertEquals(entry,dao.searchDocumentPaths(librarySearchPaths(listOf(match))).first().single().entryKey)
+            }
+        }finally {db.close()}
+    }
     @Test fun conceptAndPluralPathsRunOnTheRealFtsIndexWhileQuotedNamesStayExact()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,AntiSocialDatabase::class.java).build()
         try {
