@@ -2,7 +2,11 @@
 package app.antisocial.android
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,12 +19,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -58,6 +65,62 @@ import kotlin.math.sin
 }
 
 private fun wave(turns: Float) = sin(turns * (2 * PI).toFloat())
+
+// Purely visual. Never gate a result, the live accessibility state or a Stop
+// action on this. The effect only exists while a different state is pending.
+@Composable internal fun <T> settledStatus(target: T, waitMs: Long): T {
+    var shown by remember { mutableStateOf(target) }
+    if (shown != target) LaunchedEffect(target, waitMs) {
+        delay(waitMs)
+        shown = target
+    }
+    return shown
+}
+
+/** Roll one line out as the next arrives. Avoid a blank frame or a double exposure. */
+@Composable internal fun ReaderStatusLabel(
+    text: String, modifier: Modifier = Modifier, content: @Composable (String) -> Unit
+) {
+    if (!motionEnabled()) {
+        Box(modifier) { content(text) }
+        return
+    }
+    AnimatedContent(text, modifier.clipToBounds(), transitionSpec = {
+        (slideInVertically(tween(185)) { it } togetherWith slideOutVertically(tween(185)) { -it }).using(null)
+    }, contentAlignment = Alignment.CenterStart, label = "Activity label") { content(it) }
+}
+
+/** Moving dots settle into the three vertices of a tick, in the same footprint. */
+@Composable internal fun ReaderActivityMark(
+    working: Boolean, modifier: Modifier, color: Color = MaterialTheme.colorScheme.primary
+) {
+    val motion = motionEnabled()
+    val amount = if (motion) animateFloatAsState(if (working) 1f else 0f,
+        tween(240, easing = FastOutSlowInEasing), label = "Activity check") else null
+    val moving by remember(amount) { derivedStateOf { (amount?.value ?: 0f) > 0f } }
+    val clock = if (moving || working) cycle(1250, .27f) else null
+    Canvas(if (working) modifier.progressSemantics() else modifier) {
+        val t = amount?.value ?: if (working) 1f else 0f
+        val unit = size.minDimension
+        val phase = clock?.value ?: 0f
+        fun point(index: Int, x: Float, y: Float): Offset {
+            val arc = wave(phase - index * .14f).coerceAtLeast(0f)
+            return Offset(unit * (x + (.15f + index * .35f - x) * t),
+                unit * (y + (.59f - .26f * arc * arc - y) * t))
+        }
+        val start = point(0, .14f, .52f)
+        val bend = point(1, .39f, .76f)
+        val end = point(2, .86f, .25f)
+        val radius = unit * (.072f + .033f * t)
+        if (t < 1f) {
+            drawLine(color, start, bend, radius * 2f * (1f - t))
+            drawLine(color, bend, end, radius * 2f * (1f - t))
+        }
+        drawCircle(color, radius, start)
+        drawCircle(color, radius, bend)
+        drawCircle(color, radius, end)
+    }
+}
 
 /** Three bouncing rollers for secondary work. Color and opacity stay steady. */
 @Composable internal fun ReaderDots(
@@ -161,13 +224,20 @@ private fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ReaderPull(state: PullToRefreshState, refreshing: Boolean, modifier: Modifier) {
+@Composable internal fun ReaderPull(state: PullToRefreshState, line: String?, modifier: Modifier) {
+    val refreshing = line != null
     val raised by remember(state) { derivedStateOf { state.distanceFraction > 0f } }
     if (!raised && !refreshing) return
+    // This composition leaves once the pill is hidden. Hold the same artwork
+    // through retraction instead of flashing the pre-release instruction again.
+    var lastLine by remember(state) { mutableStateOf(line) }
+    if (line != null && line != lastLine) SideEffect { lastLine = line }
+    val caption = line ?: lastLine
     val ready by remember(state) { derivedStateOf { state.distanceFraction >= 1f } }
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     PullToRefreshDefaults.IndicatorBox(
         state = state, isRefreshing = refreshing, containerColor = BrandInk, shape = CircleShape,
-        modifier = modifier.width(184.dp).height(48.dp).testTag("Feed refresh indicator")
+        modifier = modifier.width((252 * fontScale).dp).height((24 + 32 * fontScale).dp).testTag("Feed refresh indicator")
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
@@ -182,9 +252,10 @@ private fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
                 }
             }
             Spacer(Modifier.width(7.dp))
-            Text(when { refreshing -> "Checking for slop…"; ready -> "Let go already!"; else -> "Pull for more" },
-                color = Cream, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(caption ?: if (ready) "Let go already!" else "Pull for more",
+                modifier = Modifier.testTag("Feed refresh line"), textAlign = TextAlign.Center,
+                color = Cream, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

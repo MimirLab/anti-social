@@ -624,6 +624,36 @@ class FeedMemoryTest {
         }finally {release.complete(Unit);runBlocking {withTimeout(10_000){repo.feedRefresh.first {!it.running}}}}
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun refreshLinesShuffleWithoutRepeatsAndFitTheActualPill() {
+        val bank=RefreshCopy.lines
+        val deck=RefreshCopy(kotlin.random.Random(19))
+        assertTrue(bank.size>=50 && "Checking for slop…" in bank)
+        assertEquals(bank.size,bank.distinct().size)
+        var last:String?=null
+        repeat(20) {
+            val cycle=List(bank.size){deck.next()}
+            assertNotEquals(last,cycle.first())
+            assertEquals(bank.toSet(),cycle.toSet())
+            last=cycle.last()
+        }
+        val current=mutableStateOf(bank.first())
+        ui.runOnUiThread {ui.activity.setContent {ReaderTheme(false) {
+            val state=androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+            LaunchedEffect(state) {state.snapTo(1f)}
+            ReaderPull(state,current.value,androidx.compose.ui.Modifier)
+        }}}
+        for(line in bank) {
+            ui.runOnIdle {current.value=line}
+            val layout=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            ui.onNodeWithTag("Feed refresh line").assertTextEquals(line)
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult){it(layout)}
+            val result=layout.single()
+            assertFalse(line,result.hasVisualOverflow)
+            assertEquals(line,line.length,result.getLineEnd(result.lineCount-1,visibleEnd=true))
+        }
+    }
+
     @Test fun userRefreshShowsThePullMascotAndFinishedBatchKeepsAStableNudge() {
         repo.prefs.mentionLookups=false;repo.prefs.communityComments=false
         val account=follow();val rows=posts(2);val started=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
@@ -644,13 +674,17 @@ class FeedMemoryTest {
             val viewport=ui.onNodeWithTag("Feed pull to refresh").fetchSemanticsNode().boundsInRoot
             val progress=ui.onNodeWithTag("Feed refresh indicator").fetchSemanticsNode().boundsInRoot
             assertTrue("The native refresh indicator is clearly visible over the feed",progress.height>=36*ui.activity.resources.displayMetrics.density&&progress.top>=viewport.top)
-            ui.onNodeWithText("Checking for slop…").assertIsDisplayed()
+            val caption=ui.onNodeWithTag("Feed refresh line").assertIsDisplayed()
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
+            assertTrue(caption in RefreshCopy.lines)
+            ui.mainClock.advanceTimeBy(2_000)
+            ui.onNodeWithTag("Feed refresh line").assertTextEquals(caption)
             ui.onNodeWithContentDescription("Refreshing feed").assertIsDisplayed()
             evidence("manual-refresh-native-progress")
             release.complete(Unit)
             ui.waitUntil(10_000){!repo.feedRefresh.value.running}
             ui.waitUntil(5_000){ui.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and hasAnyAncestor(hasTestTag("Feed refresh indicator"))).fetchSemanticsNodes().isEmpty()}
-            ui.onNodeWithText("Checking for slop…").assertDoesNotExist()
+            ui.onNodeWithText(caption).assertDoesNotExist()
             ui.onNodeWithTag("Combined feed").performScrollToNode(hasTestTag("Feed caught up"))
             ui.onNodeWithText("Caught up").assertIsDisplayed()
             val line=ui.onNodeWithTag("Feed batch nudge").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]

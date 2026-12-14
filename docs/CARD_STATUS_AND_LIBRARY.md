@@ -1,9 +1,24 @@
 # Card activity and saved discoveries — 0.36.0-rc6
 
-Cards show a small, fixed-size status: **Updating…** while an owned job is
-running or queued, and **Ready** when none is outstanding. Tapping it explains
-the current work and makes clear that the reader can keep browsing. Ready means
-no current background update; it does not certify exhaustive source coverage.
+Cards show **Updating…** when an owned job is running or queued and **Ready**
+when none is outstanding. Tapping the badge explains the current work. Ready
+describes background activity and makes no claim about source coverage.
+
+### Display timing in 0.38.121
+
+The card opens in its current state. Subsequent jobs get 140 ms to finish
+before the badge rolls into Updating. The badge waits for 450 ms of quiet
+before returning to Ready or the broader Searching state. A new job during
+that gap cancels the pending transition. This keeps a handoff between image,
+name and archive work from flashing a checkmark. A different card, a review
+action or a comparison pause resets the presentation. Taps and accessibility
+state use live work throughout. Turning off Android motion leaves the timing
+in place and switches the artwork to static poses.
+
+Each accepted manual refresh draws one line from a shuffled, in-memory set
+shared by the feeds. The line stays with that refresh through retraction.
+Automatic checks, rejected pulls and recomposition consume no lines. The
+completion message remains separate and follows source coverage.
 
 Status follows existing work. It starts no probes, downloads, model calls or
 polling timers. Its in-memory leases are released on completion, failure and

@@ -334,7 +334,9 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                     Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                             if(state.loading)ReaderDots(Modifier.padding(end=10.dp).size(18.dp))
-                            Text(repo.publicText(if(state.loading)state.progress.ifBlank {"Updating this page…"}else "Showing the last loaded page · ${state.error}"),Modifier.weight(1f),fontSize=12.sp,maxLines=3)
+                            val message=repo.publicText(if(state.loading)state.progress.ifBlank {"Updating this page…"}else "Showing the last loaded page · ${state.error}")
+                            val shown=key(state.target,state.loading){settledStatus(message,140L)}
+                            Text(shown,Modifier.weight(1f),fontSize=12.sp,maxLines=3)
                             TextButton(onClick={if(state.loading)vm.stopLoading()else vm.refresh()}){Text(if(state.loading)"Stop"else "Retry")}
                         }
                     }

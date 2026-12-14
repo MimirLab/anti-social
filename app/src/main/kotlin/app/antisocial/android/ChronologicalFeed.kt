@@ -83,7 +83,7 @@ internal fun coalesceFeedRows(rows:List<FrozenFeedRow>,counterparts:Map<String,L
 }
 private data class FeedRestore(val row: Int,val offset: Int,val exact: Boolean)
 private data class FeedContent(val aliases: Set<String>,val text: List<String>,val media: Set<String>)
-private data class ManualFeedRefresh(val generation: Long,val before: List<FeedContent>)
+private data class ManualFeedRefresh(val generation: Long,val before: List<FeedContent>,val line: String)
 private data class FeedBodyChanges(val rows:List<FrozenFeedRow>,val available:Map<String,Post>,val counterparts:Map<String,List<Post>>,
     val sources:Set<String>,val captions:Set<String>,val details:Set<String>,val regroup:Boolean)
 internal data class FeedDetailsDraft(val row:FrozenFeedRow,val window:List<Post>,val groups:Map<String,List<Post>>,val replacement:FrozenFeedRow) {
@@ -337,7 +337,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             scope.launch {snackbar.showSnackbar("Still checking sources. Your loaded posts are ready to read.")}
             return
         }
-        manualRefresh=ManualFeedRefresh(refresh.generation,content(frozen))
+        manualRefresh=ManualFeedRefresh(refresh.generation,content(frozen),RefreshCopy.session.next())
         (onRefresh ?: {vm.refresh()})()
     }
     fun accept(jump: Boolean,startBatch: Boolean=true) {
@@ -558,15 +558,27 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(start=16.dp,end=4.dp).testTag("Feed toolbar"),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title,fontSize=17.sp,lineHeight=22.sp,letterSpacing=(-0.35).sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    // Counts can scroll, but the work indicator must stay in view even on narrow screens.
+                    // Dense toolbars have room for the animated mark or the word,
+                    // not both. Keep the action and its description in either case.
+                    val working=settledStatus(updating,if(updating)140L else 450L) && state.error==null && (updating||pending==0)
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Row(Modifier.weight(1f,fill=false).readerScroll(MaterialTheme.colorScheme.surface).then(if(incoming)Modifier.testTag("Feed incoming banner")else Modifier),verticalAlignment=Alignment.CenterVertically) {
                             Text(if(incoming){when {staged>0&&returned>0->"$staged new · $returned available";staged>0->"$staged new · $unread unread";returned>0->"$returned available · $unread unread";else->"Post updates ready"}}else "$fresh new · ${unread-fresh} unread",fontSize=11.sp,lineHeight=16.sp,color=if(incoming)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Feed unread summary"))
-                            if(updating||pending>0||state.loading||nearbyNotice!=null||state.error!=null)Text(if(updating)" · updating"else if(pending>0)" · $pending pending"else " · status",fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,modifier=Modifier.testTag("Feed check summary").clickable {showSources=true})
+                            val check=when {
+                                working && !canContinue && manualRefresh==null -> " · updating"
+                                updating || working -> null
+                                pending>0 -> " · $pending pending"
+                                state.loading || nearbyNotice!=null || state.error!=null -> " · status"
+                                else -> null
+                            }
+                            if(check!=null)ReaderStatusLabel(check,Modifier.testTag("Feed check summary").clickable {showSources=true}) {
+                                Text(it,fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                            }
                         }
-                        if(updating&&manualRefresh==null) {
+                        if(working&&manualRefresh==null) {
                             Spacer(Modifier.width(4.dp))
-                            ReaderDots(Modifier.size(14.dp).testTag("Feed background refresh indicator"))
+                            ReaderDots(Modifier.size(14.dp).testTag("Feed background refresh indicator")
+                                .semantics { contentDescription="Updating feed" }.clickable { showSources=true })
                         }
                     }
                 }
@@ -596,7 +608,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         // Full native feedback belongs to an explicit refresh. Background
         // progress stays in the fixed toolbar, above the reading card.
         PullToRefreshBox(isRefreshing=manualRefresh!=null,state=pullState,onRefresh={requestRefresh()},
-            indicator={ReaderPull(pullState, manualRefresh!=null, Modifier.align(Alignment.TopCenter))},
+            indicator={ReaderPull(pullState, manualRefresh?.line, Modifier.align(Alignment.TopCenter))},
             modifier=Modifier.weight(1f).fillMaxWidth().testTag("Feed pull to refresh")) {
         ArchiveListViewport(list) {
             LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag(if(grouped)"Combined feed"else "Following feed"),contentPadding=PaddingValues(start=12.dp,end=12.dp,top=10.dp,bottom=24.dp+with(density){endFillPx.toDp()}),verticalArrangement=Arrangement.spacedBy(12.dp)) {

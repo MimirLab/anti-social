@@ -105,8 +105,11 @@ import java.time.format.DateTimeFormatter
         }
         if(state.mode!=LocalSearchMode.POSTS&&state.area!=null)Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=20.dp).testTag("Local search progress"),verticalAlignment=Alignment.CenterVertically) {
             val busy=state.loading||state.enriching
-            if(busy)ReaderDots(Modifier.size(18.dp).then(if(state.enriching)Modifier.testTag("Enriching discovery details")else Modifier))else Icon(Icons.Rounded.Check,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(when(state.phase){LocalSearchPhase.FINDING->"Finding public information…";LocalSearchPhase.ENRICHING->"Adding details…";LocalSearchPhase.COMPLETE->"Search complete";LocalSearchPhase.STOPPED->"Search stopped";LocalSearchPhase.IDLE->"Ready to search"},Modifier.weight(1f).padding(start=8.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            ReaderActivityMark(busy,Modifier.size(18.dp).then(if(state.enriching)Modifier.testTag("Enriching discovery details")else Modifier))
+            val phase=when(state.phase){LocalSearchPhase.FINDING->"Finding public information…";LocalSearchPhase.ENRICHING->"Adding details…";LocalSearchPhase.COMPLETE->"Search complete";LocalSearchPhase.STOPPED->"Search stopped";LocalSearchPhase.IDLE->"Ready to search"}
+            ReaderStatusLabel(phase,Modifier.weight(1f).padding(start=8.dp)) {
+                Text(it,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if(busy)TextButton(onClick=controller::stop){Text("Stop")}
         }
         state.message?.let {Text(it,Modifier.padding(horizontal=20.dp,vertical=8.dp).testTag("Discovery status"),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}

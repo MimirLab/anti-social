@@ -6,13 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
@@ -34,24 +35,54 @@ internal fun eventWorkKeys(value:LocalEvent):Set<String> = buildSet {
     add(eventWorkKey(value.id));(value.urls+value.evidence.map {it.sourceUrl}).forEach {addAll(localSourceWorkKeys(it))}
 }
 
+private enum class CardPhase(val caption: String, val working: Boolean = false) {
+    READY("Ready"), UPDATING("Updating…", true), SEARCHING("Searching…", true),
+    AVAILABLE("New details"), PAUSED("Paused")
+}
+
 @Composable internal fun CardActivity(work:CardWork,keys:Set<String>,tag:String,compact:Boolean=false,discoveryPending:Boolean=false,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null) {
-    val flow=remember(work,keys){work.activity(keys)}
-    val tasks by flow.collectAsStateWithLifecycle(remember(work,keys) {work.active.value.filter {task->keys.any {it in task.keys}}.map {it.label}.distinct().sorted()})
+    // A reused slot must not render the previous owner's tasks, even for one frame.
+    val tasks=key(work,keys) {
+        val flow=remember {work.activity(keys)}
+        flow.collectAsStateWithLifecycle(remember {work.active.value.filter {task->keys.any {it in task.keys}}.map {it.label}.distinct().sorted()}).value
+    }
     var details by remember(tag){mutableStateOf(false)}
     var inspectedPause by remember(tag){mutableStateOf<VideoComparisonPause?>(null)}
     val dialogPause=comparisonPause ?: inspectedPause
     val busy=tasks.isNotEmpty()
     val updateReady=onShowUpdate!=null
-    // A fixed footprint avoids changing card geometry when status changes.
-    Row(Modifier.width(88.dp).heightIn(min=if(compact)22.dp else 44.dp).testTag("Card activity $tag")
-        .background(if(updateReady)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-        .semantics {stateDescription=if(busy)"Updating"else if(updateReady)"New details ready"else if(discoveryPending)"Searching"else comparisonPause?.shortLabel ?: "Ready"}
-        .clickable(role=Role.Button,onClickLabel=if(updateReady)"Review captured details"else "Inspect card activity"){inspectedPause=comparisonPause;details=true},
-        horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
-        if(busy||discoveryPending)ReaderDots(Modifier.size(14.dp))
-        else Icon(if(updateReady)Icons.Rounded.ExpandMore else Icons.Rounded.Check,null,Modifier.size(14.dp),tint=if(updateReady)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(4.dp))
-        Text(if(busy)"Updating…"else if(updateReady)"New details"else if(discoveryPending)"Searching…"else comparisonPause?.shortLabel ?: "Ready",fontSize=11.sp,lineHeight=14.sp,color=if(updateReady&&!busy)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+    val phase=when {
+        updateReady -> CardPhase.AVAILABLE
+        busy -> CardPhase.UPDATING
+        discoveryPending -> CardPhase.SEARCHING
+        comparisonPause!=null -> CardPhase.PAUSED
+        else -> CardPhase.READY
+    }
+    val label=if(phase==CardPhase.PAUSED)comparisonPause?.shortLabel ?: phase.caption else phase.caption
+    // Changing the set of editions needn't restart an animation on the same
+    // card. Changing owners or revealing an actionable state must be immediate.
+    key(work,tag,updateReady,phase==CardPhase.PAUSED) {
+        val shown=settledStatus(phase, if (busy) 140L else 450L)
+        // A fixed footprint avoids changing card geometry when status changes.
+        Row(Modifier.width(88.dp).heightIn(min=if(compact)22.dp else 44.dp).testTag("Card activity $tag")
+            .background(if(updateReady)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+            .semantics {stateDescription=if(updateReady)"New details ready"else label.removeSuffix("…")}
+            .clickable(role=Role.Button,onClickLabel=if(updateReady)"Review captured details"else "Inspect card activity"){inspectedPause=comparisonPause;details=true},
+            horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+            // Only the parent announces state. Never announce two labels mid-roll.
+            Row(Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(start=8.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                when {
+                    updateReady -> Icon(Icons.Rounded.ExpandMore,null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.primary)
+                    shown==CardPhase.PAUSED ->
+                        Icon(Icons.Rounded.Pause,null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> ReaderActivityMark(shown.working,Modifier.size(14.dp))
+                }
+                ReaderStatusLabel(if(shown==CardPhase.PAUSED)label else shown.caption) {
+                    Text(it,fontSize=11.sp,lineHeight=14.sp,color=if(updateReady)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                }
+            }
+        }
     }
     if(details)AlertDialog(onDismissRequest={details=false},title={Text(if(busy)"Adding details"else if(updateReady)"New details ready"else if(discoveryPending)"Searching public sources"else if(dialogPause!=null)"Video comparison paused"else "Ready to read")},
         text={Text((if(busy)"Working on: "+tasks.joinToString(", ")+". You can keep reading or move on."+(if(updateReady)" More captured text or media is already ready to show."else "")

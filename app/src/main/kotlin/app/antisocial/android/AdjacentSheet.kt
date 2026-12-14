@@ -90,8 +90,10 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
                 items(platforms,key={it.id}) {p->IconToggleButton(checked=platform==p,onCheckedChange={platform=if(it)p else null},modifier=Modifier.testTag("Related platform ${p.id}")){PlatformMark(p,26.dp)}}
             }
             Row(Modifier.fillMaxWidth().padding(bottom=8.dp).heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(state.loading)ReaderDots(Modifier.size(18.dp))
-                Text(if(state.loading)"Finding public connections…"else "Public connections · Ready",Modifier.weight(1f).padding(start=8.dp),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderActivityMark(state.loading,Modifier.size(18.dp))
+                ReaderStatusLabel(if(state.loading)"Finding public connections…"else "Public connections · Ready",Modifier.weight(1f).padding(start=8.dp)) {
+                    Text(it,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if(!state.loading)IconButton(onClick=onRefresh,modifier=Modifier.size(30.dp)){Icon(Icons.Rounded.Refresh,"Check connections again",Modifier.size(18.dp))}
             }
             LazyColumn(Modifier.weight(1f).testTag("Related accounts"),state=list,verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp)) {
@@ -141,7 +143,7 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
         Column {
             Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 mark();Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text("$source · $count "+if(count==1)"connection"else "connections",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                if(processing)ReaderDots(Modifier.size(14.dp))
+                if(settledStatus(processing,if(processing)140L else 450L))ReaderDots(Modifier.size(14.dp))
             }
             content()
         }
@@ -178,7 +180,7 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
             if(profile.description.isNotBlank())Text(profile.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={expanded=!expanded},modifier=Modifier.weight(1f)){Text(evidence.firstOrNull()?.let(AdjacentDiscovery::reason) ?: "Public connection",maxLines=2)}
-                if(processing)ReaderDots(Modifier.size(13.dp))
+                if(settledStatus(processing,if(processing)140L else 450L))ReaderDots(Modifier.size(13.dp))
             }
             if(group.accounts.size>1)Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) {group.accounts.take(8).forEach {account->IconButton(onClick={onOpen(account)},modifier=Modifier.size(36.dp)){PlatformMark(account.platform,23.dp)}}}
             if(expanded)Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {evidence.forEach {e->

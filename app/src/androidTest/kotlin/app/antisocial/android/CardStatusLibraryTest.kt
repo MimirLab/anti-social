@@ -63,6 +63,71 @@ class CardStatusLibraryTest {
         val dir=File(ui.activity.getExternalFilesDir("validation"),"card-status-library").apply {mkdirs()}
         File(dir,"$name.png").outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};image.recycle()
     }
+    @Test fun briefJobsAndGapsDoNotFlashTheBadgeOrMoveThePost() {
+        val post=Post("status-fixture-press",Platform.X,"https://x.com/workshop/status/14567","The Workshop",
+            "Tonight we’re fixing the internet. Bring a screwdriver.")
+        val id=post.identityKey
+        val key=postWorkKey(post)
+        val sample=InstrumentationRegistry.getArguments().getString("antisocialActivityFrames")=="true"
+        val jobs=mutableListOf<AutoCloseable>()
+        fun begin(label:String)=repo.cardWork.begin(listOf(key),label).also {jobs.add(it)}
+        fun visible(label:String)=ui.onNodeWithText(label,useUnmergedTree=true).assertIsDisplayed()
+        fun advance(ms:Long){ui.mainClock.advanceTimeBy(ms);ui.waitForIdle()}
+        ui.runOnUiThread {ui.activity.setContent {ReaderTheme(false) {
+            Surface(Modifier.fillMaxSize()){PostCard(post,model,false){}}
+        }}}
+        status(id,"Ready")
+        val before=ui.onNodeWithText(post.body).fetchSemanticsNode().boundsInRoot
+        val bounds=ui.onNodeWithTag("Card activity $id").fetchSemanticsNode().boundsInRoot
+        ui.mainClock.autoAdvance=false
+        try {
+            val short=begin("Cached picture")
+            advance(64);status(id,"Updating");visible("Ready")
+            short.close()
+            advance(300);status(id,"Ready");visible("Ready")
+            if(sample)screen("activity-0")
+            val longer=begin("Account name")
+            fun sampleFrames(range:IntRange) {
+                for(i in range) {
+                    advance(48)
+                    if(sample)screen("activity-$i")
+                }
+            }
+            sampleFrames(1..15);visible("Updating…")
+            longer.close()
+            sampleFrames(16..21)
+            // The live job list is empty. The visible label bridges this gap.
+            status(id,"Ready");visible("Updating…")
+            val next=begin("Archive history")
+            sampleFrames(22..35);status(id,"Updating");visible("Updating…")
+            next.close()
+            sampleFrames(36..41);status(id,"Ready");visible("Updating…")
+            sampleFrames(42..55);visible("Ready")
+            assertEquals(bounds,ui.onNodeWithTag("Card activity $id").fetchSemanticsNode().boundsInRoot)
+            assertEquals(before,ui.onNodeWithText(post.body).fetchSemanticsNode().boundsInRoot)
+        }finally {ui.mainClock.autoAdvance=true;jobs.forEach {it.close()}}
+    }
+
+    @Test fun reusingACardSlotNeverCarriesThePreviousOwnersAnimation() {
+        val tag=androidx.compose.runtime.mutableStateOf("one")
+        val work=CardWork()
+        val job=work.begin(listOf("one"),"Picture")
+        ui.runOnUiThread {ui.activity.setContent {ReaderTheme(true) {
+            CardActivity(work,setOf(tag.value),tag.value)
+        }}}
+        status("one","Updating")
+        ui.mainClock.autoAdvance=false
+        try {
+            job.close()
+            ui.mainClock.advanceTimeBy(80)
+            ui.runOnUiThread {tag.value="two"}
+            ui.mainClock.advanceTimeBy(64)
+            status("two","Ready")
+            ui.onNodeWithText("Ready",useUnmergedTree=true).assertIsDisplayed()
+            ui.onNodeWithText("Updating…",useUnmergedTree=true).assertDoesNotExist()
+        }finally {ui.mainClock.autoAdvance=true;job.close()}
+    }
+
     @Test fun onlyTheBusinessWithOutstandingDetailsIsBusyAndCancellationClearsIt() {
         val entered=CompletableDeferred<Unit>();val started=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val blocked=place.copy(id="status-fixture-blocked",name="Second Workshop",address="20 Other Street, Sampleton FL",point=LocalPoint(28.613588,-80.805445),websites=listOf("https://blocked-status-fixture.invalid/"))

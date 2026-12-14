@@ -326,14 +326,18 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
                             SettingsDivider()
                             Destination("Recent blocks",if(blocked.isEmpty())"No blocks recorded this session"else "${blocked.size} recent requests",Icons.Rounded.Block,SettingsPage.BLOCKED,vm)
                         }}
-                        item {Button(onClick={work {repo.refreshFilters();snackbar.showSnackbar(repo.filters.value.message)}},enabled=filters.ready&&!filters.updating,modifier=Modifier.fillMaxWidth()){Text(if(filters.updating)"Updating lists…"else "Update filter lists")}}
+                        item {Button(onClick={work {repo.refreshFilters();snackbar.showSnackbar(repo.filters.value.message)}},enabled=filters.ready&&!filters.updating,modifier=Modifier.fillMaxWidth()){
+                            ReaderStatusLabel(if(filters.updating)"Updating lists…"else "Update filter lists") {Text(it)}
+                        }}
                         item {SettingsNote("Darwin's rules protect links, content and media. Lists are checked daily in the background on Wi-Fi; Android may defer checks. Working protection stays active during updates. Native article reading runs no page scripts. YouTube signature decoding stays within its extractor.")}
                     }
                     SettingsPage.FILTER_LISTS -> {
                         item {SettingsIntro("Choose the lists used for network protection. Changes take effect when you update the lists.")}
                         item {Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(onClick={customList="";customListError=null;addList=true},modifier=Modifier.weight(1f)){Text("Add a list")}
-                            Button(onClick={work {repo.refreshFilters();snackbar.showSnackbar(repo.filters.value.message)}},enabled=filters.ready&&!filters.updating,modifier=Modifier.weight(1f)){Text(if(filters.updating)"Updating…"else "Update lists")}
+                            Button(onClick={work {repo.refreshFilters();snackbar.showSnackbar(repo.filters.value.message)}},enabled=filters.ready&&!filters.updating,modifier=Modifier.weight(1f)){
+                                ReaderStatusLabel(if(filters.updating)"Updating…"else "Update lists") {Text(it)}
+                            }
                         }}
                         items(repo.filterSources,key={it.id}) {source->SettingsGroup {
                             Row(Modifier.fillMaxWidth().toggleable(value=source.id !in values.disabledLists,role=Role.Checkbox,onValueChange={prefs.setList(source.id,it);revision++}).testTag("Filter list ${source.id}").padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
