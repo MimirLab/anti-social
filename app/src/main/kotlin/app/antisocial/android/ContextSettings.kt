@@ -117,7 +117,7 @@ import kotlinx.coroutines.launch
         }
         if(!installed&&language in state.downloads)TextButton(onClick={scope.launch {tools.remove(language)}},enabled=!downloading,modifier=Modifier.testTag("Context remove partial language")){Text("Remove previous or partial download")}
         if(downloading) {
-            LinearProgressIndicator(progress={if(state.total>0)(state.downloaded.toFloat()/state.total).coerceIn(0f,1f)else 0f},modifier=Modifier.fillMaxWidth().testTag("Context language progress"))
+            ReaderTransfer(if(state.total>0) state.downloaded.toFloat()/state.total else null, Modifier.testTag("Context language progress"))
             Text("${tools.label(state.downloading!!)} · ${contextToolBytes(state.downloaded)} of ${contextToolBytes(state.total)}",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick=tools::cancelDownload,modifier=Modifier.testTag("Context pause language")){Text("Pause download")}
         }
@@ -193,9 +193,9 @@ import kotlinx.coroutines.launch
         if (speechDownload) TextButton(onClick = { work { tools.remove(ContextMediaKind.SPEECH) } }, enabled = !state.working, modifier = Modifier.testTag("Context remove SPEECH")) { Text(if (state.speechInstalled) "Remove speech model" else "Remove partial speech download") }
         if (state.working) {
             state.progress?.let { progress ->
-                LinearProgressIndicator(progress = { if (progress.totalBytes > 0) (progress.downloadedBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().testTag("Context media progress"))
+                ReaderTransfer(if(progress.totalBytes>0) progress.downloadedBytes.toFloat()/progress.totalBytes else null, Modifier.testTag("Context media progress"))
                 Text(if (progress.verifying) "Checking the downloaded tool…" else "${contextToolBytes(progress.downloadedBytes)} of ${contextToolBytes(progress.totalBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+            } ?: ReaderWorking("Preparing the download…")
             TextButton(onClick = tools::cancelDownload, modifier = Modifier.testTag("Context pause media download")) { Text("Pause download") }
         }
         val status = when {

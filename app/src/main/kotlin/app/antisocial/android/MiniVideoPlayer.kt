@@ -57,7 +57,7 @@ import java.util.Locale
         val frame=if(expanded)Modifier.fillMaxWidth().weight(1f)else Modifier.fillMaxWidth().heightIn(max=440.dp).aspectRatio(aspect)
         Box(frame,contentAlignment=Alignment.Center) {
             AndroidView(factory={PlayerView(it).apply {setControllerAnimationEnabled(false);useController=false;setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);this.player=player}},update={it.player=player},onRelease={it.player=null},modifier=Modifier.fillMaxSize().testTag("Video player").semantics {stateDescription=if(rendered)"Video ready"else "Loading video"})
-            if(buffering&&error==null)CircularProgressIndicator(Modifier.size(28.dp),color=Color.White,strokeWidth=2.dp)
+            if(buffering&&error==null)ReaderDots(Modifier.size(28.dp),color=Color.White)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal=8.dp)) {
             if(duration>0&&seekable)Slider(value=drag ?: (position.toFloat()/duration).coerceIn(0f,1f),onValueChange={drag=it},onValueChangeFinished={drag?.let {player.seekTo((duration*it).toLong());position=player.currentPosition};drag=null},modifier=Modifier.fillMaxWidth().height(28.dp).testTag("Video seek"),colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color.White,inactiveTrackColor=Color.White.copy(alpha=.25f)))

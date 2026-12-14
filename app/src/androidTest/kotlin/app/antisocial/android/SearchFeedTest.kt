@@ -287,6 +287,35 @@ class SearchFeedTest {
             assertEquals(2,cached.posts.size);assertEquals("Native account",cached.accounts.single().name)
         }finally {clean(vm)}
     }
+    @Test fun initialSearchKeepsStopVisibleAndRetiresThePressAtTheFirstCard() {
+        val started=CompletableDeferred<Unit>()
+        val page=CompletableDeferred<Page>()
+        val vm=model {query->SearchFeed(query,discover={started.complete(Unit);page.await()},read={error("No hydration")})}
+        try {
+            val sample=InstrumentationRegistry.getArguments().getString("antisocialMotionFrames")=="true"
+            if(sample)ui.mainClock.autoAdvance=false
+            show(vm)
+            ui.waitUntil(10_000){started.isCompleted}
+            ui.mainClock.advanceTimeBy(600)
+            ui.onNodeWithTag("Slop press",useUnmergedTree=true).assertIsDisplayed()
+            ui.onNodeWithText("Stop").assertIsDisplayed()
+            ui.onNodeWithTag("Search loading placeholder").assertDoesNotExist()
+            val heading=ui.onNodeWithText(target.identity).fetchSemanticsNode().boundsInRoot
+            evidence("search-first-wait")
+            // Optional one-loop replay on a disposable emulator. No live source data.
+            if(sample)repeat(57){frame->
+                ui.mainClock.advanceTimeBy(50,ignoreFrameDuration=true)
+                evidence("press-frame-$frame")
+            }
+            ui.mainClock.autoAdvance=true
+            page.complete(Page(listOf(post(1)),provenance=Provenance(source,System.currentTimeMillis(),source.root)))
+            ui.waitUntil(10_000){vm.screen.value.page?.posts?.size==1&&!vm.screen.value.loading}
+            ui.onNodeWithText(post(1).body).assertIsDisplayed()
+            ui.onNodeWithTag("Slop press",useUnmergedTree=true).assertDoesNotExist()
+            assertEquals(heading,ui.onNodeWithText(target.identity).fetchSemanticsNode().boundsInRoot)
+            evidence("search-first-post")
+        }finally {ui.mainClock.autoAdvance=true;clean(vm)}
+    }
     @Test fun scrollingNearTheEndFetchesAnotherBlockAndStopsAtTheEnd() {
         runBlocking {repo.awaitReady()};val calls=AtomicInteger();val next=CompletableDeferred<Page>()
         val vm=model {query->SearchFeed(query,discover={previous->calls.incrementAndGet();if(previous==null)Page((1..16).map {post(it)},next="next-block",provenance=Provenance(source,System.currentTimeMillis(),source.root))else next.await()},read={error("Native search posts need no hydration")})}

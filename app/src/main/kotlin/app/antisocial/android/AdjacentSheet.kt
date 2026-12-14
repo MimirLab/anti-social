@@ -89,12 +89,15 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
                 item {IconToggleButton(checked=platform==null,onCheckedChange={platform=null},modifier=Modifier.testTag("Related all platforms")){Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_antisocial),"All platforms",Modifier.size(28.dp))}}
                 items(platforms,key={it.id}) {p->IconToggleButton(checked=platform==p,onCheckedChange={platform=if(it)p else null},modifier=Modifier.testTag("Related platform ${p.id}")){PlatformMark(p,26.dp)}}
             }
-            Row(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(state.loading)CircularProgressIndicator(Modifier.size(12.dp),strokeWidth=2.dp)
+            Row(Modifier.fillMaxWidth().padding(bottom=8.dp).heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically) {
+                if(state.loading)ReaderDots(Modifier.size(18.dp))
                 Text(if(state.loading)"Finding public connections…"else "Public connections · Ready",Modifier.weight(1f).padding(start=8.dp),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(!state.loading)IconButton(onClick=onRefresh,modifier=Modifier.size(30.dp)){Icon(Icons.Rounded.Refresh,"Check connections again",Modifier.size(18.dp))}
             }
             LazyColumn(Modifier.weight(1f).testTag("Related accounts"),state=list,verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                if(order.isEmpty()&&state.loading)item(key="first-connections") {
+                    ReaderWait("Friends of friends of…", "Looking for public connections across platforms.")
+                }
                 for(key in order) {
                     val native=methods.firstOrNull {it.key==key}
                     if(native!=null) {
@@ -127,7 +130,7 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
                 state.error?.let {error->item(key="error"){Text(error,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
                 // Progression is automatic; reaching this part of the deck also
                 // resumes any bounded page work left from an earlier block.
-                if(state.snapshot.hasMore)item(key="continuation") {LaunchedEffect(state.loading){if(!state.loading)onMore()};if(state.loading)LinearProgressIndicator(Modifier.fillMaxWidth())}
+                if(state.snapshot.hasMore)item(key="continuation") {LaunchedEffect(state.loading){if(!state.loading)onMore()};if(state.loading&&order.isNotEmpty())ReaderWorking("Finding more connections…")}
             }
         }
     }
@@ -138,7 +141,7 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
         Column {
             Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 mark();Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text("$source · $count "+if(count==1)"connection"else "connections",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                if(processing)CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=2.dp)
+                if(processing)ReaderDots(Modifier.size(14.dp))
             }
             content()
         }
@@ -175,7 +178,7 @@ internal fun adjacentDeck(state:AdjacentUiState):List<AdjacentDeckMethod> {
             if(profile.description.isNotBlank())Text(profile.description,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={expanded=!expanded},modifier=Modifier.weight(1f)){Text(evidence.firstOrNull()?.let(AdjacentDiscovery::reason) ?: "Public connection",maxLines=2)}
-                if(processing)CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp)
+                if(processing)ReaderDots(Modifier.size(13.dp))
             }
             if(group.accounts.size>1)Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) {group.accounts.take(8).forEach {account->IconButton(onClick={onOpen(account)},modifier=Modifier.size(36.dp)){PlatformMark(account.platform,23.dp)}}}
             if(expanded)Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {evidence.forEach {e->

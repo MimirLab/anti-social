@@ -105,11 +105,10 @@ import java.time.format.DateTimeFormatter
         }
         if(state.mode!=LocalSearchMode.POSTS&&state.area!=null)Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=20.dp).testTag("Local search progress"),verticalAlignment=Alignment.CenterVertically) {
             val busy=state.loading||state.enriching
-            if(busy)CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=1.5.dp)else Icon(Icons.Rounded.Check,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(busy)ReaderDots(Modifier.size(18.dp).then(if(state.enriching)Modifier.testTag("Enriching discovery details")else Modifier))else Icon(Icons.Rounded.Check,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(when(state.phase){LocalSearchPhase.FINDING->"Finding public information…";LocalSearchPhase.ENRICHING->"Adding details…";LocalSearchPhase.COMPLETE->"Search complete";LocalSearchPhase.STOPPED->"Search stopped";LocalSearchPhase.IDLE->"Ready to search"},Modifier.weight(1f).padding(start=8.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(busy)TextButton(onClick=controller::stop){Text("Stop")}
         }
-        Box(Modifier.fillMaxWidth().height(2.dp)) {if(state.enriching)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("Enriching discovery details"),color=MaterialTheme.colorScheme.primary.copy(alpha=.35f),trackColor=MaterialTheme.colorScheme.surface)}
         state.message?.let {Text(it,Modifier.padding(horizontal=20.dp,vertical=8.dp).testTag("Discovery status"),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
         when(state.mode) {
             LocalSearchMode.POSTS->ReaderWelcome(
@@ -122,10 +121,14 @@ import java.time.format.DateTimeFormatter
                 if((state.mode==LocalSearchMode.BUSINESSES&&state.businesses.isEmpty())||
                     (state.mode==LocalSearchMode.EVENTS&&state.events.isEmpty()))item {
                     val events=state.mode==LocalSearchMode.EVENTS
+                    if(state.loading && !state.savedOnly && state.area!=null) {
+                        ReaderWait(if(events)"Touching grass. Soon." else "Shopping local. Digitally.",
+                            "Checking local sources for ${if(events) "events" else "businesses"}…")
+                        return@item
+                    }
                     val title=when {
                         state.savedOnly -> "Your saved discoveries"
                         state.area==null -> if(events)"What’s happening nearby?" else "Find local businesses"
-                        state.loading -> "Checking local sources…"
                         state.phase==LocalSearchPhase.COMPLETE -> "No matches in this area"
                         events -> "Find a local event"
                         else -> "Explore this area"
@@ -133,7 +136,6 @@ import java.time.format.DateTimeFormatter
                     val help=when {
                         state.savedOnly -> "Saved places and events stay here until you remove them."
                         state.area==null -> "Pick a city or an area to search. No background location tracking."
-                        state.loading -> "Results appear as public sources respond."
                         events -> "Try a topic like live music, or change the dates or search area."
                         else -> "Try a name, a service or a type of food, or change the search area."
                     }
@@ -357,7 +359,7 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?):String {
     ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {LazyColumn(contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.testTag("Area picker")) {
         item {Text("Choose your area",style=MaterialTheme.typography.headlineSmall);Text("Remembered here. No location tracking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
         item {OutlinedTextField(text,{text=it.take(160)},label={Text("City or area, country")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
-        if(state.lookingUpArea)item {LinearProgressIndicator(Modifier.fillMaxWidth())}
+        if(state.lookingUpArea)item {ReaderWorking("Looking up the area…")}
         state.message?.let {item {Text(it,fontSize=12.sp)}}
         items(state.choices,key={"choice:"+it.id}) {area->TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.fillMaxWidth()){Text(area.label,Modifier.fillMaxWidth())}}
         if(state.areas.isNotEmpty())item {Text("Saved areas",fontWeight=FontWeight.SemiBold)}

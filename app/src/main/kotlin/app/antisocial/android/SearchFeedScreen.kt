@@ -1,8 +1,5 @@
 package app.antisocial.android
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -13,7 +10,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +39,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
     val allFiltered=posts.isNotEmpty()&&posts.all {decisions[vm.repo.key(it)]?.withheld==true&&vm.repo.key(it) !in filtering.revealed}
     val accounts=page?.accounts.orEmpty()
     val list=rememberLazyListState()
-    val entry=remember(target){MutableTransitionState(false).apply {targetState=true}}
     LaunchedEffect(list,target,state.loading,feed?.hasMore,feed?.paused,feed?.revision,state.error,posts.size,accounts.size,allFiltered,filtersPending) {
         if(!filtersPending&&!allFiltered&&!state.loading&&state.error==null&&feed?.hasMore==true&&feed.paused!=true) {
             snapshotFlow {val info=list.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index ?: -1)>=info.totalItemsCount-4}
@@ -58,8 +53,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
         filtering.revealTarget=null
     }
     ReaderFilterDialogs(vm.repo,filtering,postGroups,assessments)
-    AnimatedVisibility(entry,enter=slideInVertically(tween(320)){it}+fadeIn(tween(220)),exit=fadeOut(),modifier=Modifier.fillMaxSize()) {
-        ArchiveListViewport(list) {
+    ArchiveListViewport(list) {
         LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag("Search feed"),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item(key="search-heading") {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -81,17 +75,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                 item(key="people") {
                     LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.testTag("Search people")) {
                         items(accounts,key={"${it.target.kind}:"+it.target.canonicalUrl}) {profile->
-                            SearchArrival("destination:${profile.target.kind}:"+profile.target.canonicalUrl) {SearchAccount(profile,vm)}
+                            SearchAccount(profile,vm)
                         }
                     }
                 }
             }
             items(posts.filter {decisions[vm.repo.key(it)]?.action!=ContentAction.HIDE||vm.repo.key(it) in filtering.revealed},key={"post:"+vm.repo.key(it)}) {post->
-                SearchArrival(vm.repo.key(post)) {
-                    Box(Modifier.testTag("Search post ${post.id}")) {
-                        if(decisions[vm.repo.key(post)]==null)PendingFilterCard()else FilteredPost(decisions[vm.repo.key(post)]!!,vm.repo.key(post),filtering,onEdit={filtering.managing=true}) {
-                            PostCard(post,vm,vm.repo.key(post) in savedKeys,onFilter={filtering.candidate=(listOf(post)+known[vm.repo.key(post)].orEmpty()).distinctBy(CrossPosts::originalKey)}){vm.repo.routes.recognize(post.canonicalUrl)?.let {vm.open(it)}}
-                        }
+                Box(Modifier.testTag("Search post ${post.id}")) {
+                    if(decisions[vm.repo.key(post)]==null)PendingFilterCard()else FilteredPost(decisions[vm.repo.key(post)]!!,vm.repo.key(post),filtering,onEdit={filtering.managing=true}) {
+                        PostCard(post,vm,vm.repo.key(post) in savedKeys,onFilter={filtering.candidate=(listOf(post)+known[vm.repo.key(post)].orEmpty()).distinctBy(CrossPosts::originalKey)}){vm.repo.routes.recognize(post.canonicalUrl)?.let {vm.open(it)}}
                     }
                 }
             }
@@ -103,11 +95,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                 }
             }
             if(state.loading) {
-                if(posts.isEmpty()&&accounts.isEmpty())items(3,key={"placeholder:$it"}) {SearchPlaceholder()}
                 item(key="search-loading") {
-                    Row(Modifier.fillMaxWidth().padding(vertical=12.dp).testTag("Search loading"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
-                        Text("Loading posts…",Modifier.padding(start=12.dp),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(posts.isEmpty()&&accounts.isEmpty()) {
+                        ReaderWait("Unfeeding the algorithm.", "Looking for public posts on ${target.platform.label}…",
+                            Modifier.testTag("Search loading"), onStop={vm.stopLoading()})
+                    }else Row(Modifier.fillMaxWidth().testTag("Search loading"),verticalAlignment=Alignment.CenterVertically) {
+                        ReaderWorking("Looking for more posts…",Modifier.weight(1f))
                         TextButton(onClick={vm.stopLoading()}){Text("Stop")}
                     }
                 }
@@ -164,15 +157,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                 }
             }
         }
-        }
     }
-}
-
-@Composable private fun SearchArrival(identity: String,content: @Composable ()->Unit) {
-    var revealed by rememberSaveable(identity){mutableStateOf(false)}
-    val entry=remember(identity){MutableTransitionState(revealed).apply {targetState=true}}
-    LaunchedEffect(identity){revealed=true}
-    AnimatedVisibility(entry,enter=fadeIn(tween(260))+slideInVertically(tween(300)){it/5},exit=fadeOut()) {content()}
 }
 
 @Composable private fun SearchAccount(profile: Profile,vm: AntiSocialViewModel) {
@@ -232,15 +217,5 @@ private fun searchDiscoveryAddress(target: Target): String {
         Platform.GETTR->"@"+identity.removePrefix("user/")
         Platform.SNAPCHAT->"@"+identity.removePrefix("add/")
         else->"@"+identity
-    }
-}
-
-@Composable private fun SearchPlaceholder() {
-    Surface(shape=RoundedCornerShape(8.dp),color=MaterialTheme.colorScheme.surface,modifier=Modifier.fillMaxWidth().height(160.dp).testTag("Search loading placeholder")) {
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.size(36.dp)){}
-            Surface(shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth(.9f).height(10.dp)){}
-            Surface(shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth(.7f).height(10.dp)){}
-        }
     }
 }

@@ -175,7 +175,7 @@ import kotlinx.coroutines.*
                 }
             }
         }
-        if(loading&&!saving){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Finding linked accounts… You can subscribe now.",fontSize=12.sp)}
+        if(loading&&!saving){ReaderWorking("Finding linked accounts… You can subscribe now.")}
         if(discovery!=null&&!loading&&!saving)TextButton(onClick={find(true)},modifier=Modifier.testTag("Find more accounts")){Icon(Icons.Rounded.Search,null);Spacer(Modifier.width(6.dp));Text("Find more accounts")}
         error?.let {Text(vm.repo.publicText(it),fontSize=12.sp,color=MaterialTheme.colorScheme.error)}
     }},confirmButton={Row {

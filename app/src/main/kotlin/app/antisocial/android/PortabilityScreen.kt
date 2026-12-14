@@ -91,7 +91,7 @@ import java.io.ByteArrayOutputStream
                 Button(onClick={open.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("Import reader or source file")){Text("Choose a file")}
                 Text("Imports merge with this reader. Existing subscriptions and local settings are kept. Importing does not contact any source.",fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }}
-            if(busy)item {LinearProgressIndicator(Modifier.fillMaxWidth().testTag("Portability working"))}
+            if(busy)item {ReaderWorking("Preparing your data…",Modifier.testTag("Portability working"))}
             if(importNotes.isNotEmpty())item {Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.secondaryContainer){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){importNotes.forEach {Text(it,fontSize=12.sp,lineHeight=18.sp)}}}}
             error?.let {message->item {Text(message,fontSize=13.sp,color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("Portability error"))}}
         }
@@ -181,7 +181,7 @@ import java.io.ByteArrayOutputStream
                 items(preview.sources,key={it.id}) {source->PortableSourceChoice(source,source.id in selected,"Import source ${source.id}",!busy){checked->selected=if(checked)selected+source.id else selected-source.id}}
                 if(preview.sources.isEmpty())item {Text("No subscriptions in this file.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                 error?.let {message->item {Text(message,fontSize=13.sp,color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("Import preview error"))}}
-                if(busy)item {LinearProgressIndicator(Modifier.fillMaxWidth())}
+                if(busy)item {ReaderWorking("Importing your selections…")}
             }
             Button(onClick={scope.launch {busy=true;error=null;try {onImport(selected,PortableImportOptions(channels=channels,filters=filters,collections=collections,settings=settings,progress=progress))}catch(e: CancellationException){throw e}catch(e: Exception){error=e.message ?: "The selected data could not be imported."}finally {busy=false}}},enabled=!busy&&(selected.isNotEmpty()||otherSelected),modifier=Modifier.fillMaxWidth().padding(top=8.dp,bottom=24.dp).rejectObscuredTouches().testTag("Confirm portable import")){Text(if(busy)"Adding…"else "Add selected")}
         }

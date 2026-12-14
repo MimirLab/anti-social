@@ -39,9 +39,9 @@ import java.time.format.DateTimeFormatter
                 current.url?.let {Text((repo?.publicUrl(it,current.post.platform) ?: it).removePrefix("https://"),fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("CommentAnywhere original URL"),color=MaterialTheme.colorScheme.onSurfaceVariant)}
             }
             IconButton(onClick=onSettings){Icon(Icons.Rounded.Settings,"Comment settings",Modifier.size(20.dp))}
-            IconButton(onClick={reader.community.refresh()},enabled=!current.loading&&!current.draft.working,modifier=Modifier.testTag("Refresh CommentAnywhere")){Icon(Icons.Rounded.Refresh,"Refresh shared discussion",Modifier.size(20.dp))}
+            IconButton(onClick={reader.community.refresh()},enabled=!current.loading&&!current.draft.working,modifier=Modifier.testTag("Refresh CommentAnywhere")){if(current.loading)ReaderDots()else Icon(Icons.Rounded.Refresh,"Refresh shared discussion",Modifier.size(20.dp))}
         }
-        if(current.loading)LinearProgressIndicator(Modifier.fillMaxWidth())else HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))
+        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))
         key(current.url,current.order) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("CommentAnywhere comments"),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 current.error?.let {message->item {Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -134,7 +134,7 @@ import java.time.format.DateTimeFormatter
                     modifier=Modifier.weight(1f).heightIn(min=56.dp).testTag("CommentAnywhere draft"),shape=RoundedCornerShape(16.dp),
                     keyboardOptions=KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Done),keyboardActions=KeyboardActions(onDone={focus.clearFocus();keyboard?.hide()}))
                 FilledIconButton(onClick={focus.clearFocus();keyboard?.hide();reader.community.publish()},enabled=draft.text.isNotBlank()&&draft.text.toByteArray().size<=8000&&!draft.working&&!draft.checkRequired&&!current.loading&&current.error==null&&current.page!=null,modifier=Modifier.size(48.dp).testTag("Publish CommentAnywhere")) {
-                    if(draft.working)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Icon(Icons.Rounded.ArrowUpward,if(draft.editing)"Save shared edit"else "Publish to shared discussion")
+                    if(draft.working)ReaderDots(Modifier.size(20.dp))else Icon(Icons.Rounded.ArrowUpward,if(draft.editing)"Save shared edit"else "Publish to shared discussion")
                 }
             }
             if(!composing)Text("Public shared comments · no social account needed",fontSize=10.sp,maxLines=1,color=MaterialTheme.colorScheme.onSurfaceVariant)

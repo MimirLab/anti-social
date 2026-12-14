@@ -33,7 +33,7 @@ import java.time.ZoneId
                 Text("Menu",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
                 if(business.address.isNotBlank())Text(business.address,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }}
-            if(loading)item {LinearProgressIndicator(Modifier.fillMaxWidth());Text("Reading the published menu…",style=MaterialTheme.typography.bodySmall)}
+            if(loading)item {ReaderWorking("Reading the published menu…")}
             if(menus.size>1)item {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 menus.forEach {m->FilterChip(selected=m==menu,onClick={chosen=key(m)},label={Text(listOf(m.channel.takeUnless {it=="Published menu"}.orEmpty(),m.title.takeUnless {it==m.channel}.orEmpty()).filter(String::isNotBlank).joinToString(" · ").ifBlank {"Menu"})})}
             }}

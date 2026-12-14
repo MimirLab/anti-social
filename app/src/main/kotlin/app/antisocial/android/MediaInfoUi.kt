@@ -50,8 +50,7 @@ import app.antisocial.core.*
             Text("Behind this post",fontSize=23.sp,fontWeight=FontWeight.SemiBold)
             Text(if(localOnly)"Inspecting your local copy."else "Findings from the media and its available credentials.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(progress.working) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("Info checking"))
-                Text("Checking media · ${progress.checked} of ${progress.total}",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderWorking("Checking media · ${progress.checked} of ${progress.total}",Modifier.testTag("Info checking"))
             }
             val useful=entries.filter {(it.aiDeclared||it.metadataRemoved||it.metadataGap||it.inspectionStatus==null)&&
                 (recipeResults.isEmpty()||it.evidence !in setOf("Embedded generation recipe","NovelAI signed image and generation record"))}

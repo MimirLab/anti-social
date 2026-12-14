@@ -64,9 +64,9 @@ import kotlinx.coroutines.*
                 val complete=state.textInstalled!=null&&state.embeddingInstalled!=null
                 if(state.working) {
                     state.progress?.let {progress->
-                        LinearProgressIndicator(progress={if(progress.totalBytes>0)(progress.downloadedBytes.toFloat()/progress.totalBytes).coerceIn(0f,1f)else 0f},modifier=Modifier.fillMaxWidth().testTag("AI download progress"))
+                        ReaderTransfer(if(progress.totalBytes>0) progress.downloadedBytes.toFloat()/progress.totalBytes else null, Modifier.testTag("AI download progress"))
                         Text(if(progress.verifying)"Verifying download…"else "${aiBytes(progress.downloadedBytes)} of ${aiBytes(progress.totalBytes)}",fontSize=12.sp)
-                    } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } ?: ReaderWorking("Preparing the download…")
                     OutlinedButton(onClick=manager::cancelDownload,modifier=Modifier.testTag("Pause AI download")){Text("Pause download")}
                 }else {
                     val bytes=runCatching {manager.selectedText().downloadBytes+manager.catalog.default(AiKind.EMBEDDING).downloadBytes+

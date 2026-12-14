@@ -38,7 +38,7 @@ import java.time.ZoneId
             }
         }
         if(readable.size>1)TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Fewer announcements"else "${readable.size-1} more announcement${if(readable.size==2)""else "s"}");Icon(if(expanded)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)}
-        if(checking)Row(verticalAlignment=Alignment.CenterVertically){CircularProgressIndicator(Modifier.size(12.dp),strokeWidth=1.5.dp);Spacer(Modifier.width(8.dp));Text("Checking announcement links…",style=MaterialTheme.typography.bodySmall)}
+        if(checking)Row(verticalAlignment=Alignment.CenterVertically){ReaderDots(Modifier.size(12.dp));Spacer(Modifier.width(8.dp));Text("Checking announcement links…",style=MaterialTheme.typography.bodySmall)}
         else if(links.isNotEmpty()&&readable.isEmpty())Text("No readable announcement link found yet.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(!checking&&links.any {repo.localLinks.check(it.url,event,checks)?.state!=LocalLinkState.AVAILABLE})TextButton(onClick={scope.launch {repo.localLinks.inspect(event,force=true)}},modifier=Modifier.testTag("Retry announcement links")){Text("Check links again")}
     }

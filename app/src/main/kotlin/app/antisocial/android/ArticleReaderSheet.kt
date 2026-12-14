@@ -57,7 +57,7 @@ import java.time.format.DateTimeFormatter
                         TextButton(onClick={records=true}){Text("Source details")}
                     }
                     if(!shown.loading&&shown.error==null)PaperUpdateNotice(reader.repo,listOf(shown.access?.originalUrl ?: shown.url)){records=true}
-                    if(shown.loading)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp);Text("Finding a readable public copy…",fontSize=13.sp)}
+                    if(shown.loading)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){ReaderDots(Modifier.size(18.dp));Text("Finding a readable public copy…",fontSize=13.sp)}
                     shown.error?.let {Text(it,style=MaterialTheme.typography.bodyMedium);TextButton(onClick={reader.open(shown.url)}){Text("Try again")}}
                     if(shown.access?.retracted==true)Text("This paper is marked retracted by its public record.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
                     if(document?.truncated==true)Text("Only part of this article is available in this copy.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -107,5 +107,5 @@ internal fun articleAccessLabel(access:ArticleAccess):String=when {
     }.fold({it to false},{null to true})}}
     val image=page.first
     if(page.second)Text("This page could not be displayed.",style=MaterialTheme.typography.bodyMedium)
-    else if(image==null)LinearProgressIndicator(Modifier.fillMaxWidth())else Image(image,"Document page ${index+1}",Modifier.fillMaxWidth().aspectRatio(image.width.toFloat()/image.height))
+    else if(image==null)ReaderWorking("Opening page ${index+1}…")else Image(image,"Document page ${index+1}",Modifier.fillMaxWidth().aspectRatio(image.width.toFloat()/image.height))
 }

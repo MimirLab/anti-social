@@ -36,7 +36,7 @@ internal fun eventWorkKeys(value:LocalEvent):Set<String> = buildSet {
 
 @Composable internal fun CardActivity(work:CardWork,keys:Set<String>,tag:String,compact:Boolean=false,discoveryPending:Boolean=false,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null) {
     val flow=remember(work,keys){work.activity(keys)}
-    val tasks by flow.collectAsStateWithLifecycle(emptyList())
+    val tasks by flow.collectAsStateWithLifecycle(remember(work,keys) {work.active.value.filter {task->keys.any {it in task.keys}}.map {it.label}.distinct().sorted()})
     var details by remember(tag){mutableStateOf(false)}
     var inspectedPause by remember(tag){mutableStateOf<VideoComparisonPause?>(null)}
     val dialogPause=comparisonPause ?: inspectedPause
@@ -44,11 +44,11 @@ internal fun eventWorkKeys(value:LocalEvent):Set<String> = buildSet {
     val updateReady=onShowUpdate!=null
     // A fixed footprint avoids changing card geometry when status changes.
     Row(Modifier.width(88.dp).heightIn(min=if(compact)22.dp else 44.dp).testTag("Card activity $tag")
-        .background(if(busy||updateReady||discoveryPending)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+        .background(if(updateReady)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
         .semantics {stateDescription=if(busy)"Updating"else if(updateReady)"New details ready"else if(discoveryPending)"Searching"else comparisonPause?.shortLabel ?: "Ready"}
         .clickable(role=Role.Button,onClickLabel=if(updateReady)"Review captured details"else "Inspect card activity"){inspectedPause=comparisonPause;details=true},
         horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
-        if(busy||discoveryPending)CircularProgressIndicator(Modifier.size(12.dp),strokeWidth=1.5.dp)
+        if(busy||discoveryPending)ReaderDots(Modifier.size(14.dp))
         else Icon(if(updateReady)Icons.Rounded.ExpandMore else Icons.Rounded.Check,null,Modifier.size(14.dp),tint=if(updateReady)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
         Text(if(busy)"Updating…"else if(updateReady)"New details"else if(discoveryPending)"Searching…"else comparisonPause?.shortLabel ?: "Ready",fontSize=11.sp,lineHeight=14.sp,color=if(updateReady&&!busy)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)

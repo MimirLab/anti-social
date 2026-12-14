@@ -333,6 +333,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                 if(state.section=="feed"&&state.target?.kind!=TargetKind.SEARCH&&state.page!=null&&(state.loading||state.error!=null)) {
                     Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                            if(state.loading)ReaderDots(Modifier.padding(end=10.dp).size(18.dp))
                             Text(repo.publicText(if(state.loading)state.progress.ifBlank {"Updating this page…"}else "Showing the last loaded page · ${state.error}"),Modifier.weight(1f),fontSize=12.sp,maxLines=3)
                             TextButton(onClick={if(state.loading)vm.stopLoading()else vm.refresh()}){Text(if(state.loading)"Stop"else "Retry")}
                         }
@@ -343,13 +344,13 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                     "follows"->SubscriptionsScreen(vm,follows){showFollow=true}
                     "discover"->LocalDiscoveryScreen(vm)
                     "image-search"->ImageSearchScreen(vm,savedKeys)
-                    "subscription"->if(storedSnapshot==null)LinearProgressIndicator(Modifier.fillMaxWidth())else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
+                    "subscription"->if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
                     "saved"->LibraryScreen(repo,onOpenOriginal={post->vm.open(repo.postTarget(post) ?: Target(post.platform,TargetKind.POST,post.id,post.canonicalUrl))},onStorage={vm.settings(SettingsPage.STORAGE)},onOpenLink=vm::openLink,onReadLink=vm.articles::open,onReadEvent=vm.articles::open)
                     "pools"->PoolScreen(vm)
                     else->readerStates.SaveableStateProvider(readerKey) {
                         val displayed=state.page?.posts ?: if(state.target==null)storedPosts else emptyList()
                         if(state.target==null) {
-                            if(storedSnapshot==null)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")
                             else if(channelId!=null) {
                                 if(activeChannel==null||channelError!=null)UnavailableChannel(channelError ?: "The selected channel is unavailable.",manageChannels)
                                 else PersonalChannelFeed(vm,activeChannel,storedPosts,follows,savedKeys,matchingMemberships,discussionGroups,counterpartsReady,onAdd={showFollow=true},onEdit=manageChannels)
@@ -386,7 +387,11 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                             }
                             val groups=follows.filter {it.target.platform==state.platform}.map {it.group}.filter {it.isNotBlank()}.distinct()
                             if(state.target==null&&groups.isNotEmpty())item {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(listOf("")+groups).forEach {g->FilterChip(selected=group==g,onClick={group=g},label={Text(g.ifBlank {"All sources"})})}}}
-                            if(state.loading&&state.page==null)item {LinearProgressIndicator(Modifier.fillMaxWidth());Row(verticalAlignment=Alignment.CenterVertically){Text(if(!filtering.ready)filtering.message else state.progress.ifBlank {if(state.target==null)status.ifBlank {"Updating your feed…"}else "Finding working public data"},Modifier.weight(1f).padding(top=8.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant);TextButton(onClick={vm.stopLoading()}){Text("Stop")}}}
+                            if(state.loading&&state.page==null)item {
+                                ReaderWait("Skipping the hard sell.",
+                                    if(!filtering.ready) filtering.message else repo.publicText(state.progress.ifBlank { "Looking for a readable public copy…" }),
+                                    onStop={vm.stopLoading()})
+                            }
                             if(state.error!=null&&state.page==null)item {
                                 Surface(color=MaterialTheme.colorScheme.errorContainer,shape=RoundedCornerShape(16.dp)) {
                                     Column(Modifier.padding(16.dp)) {
@@ -600,7 +605,7 @@ private data class PostSaveCapture(val post:Post,val replies:List<CapturedThread
                 if(repeats)TextButton(onClick={showOriginals=true},modifier=Modifier.testTag("Collected originals ${repo.key(post)}")){Text("${threads.size} originals",fontSize=12.sp)}
               }
                 IconButton(onClick={outgoing.share(copyTarget,threads)},enabled=!outgoing.busy,modifier=Modifier.testTag("Share post ${repo.key(post)}")) {
-                    if(outgoing.busy)CircularProgressIndicator(Modifier.size(20.dp).testTag("Preparing post link ${repo.key(post)}"),strokeWidth=2.dp)
+                    if(outgoing.busy)ReaderDots(Modifier.size(20.dp).testTag("Preparing post link ${repo.key(post)}"))
                     else Icon(Icons.Rounded.Share,"Share clean link",Modifier.size(22.dp))
                 }
                 Box {
@@ -698,8 +703,24 @@ internal fun captureLoadedThreads(vm: AntiSocialViewModel,roots: List<Post>,read
     val retryRequest by repo.images.retries.collectAsStateWithLifecycle()
     LaunchedEffect(url,maxEdge,retryRequest){if(failed)attempt++}
     DisposableEffect(url){repo.lease(Repository.hash(url),true);onDispose {repo.lease(Repository.hash(url),false)}}
-    LaunchedEffect(url,maxEdge,attempt) {failed=false;try {bitmap=repo.images.load(url,source,maxEdge)}catch(e: CancellationException){throw e}catch(_: Exception){failed=true}}
-    if(bitmap!=null)Image(bitmap!!.asImageBitmap(),repo.publicText(description),modifier,contentScale=contentScale)else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){if(failed)IconButton(onClick={attempt++}){Icon(Icons.Rounded.Refresh,"Retry image",tint=MaterialTheme.colorScheme.onSurfaceVariant)}else CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)}
+    var slow by remember(url,maxEdge){mutableStateOf(false)}
+    LaunchedEffect(url,maxEdge,attempt) {
+        failed=false
+        val start=android.os.SystemClock.uptimeMillis()
+        try {
+            val image=repo.images.load(url,source,maxEdge)
+            slow=android.os.SystemClock.uptimeMillis()-start >= 180
+            bitmap=image
+        }catch(e: CancellationException){throw e}catch(_: Exception){failed=true}
+    }
+    val image=bitmap
+    if(image!=null) {
+        Image(image.asImageBitmap(),repo.publicText(description),
+            if(slow) modifier.readerReveal() else modifier,contentScale=contentScale)
+    }else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
+        if(failed)IconButton(onClick={attempt++}){Icon(Icons.Rounded.Refresh,"Retry image",tint=MaterialTheme.colorScheme.onSurfaceVariant)}
+        else ReaderDots(Modifier.size(22.dp).readerReveal(180))
+    }
 }
 
 @Composable internal fun SourceDialog(initial: Platform,opening: Boolean,searchInitially: Boolean=true,initialTarget: Target?=null,onDismiss: ()->Unit,onSubmit: (Platform,String,String,String?,Boolean,SearchScope?)->Unit) {

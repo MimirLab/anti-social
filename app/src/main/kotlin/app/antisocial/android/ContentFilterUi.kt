@@ -71,7 +71,7 @@ internal fun filterProjection(repo: Repository,post: Post)=post.copy(title=repo.
 }
 internal fun Map<String,ReaderAssessment>.decision(posts: List<Post>): ContentVerdict? = posts.firstOrNull()?.let {get(CrossPosts.originalKey(it))}?.takeIf {it.editions==posts}?.verdict
 
-@Composable internal fun PendingFilterCard() {Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),modifier=Modifier.fillMaxWidth().testTag("Evaluating feed filters")){Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("Applying your filters…",Modifier.padding(start=12.dp),fontSize=12.sp)}}}
+@Composable internal fun PendingFilterCard() {Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),modifier=Modifier.fillMaxWidth().testTag("Evaluating feed filters")){Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically){ReaderDots(Modifier.size(16.dp));Text("Applying your filters…",Modifier.padding(start=12.dp),fontSize=12.sp)}}}
 
 @Composable internal fun FilterControls(repo: Repository,session: ReaderFilterSession,groups: List<List<Post>>,assessments: Map<String,ReaderAssessment>,compact:Boolean=false) {
     val rules by repo.contentFilters.rules.collectAsState()

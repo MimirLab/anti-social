@@ -1,8 +1,6 @@
 package app.antisocial.android
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -34,15 +32,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
     val list=rememberLazyListState()
     var sources by rememberSaveable {mutableStateOf(false)}
     var unavailable by rememberSaveable {mutableStateOf(false)}
-    val entry=remember {MutableTransitionState(false).apply {targetState=true}}
     LaunchedEffect(list,ui.loading,ui.stopped,ui.error,feed.hasMore,feed.page.posts.size,feed.page.accounts.size,feed.engines) {
         if(!ui.loading&&!ui.stopped&&ui.error==null&&feed.hasMore) {
             snapshotFlow {val info=list.layoutInfo;info.totalItemsCount>0&&(info.visibleItemsInfo.lastOrNull()?.index ?: -1)>=info.totalItemsCount-4}
                 .distinctUntilChanged().collect {if(it)vm.imageSearch.next()}
         }
     }
-    AnimatedVisibility(entry,enter=slideInVertically(tween(320)){it}+fadeIn(tween(220)),modifier=Modifier.fillMaxSize()) {
-        ArchiveListViewport(list) {
+    ArchiveListViewport(list) {
         LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag("Image search feed"),contentPadding=PaddingValues(16.dp,16.dp,16.dp,28.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item(key="heading") {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -85,20 +81,20 @@ import kotlinx.coroutines.flow.distinctUntilChanged
             if(feed.page.accounts.isNotEmpty()) {
                 item(key="accounts-heading"){Text("Accounts",fontWeight=FontWeight.SemiBold,fontSize=15.sp)}
                 items(feed.page.accounts,key={"account:${it.target.platform.id}:${it.target.canonicalUrl}"}) {profile->
-                    ImageMatchArrival(profile.target.canonicalUrl) {ImageAccountCard(profile,vm.repo){vm.open(profile.target)}}
+                    ImageAccountCard(profile,vm.repo){vm.open(profile.target)}
                 }
             }
             items(groups,key={"post:${vm.repo.key(it.primary)}"}) {group->
-                ImageMatchArrival(vm.repo.key(group.primary)) {
-                    Box(Modifier.testTag("Image result ${vm.repo.key(group.primary)}")) {
-                        PostCard(group.primary,vm,vm.repo.key(group.primary) in savedKeys,group.posts){vm.repo.routes.recognize(group.primary.canonicalUrl)?.let {vm.open(it)}}
-                    }
+                Box(Modifier.testTag("Image result ${vm.repo.key(group.primary)}")) {
+                    PostCard(group.primary,vm,vm.repo.key(group.primary) in savedKeys,group.posts){vm.repo.routes.recognize(group.primary.canonicalUrl)?.let {vm.open(it)}}
                 }
             }
             if(ui.loading)item(key="loading") {
-                Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
-                    Text(ui.message.ifBlank {"Finding public matches…"},Modifier.weight(1f).padding(start=12.dp),fontSize=13.sp)
+                val message=ui.message.ifBlank {"Finding public matches…"}
+                if(groups.isEmpty()&&feed.page.accounts.isEmpty()) {
+                    ReaderWait("Déjà view.",message,onStop={vm.imageSearch.stop()})
+                }else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    ReaderWorking(message,Modifier.weight(1f))
                     TextButton(onClick={vm.imageSearch.stop()}){Text("Stop")}
                 }
             }
@@ -138,13 +134,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
                 }
             }
         }
-        }
     }
-}
-
-@Composable private fun ImageMatchArrival(key: String,content: @Composable ()->Unit) {
-    val entry=remember(key){MutableTransitionState(false).apply {targetState=true}}
-    AnimatedVisibility(entry,enter=fadeIn(tween(260))+slideInVertically(tween(300)){it/5}){content()}
 }
 
 @Composable private fun ImageAccountCard(profile: Profile,repo: Repository,onOpen: ()->Unit) {

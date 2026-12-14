@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -564,7 +563,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                         if(updating||pending>0||state.loading||nearbyNotice!=null||state.error!=null)Text(if(updating)" · updating"else if(pending>0)" · $pending pending"else " · status",fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,modifier=Modifier.testTag("Feed check summary").clickable {showSources=true})
                         if(updating&&manualRefresh==null) {
                             Spacer(Modifier.width(4.dp))
-                            CircularProgressIndicator(Modifier.size(10.dp).testTag("Feed background refresh indicator"),strokeWidth=1.5.dp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            ReaderDots(Modifier.size(14.dp).testTag("Feed background refresh indicator"))
                         }
                     }
                 }
@@ -587,20 +586,23 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 }
             }
         HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant)
-        if(!ready||rows==null&&!counterpartsReady)LinearProgressIndicator(Modifier.fillMaxWidth())
+        val assembling = !ready || (rows == null && (!counterpartsReady || availableKeys.isNotEmpty()))
         CompositionLocalProvider(LocalArchiveChecksPaused provides (LocalArchiveChecksPaused.current||why!=null)) {
         FeedVideoPreparation(list,ordered,store.get(feedId),ready,!restored||filtersPending,frozen.filter(::readable),filtering,
             showSources||showOptions||filtering.managing||filtering.reviewing||filtering.candidate!=null||preparing||restored&&navigating,repo) {preparingVideoKeys=it}
         // Full native feedback belongs to an explicit refresh. Background
         // progress stays in the fixed toolbar, above the reading card.
         PullToRefreshBox(isRefreshing=manualRefresh!=null,state=pullState,onRefresh={requestRefresh()},
-            indicator={PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=manualRefresh!=null,
-                modifier=Modifier.align(Alignment.TopCenter).testTag("Feed refresh indicator"))},
+            indicator={ReaderPull(pullState, manualRefresh!=null, Modifier.align(Alignment.TopCenter))},
             modifier=Modifier.weight(1f).fillMaxWidth().testTag("Feed pull to refresh")) {
         ArchiveListViewport(list) {
             LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag(if(grouped)"Combined feed"else "Following feed"),contentPadding=PaddingValues(start=12.dp,end=12.dp,top=10.dp,bottom=24.dp+with(density){endFillPx.toDp()}),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 val empty=frozen.isEmpty()&&availableKeys.isEmpty()
-                if(empty)item(key="empty:$feedId") {
+                // Never advertise an empty feed while the first saved window is being assembled.
+                // Keep preparation inside the list so the viewport never moves.
+                if(assembling && frozen.isEmpty()) item(key="preparing:$feedId") {
+                    ReaderWait("Time travel, in order.", "Putting your feed together…")
+                } else if(empty)item(key="empty:$feedId") {
                     val starting=accounts.isEmpty()&&onEditRules==null
                     ReaderWelcome(
                         emptyTitle ?: if(starting)"You’re the algorithm." else "Your public posts will appear here",
@@ -641,7 +643,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     }
                 }}
                 feedRows(frozen.take(boundary))
-                if(!empty||accounts.isNotEmpty()||pending>0||incoming||onEditRules!=null)item(key="boundary:$feedId") {
+                if((!assembling||frozen.isNotEmpty())&&(!empty||accounts.isNotEmpty()||pending>0||incoming||onEditRules!=null))item(key="boundary:$feedId") {
                     FeedBoundary(caught,pending,unreadBefore,incoming,checks,accounts,tail=frozen.size-boundary,onSources={showSources=true},onEarlier={earlier=true},earlier=earlier,emptyChannel=explanations!=null&&frozen.isEmpty(),filtered=filteredCount,
                         batchFinished=batchFinished,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false))
                 }

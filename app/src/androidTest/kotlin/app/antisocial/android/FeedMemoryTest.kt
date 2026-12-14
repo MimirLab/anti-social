@@ -624,7 +624,7 @@ class FeedMemoryTest {
         }finally {release.complete(Unit);runBlocking {withTimeout(10_000){repo.feedRefresh.first {!it.running}}}}
     }
 
-    @Test fun userRefreshShowsTheNativePullSpinnerAndFinishedBatchKeepsAStableNudge() {
+    @Test fun userRefreshShowsThePullMascotAndFinishedBatchKeepsAStableNudge() {
         repo.prefs.mentionLookups=false;repo.prefs.communityComments=false
         val account=follow();val rows=posts(2);val started=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
         val source=Source(Platform.X,"native-fixture","https://feed-memory-fixture.invalid")
@@ -644,10 +644,13 @@ class FeedMemoryTest {
             val viewport=ui.onNodeWithTag("Feed pull to refresh").fetchSemanticsNode().boundsInRoot
             val progress=ui.onNodeWithTag("Feed refresh indicator").fetchSemanticsNode().boundsInRoot
             assertTrue("The native refresh indicator is clearly visible over the feed",progress.height>=36*ui.activity.resources.displayMetrics.density&&progress.top>=viewport.top)
+            ui.onNodeWithText("Checking for slop…").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Refreshing feed").assertIsDisplayed()
             evidence("manual-refresh-native-progress")
             release.complete(Unit)
             ui.waitUntil(10_000){!repo.feedRefresh.value.running}
             ui.waitUntil(5_000){ui.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and hasAnyAncestor(hasTestTag("Feed refresh indicator"))).fetchSemanticsNodes().isEmpty()}
+            ui.onNodeWithText("Checking for slop…").assertDoesNotExist()
             ui.onNodeWithTag("Combined feed").performScrollToNode(hasTestTag("Feed caught up"))
             ui.onNodeWithText("Caught up").assertIsDisplayed()
             val line=ui.onNodeWithTag("Feed batch nudge").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]

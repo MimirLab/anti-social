@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
     ModalBottomSheet(onDismissRequest={if(!busy)onDismiss()},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),modifier=Modifier.testTag("Save copy sheet")) {
         LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item {Row(verticalAlignment=Alignment.CenterVertically) {Text("Save a copy",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall);IconButton(onClick=onDismiss,enabled=!busy){Icon(Icons.Rounded.Close,"Close save copy")}}}
-            if(!initialized)item {LinearProgressIndicator(Modifier.fillMaxWidth())}
+            if(!initialized)item {ReaderWorking("Gathering the available copies…")}
             item {Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
                 MentionText(capturedPost.author.ifBlank {capturedPost.platform.label},repo,capturedPost.platform,capturedPost.canonicalUrl,accountLabel=true,networkAllowed=false,explicitProfileLinks=capturedPost.links.orEmpty(),fontWeight=FontWeight.SemiBold)
                 Text(repo.publicText(capturedPost.title.ifBlank {capturedPost.body},capturedPost.platform),maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)

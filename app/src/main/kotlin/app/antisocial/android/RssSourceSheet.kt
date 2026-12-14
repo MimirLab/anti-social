@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
         OutlinedTextField(folder,{folder=it;error=null},label={Text("Folder (optional)")},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("RSS feed folder"))
         Text("Use the feed's URL, rather than a blog home page. Adding it stays local; Refresh reads the feed through your current connection settings.",fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         error?.let {Text(it,fontSize=12.sp,color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("RSS source error"))}
-        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(busy)ReaderWorking("Adding the feed on this device…")
     }},confirmButton={TextButton(onClick={
         val validated=RssSources.feedUrl(url)
         if(validated==null)error="Enter a public HTTPS RSS or Atom URL without login credentials."

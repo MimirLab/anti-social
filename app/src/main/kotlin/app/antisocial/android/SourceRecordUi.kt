@@ -77,7 +77,7 @@ internal fun sourceRequests(urls:List<String>,profile:Profile?=null):List<Source
     Column(verticalArrangement=Arrangement.spacedBy(14.dp),modifier=Modifier.testTag("Source record ${request.key}")) {
         SelectionContainer {Text(request.identity,style=MaterialTheme.typography.titleSmall)}
         val data=record
-        if(data==null)Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("Checking public records…",style=MaterialTheme.typography.bodySmall)}
+        if(data==null)Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){ReaderDots(Modifier.size(16.dp));Text("Checking public records…",style=MaterialTheme.typography.bodySmall)}
         else {
             data.facts.forEach {fact->
                 Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {

@@ -67,7 +67,7 @@ import app.antisocial.core.SearchProvider
             if(state.enabled||contentTor) {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(if(state.enabled)state.message else "Connecting to Tor",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.testTag("Connection Tor status"))
-                    if(!state.ready)LinearProgressIndicator(progress={state.progress.coerceIn(0,100)/100f},modifier=Modifier.fillMaxWidth())
+                    if(!state.ready)ReaderTransfer(state.progress.coerceIn(0,100)/100f)
                 }
             }
             if(originalFallback&&provider.torOnly)Text("${provider.label} searches always use Tor, even when content connects directly.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

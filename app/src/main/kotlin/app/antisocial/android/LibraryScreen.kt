@@ -78,7 +78,7 @@ import kotlinx.coroutines.flow.collect
     val cards=remember(entries,discoveries,query){(entries.map {LibraryCard(it.savedAt,post=it)}+discoveries.map {LibraryCard(it.savedAt,discovery=it)}).sortedWith(compareBy<LibraryCard>{if(query.isNotBlank()&&it.post?.relatedMatch==true)1 else 0}.thenByDescending {it.savedAt})}
     val revision by repo.library.revision.collectAsState()
     var selected by remember {mutableStateOf<LibraryEntry?>(null)}
-    var loading by remember {mutableStateOf(false)}
+    var loading by remember(selectedKey,selectedKind) {mutableStateOf(selectedKey!=null)}
     val scope=rememberCoroutineScope()
     val resultsList=rememberLazyListState()
     LaunchedEffect(selectedKey,selectedKind,revision) {
@@ -92,7 +92,7 @@ import kotlinx.coroutines.flow.collect
     BackHandler(selectedKey!=null){selectedKey=null}
     if(selectedKey!=null) {
         when {selected!=null->LocalCopyReader(repo,selected!!,collections,onBack={selectedKey=null},onOpenOriginal=onOpenOriginal,onRemoved={selectedKey=null},onPromoted={selectedKind="saved";selectedKey=it})
-            loading->LinearProgressIndicator(Modifier.fillMaxWidth())
+            loading->ReaderWait("Off the grid.", "Opening your local copy…")
             else->Column(Modifier.padding(20.dp)) {Text("This local copy is no longer available.");TextButton(onClick={selectedKey=null}){Text("Back to library")}}}
     }else BoxWithConstraints(Modifier.fillMaxSize().testTag("Library screen")) {
         // On older Android versions adjustResize shrinks the window without
@@ -342,7 +342,7 @@ private data class LocalCopyFile(val file:File?=null,val loading:Boolean=true,va
         else Surface(viewport,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
             Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
                 val loading=lookupPending||decoding
-                if(loading)CircularProgressIndicator(Modifier.size(20.dp).padding(bottom=4.dp).testTag("Saved image progress"),strokeWidth=2.dp)
+                if(loading)ReaderDots(Modifier.size(20.dp).padding(bottom=4.dp).testTag("Saved image progress"))
                 Text(when {
                     loading->"Loading saved image"
                     lookupFailed->"Saved file could not be read"

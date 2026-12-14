@@ -125,7 +125,7 @@ private data class ContextCitation(val source: ContextDocument?, val id: String,
                 }
             }
             if (shown == null) item {
-                Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { if (!loaded) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text(if (loaded) "This Context copy is no longer in the local cache." else "Opening your saved progress…", fontSize = 14.sp) }
+                Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { if (!loaded) ReaderDots(Modifier.size(18.dp)); Text(if (loaded) "This Context copy is no longer in the local cache." else "Opening your saved progress…", fontSize = 14.sp) }
             } else {
                 val inlineFindings = false
                 item {

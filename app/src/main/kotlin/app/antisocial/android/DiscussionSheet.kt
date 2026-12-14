@@ -183,9 +183,8 @@ import java.time.format.DateTimeFormatter
                 thread.page==null->"Waiting to read"
                 else->"$available replies supplied"
             },Modifier.weight(1f).padding(start=8.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(!thread.loading)IconButton(onClick={reader.retry(key)},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.Refresh,"Refresh ${state.originalLabel(thread.post)} comments",Modifier.size(18.dp))}
+            if(thread.loading)Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){ReaderDots()}else IconButton(onClick={reader.retry(key)},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.Refresh,"Refresh ${state.originalLabel(thread.post)} comments",Modifier.size(18.dp))}
         }
-        if(thread.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         thread.error?.let {Text(repo.publicText(it,thread.post.platform),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
         if(!thread.loading&&thread.page!=null&&thread.error==null&&available==0)Text("No public replies were supplied. This does not confirm that the post has no comments.",fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         thread.page?.notice?.let {Text(repo.publicText(it,thread.post.platform),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -200,11 +199,10 @@ import java.time.format.DateTimeFormatter
         Icon(Icons.Rounded.Forum,"Community comments",Modifier.size(18.dp));Spacer(Modifier.width(6.dp));PlatformMark(root.platform,16.dp)
         Column(Modifier.weight(1f).padding(start=8.dp)) {
             Text("Shared discussion · ${state.originalLabel(root)}",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(entry?.loading==true)LinearProgressIndicator(Modifier.fillMaxWidth())
             entry?.error?.let {Text(repo.publicText(it,root.platform),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             if(entry?.page?.items?.isEmpty()==true&&entry.loading!=true&&entry.error==null)Text("No shared comments were returned for this original page.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(entry?.page!=null&&entry.error!=null)Text("Previously loaded shared comments remain available.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick={reader.retryCommunity(key)},enabled=entry?.loading!=true){Icon(Icons.Rounded.Refresh,"Refresh community ${state.originalLabel(root)} comments",Modifier.size(18.dp))}
+        IconButton(onClick={reader.retryCommunity(key)},enabled=entry?.loading!=true){if(entry?.loading==true)ReaderDots()else Icon(Icons.Rounded.Refresh,"Refresh community ${state.originalLabel(root)} comments",Modifier.size(18.dp))}
     }
 }

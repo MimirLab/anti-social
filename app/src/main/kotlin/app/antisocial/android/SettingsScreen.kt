@@ -399,7 +399,7 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
                             SettingsDivider()
                             SettingRow("Restore from backup",subtitle="Choose an anti social backup file and enter its passphrase.",icon=Icons.Rounded.Download,enabled=!backupBusy,onClick={import.launch(arrayOf("application/octet-stream","*/*"))})
                         }}
-                        if(backupBusy)item {LinearProgressIndicator(Modifier.fillMaxWidth())}
+                        if(backupBusy)item {ReaderWorking("Working on your backup…")}
                         item {SettingsNote("Offline media files stay on this device and are not included in the backup. Keep your passphrase somewhere safe; anti social cannot recover it.")}
                     }
                     SettingsPage.PORTABILITY -> Unit // Rendered as its own native screen above.
