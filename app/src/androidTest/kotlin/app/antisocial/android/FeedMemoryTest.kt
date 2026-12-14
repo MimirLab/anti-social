@@ -653,11 +653,13 @@ class FeedMemoryTest {
             val result=layout.single()
             val bounds=ui.onNodeWithTag("Feed refresh line").fetchSemanticsNode().boundsInRoot
             val pill=ui.onNodeWithTag("Feed refresh indicator").fetchSemanticsNode().boundsInRoot
-            // Compare visible glyph extents to the real, clipped node, including
-            // both ends of centered lines. Allow one physical pixel of rounding.
-            val fits= !result.didOverflowHeight && bounds.height+1>=result.size.height &&
-                bounds.left>=pill.left && bounds.right<=pill.right && (0 until result.lineCount).all { i->
-                    !result.isLineEllipsized(i) && result.getLineLeft(i)>=-1f && result.getLineRight(i)<=bounds.width+1
+            // Semantics lays centered text out at the paragraph's full available
+            // width even for a narrower wrap-content node. Compare widths in the
+            // same coordinates and check the node itself against the visible pill.
+            val fits= !result.didOverflowHeight && bounds.height+1>=result.size.height && bounds.width+1>=result.size.width &&
+                bounds.left>=pill.left && bounds.right<=pill.right && bounds.top>=pill.top && bounds.bottom<=pill.bottom &&
+                (0 until result.lineCount).all { i->
+                    !result.isLineEllipsized(i) && result.getLineRight(i)-result.getLineLeft(i)<=bounds.width+1
                 } && result.getLineEnd(result.lineCount-1,visibleEnd=true)==line.length
             metrics.appendLine("$line · ${result.size} · $bounds · paragraph ${result.multiParagraph.width} × ${result.multiParagraph.height} · overflow=${result.hasVisualOverflow} · fits=$fits")
             if(number==0 || line==bank.maxBy {it.length} || !fits && clipped.isEmpty())evidence("pull-line-$number")
