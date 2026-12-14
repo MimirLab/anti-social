@@ -34,6 +34,49 @@ class LocalDiscoveryStoreTest {
         require(table in setOf("records","copies"))
         return store.readableDatabase.rawQuery("SELECT id,payload FROM $table"+if(kind==null)""else " WHERE kind=?",kind?.let {arrayOf(it)}).use {c->buildMap {while(c.moveToNext())put(c.getString(0),c.getString(1))}}
     }
+    @Test fun savedMenusAndContactsAreSearchableWithoutEnlargingTheLiveSearch() {
+        val menu=LocalMenu("https://fixture.invalid/menu","Winter kitchen",checkedAt=now,
+            items=listOf(LocalMenuItem("Saffron dumplings",description="Roasted squash")))
+        val copy=business.copy(emails=listOf("reservations@fixture.invalid"),menus=listOf(menu))
+        store.save(copy)
+        store.save(event)
+        val revision=store.savedRevision.value
+        for(text in listOf("\"saffron dumplings\"","workshop squash","reservations","winter kitchen")) {
+            assertEquals(text,listOf(business.id),store.savedIndex(text).map {it.id})
+        }
+        assertFalse(LocalBusinessRouting.matches("saffron dumplings",copy))
+        assertTrue(store.savedIndex("\"dumplings roasted\"").isEmpty())
+        assertTrue(store.savedIndex("workshop -dumplings","business").isEmpty())
+        assertEquals(listOf(event.id),store.savedIndex("workshop","event").map {it.id})
+        assertEquals(listOf(business.id),store.savedIndex("","business").map {it.id})
+        store.ingest(LocalExtraction(businesses=listOf(business)),area)
+        assertEquals(revision,store.savedRevision.value)
+        var visits=0
+        val result=runCatching {store.savedIndex("workshop"){if(++visits==2)throw kotlinx.coroutines.CancellationException()}}
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test fun savingAChainSurvivesAFailedWriteWithoutReplacingAPreviouslySavedBranch() {
+        store.save(business)
+        val revision=store.savedRevision.value
+        val before=payloads("copies")
+        val group=LocalBusinessGroup("branches",listOf(business.copy(description="Changed"),business.copy(id="second"),business.copy(id="third")))
+        val db=store.writableDatabase
+        db.execSQL("CREATE TRIGGER reject_last BEFORE INSERT ON copies WHEN NEW.id='third' BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
+        try {
+            assertTrue(runCatching {store.toggle(group)}.exceptionOrNull() is android.database.sqlite.SQLiteException)
+            assertEquals(before,payloads("copies"))
+            assertEquals(revision,store.savedRevision.value)
+        }finally {db.execSQL("DROP TRIGGER reject_last")}
+        store.toggle(group)
+        assertEquals(revision+1,store.savedRevision.value)
+        assertEquals(before[business.id],payloads("copies")[business.id])
+        assertEquals(group.locations.map {it.id}.toSet(),store.savedIds())
+        store.toggle(group)
+        assertEquals(revision+2,store.savedRevision.value)
+        assertTrue(store.savedIds().isEmpty())
+    }
+
     @Test fun linkOnlyAndEmptyReadsLeaveUnrelatedRecordsAndSavedBytesUntouched() {
         raw(business.id,"business",business);raw("fixture-business-copy","business",business.copy(id="fixture-business-copy",sourceIds=listOf("fixture-other-business")))
         raw(event.id,"event",event);raw("fixture-event-copy","event",event.copy(id="fixture-event-copy",sourceIds=listOf("fixture-other-event")))

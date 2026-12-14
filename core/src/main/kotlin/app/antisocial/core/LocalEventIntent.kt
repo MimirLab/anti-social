@@ -3,6 +3,8 @@ package app.antisocial.core
 
 data class LocalEventMatch(val matches:Boolean,val unknowns:List<String> = emptyList(),val reasons:List<String> = emptyList())
 
+private fun LocalEvent.searchText()=listOf(title,description,venue,organizer,age,price).joinToString(" ")
+
 /** Facets guide discovery, not claims about a venue's unpublished suitability. */
 data class LocalEventIntent(val topics:List<String>,val audience:String?=null,val outdoors:Boolean=false,
     val free:Boolean=false,val exclusions:List<String> = emptyList(),val window:LocalEventWindow?=null,val phrases:List<SearchClause> = emptyList()) {
@@ -35,7 +37,7 @@ data class LocalEventIntent(val topics:List<String>,val audience:String?=null,va
             else->0
         }
     }
-    fun match(event:LocalEvent)=if(unrestricted)LocalEventMatch(true)else matchText(listOf(event.title,event.description,event.venue,event.organizer,event.age,event.price).joinToString(" "),event.age,event.price)
+    fun match(event:LocalEvent)=if(unrestricted)LocalEventMatch(true)else matchText(event.searchText(),event.age,event.price)
     fun matchText(content:String,age:String="",price:String="",linkOnly:Boolean=false):LocalEventMatch {
         if(unrestricted)return LocalEventMatch(true)
         // A conflicting explicit age field can reject the record before any
@@ -64,12 +66,7 @@ data class LocalEventIntent(val topics:List<String>,val audience:String?=null,va
             if(!outside&&indoorOnly.containsMatchIn(text))return LocalEventMatch(false)
             if(!outside)unknown+="Outdoor setting not confirmed" else reasons+="Outdoor activity"
         }
-        if(free&&!linkOnly) {
-            val admission=if(price.isNotBlank())freePrice.containsMatchIn(LocalDiscoveryIdentity.name(price))
-                else freeDescription.containsMatchIn(text)
-            if(!admission)return LocalEventMatch(false)
-            if(notFree.containsMatchIn(text))return LocalEventMatch(false)
-        }
+        if(free&&!linkOnly&&!freeAdmission(price,text))return LocalEventMatch(false)
         if(topics.isNotEmpty())reasons+="Matches ${topics.joinToString(", ")}"
         return LocalEventMatch(true,unknown,reasons)
     }
@@ -79,8 +76,18 @@ data class LocalEventIntent(val topics:List<String>,val audience:String?=null,va
         private val musicPublisher=Regex("theatre|bar|brew|pub|arts")
         private val workshopPublisher=Regex("library|maker|community|museum|arts")
         private val indoorOnly=Regex("\\b(?:indoors?|inside only)\\b")
-        private val freePrice=Regex("\\b(?:free|no admission charge|no cost)\\b")
-        private val freeDescription=Regex("\\b(?:free (?:admission|entry|event|class|workshop|concert|activity)|admission (?:is )?free|no admission charge|no cost)\\b")
+        // Typed "free" and the chip use the same positive evidence. Free
+        // refreshments, parking or a children's rate do not price the event.
+        private val freePrice=Regex("(?:free(?: (?:entry|admission|event|of charge|for (?:all|everyone)))?|(?:entry|admission) (?:is )?free|no (?:admission )?(?:charge|cost)|complimentary admission)")
+        private val zeroPrice=Regex("""(?i)(?:(?:USD|EUR|GBP|CAD|AUD|[$€£])\s*)?0+(?:[.,]0{1,2})?(?:\s*(?:USD|EUR|GBP|CAD|AUD))?""")
+        private val freeDescription=Regex("""\b(?:free (?:admission|entry|event|class|workshop|concert|activity)|(?:admission|entry) (?:is )?free|no admission charge|no cost)\b""")
+        private val restriction=Regex(""" (?:for (?!all\b|everyone\b)|to (?!all\b|everyone\b)|(?:with|until|before|after|only|if|when)\b)""")
+        private fun freeAdmission(price:String,text:String):Boolean {
+            if(notFree.containsMatchIn(text))return false
+            if(price.isNotBlank())return zeroPrice.matches(price.trim())||freePrice.matches(LocalDiscoveryIdentity.name(price))
+            return freeDescription.findAll(text).any {!restriction.matchesAt(text,it.range.last+1)}
+        }
+        fun freeAdmission(event:LocalEvent)=freeAdmission(event.price,LocalDiscoveryIdentity.name(event.searchText()))
         private val notFree=Regex("\\bnot free\\b")
         private val adultOnly=Regex("\\badults?[\\s-]+only\\b|\\b(?:18|21)\\s*\\+\\s*(?:only|event|admission)\\b")
         private val knownMinimumAge=Regex("^(\\d{1,2})\\s*\\+$")

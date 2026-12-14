@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Instant
 import java.security.MessageDigest
 
+internal data class SavedDiscoveryKey(val id:String,val savedAt:Long)
 internal data class LocalSavedDiscovery(val id:String,val savedAt:Long,val business:LocalBusiness?=null,val event:LocalEvent?=null)
 
 internal class LocalDiscoveryStore(context:Context,private val now:()->Long=System::currentTimeMillis,databaseName:String="local-discovery-v1.db"):SQLiteOpenHelper(context,databaseName,null,9) {
@@ -18,6 +19,8 @@ internal class LocalDiscoveryStore(context:Context,private val now:()->Long=Syst
     private var reconciledEvents:ByteArray?=null
     private var reconciledBusinesses:Pair<LocalArea,ByteArray>?=null
     val revision=MutableStateFlow(0L)
+    val savedRevision=MutableStateFlow(0L)
+    private fun savedChanged(){savedRevision.value+=1;changed()}
     override fun onConfigure(db:SQLiteDatabase){db.enableWriteAheadLogging();db.rawQuery("PRAGMA journal_size_limit=1048576",null).use {it.moveToFirst()}}
     override fun onCreate(db:SQLiteDatabase) {
         db.execSQL("CREATE TABLE records(id TEXT PRIMARY KEY,kind TEXT NOT NULL,payload TEXT NOT NULL,lat REAL,lon REAL,checked INTEGER NOT NULL,expires INTEGER NOT NULL)")
@@ -93,29 +96,99 @@ internal class LocalDiscoveryStore(context:Context,private val now:()->Long=Syst
         .filter {candidate->business(candidate.publisherId)?.let {LocalDiscoveryFilter.business(LocalDiscoveryQuery(area),it)}==true}
     @Synchronized fun save(business:LocalBusiness)=copy(business.id,"business",gson.toJson(business))
     @Synchronized fun save(event:LocalEvent)=copy(event.id,"event",gson.toJson(event))
-    private fun copy(id:String,kind:String,json:String) {
+    private fun putCopy(id:String,kind:String,json:String) {
         require(json.length<=256*1024)
-        require(savedIds().size<2000||id in savedIds()){"Your local discovery library is full. Remove a saved item before saving another."}
-        writableDatabase.insertWithOnConflict("copies",null,ContentValues().apply {put("id",id);put("kind",kind);put("payload",json);put("saved",now())},SQLiteDatabase.CONFLICT_REPLACE);changed()
+        check(writableDatabase.insertWithOnConflict("copies",null,ContentValues().apply {
+            put("id",id);put("kind",kind);put("payload",json);put("saved",now())
+        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L){"Could not save this copy."}
     }
-    @Synchronized fun removeSaved(id:String){writableDatabase.delete("copies","id=?",arrayOf(id));changed()}
-    /** Library reads captured copies directly. Never joins live records, checks
-     * accounts, reconciles discoveries or starts a menu/source request. */
-    @Synchronized fun savedDiscoveries(query:String=""):List<LocalSavedDiscovery> =
-        readableDatabase.rawQuery("SELECT id,kind,payload,saved FROM copies ORDER BY saved DESC LIMIT 2000",null).use {c->val eventSearch=LocalDiscoveryFilter.prepare(query);buildList {
-            while(c.moveToNext())runCatching {
-                val id=c.getString(0);val saved=c.getLong(3)
-                if(c.getString(1)=="business") {
-                    val b=LocalBusinessOwnership.repairLegacy(gson.fromJson(c.getString(2),LocalBusiness::class.java))
-                    val body=LocalBusinessRouting.text(b)+" "+(b.phones+b.emails+b.websites+b.socials).joinToString(" ")+" "+b.menus.orEmpty().joinToString(" "){m->m.title+" "+m.text+" "+m.items.joinToString(" "){it.name+" "+it.description}}
-                    if(LocalBusinessRouting.matches(query,b))add(LocalSavedDiscovery(id,saved,business=b))
-                }else if(c.getString(1)=="event") {
-                    val v=gson.fromJson(c.getString(2),LocalEvent::class.java)
-                    val body=listOf(v.title,v.description,v.venue,v.address,v.locality,v.organizer,v.price,v.age,v.start.value).joinToString(" ")
-                    if(eventSearch.matches(body))add(LocalSavedDiscovery(id,saved,event=v))
+    private fun requireSpace(total:Int) {
+        require(total<=2000){"Your local discovery library is full. Remove a saved item before saving another."}
+    }
+    private fun copy(id:String,kind:String,json:String) {
+        val ids=savedIds()
+        if(id !in ids)requireSpace(ids.size+1)
+        putCopy(id,kind,json)
+        savedChanged()
+    }
+    @Synchronized fun removeSaved(id:String) {
+        if(writableDatabase.delete("copies","id=?",arrayOf(id))>0)savedChanged()
+    }
+    /** A chain is one user action. Keep existing branch snapshots untouched on
+     * partial selections and roll back the entire action on a failed write. */
+    @Synchronized fun toggle(group:LocalBusinessGroup) {
+        val branches=group.locations.distinctBy {it.id}
+        if(branches.isEmpty())return
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val saved=savedIds()
+            val missing=branches.filterNot {it.id in saved}
+            if(missing.isEmpty())branches.forEach {db.delete("copies","id=?",arrayOf(it.id))}
+            else {
+                requireSpace(saved.size+missing.size)
+                missing.forEach {putCopy(it.id,"business",gson.toJson(it))}
+            }
+            db.setTransactionSuccessful()
+        }finally {db.endTransaction()}
+        savedChanged()
+    }
+    private fun savedText(b:LocalBusiness)=buildString {
+        for(list in listOf(b.phones,b.emails.orEmpty(),b.websites,b.socials))for(value in list)appendLine(value)
+        appendLine(b.hours)
+        for(menu in b.menus.orEmpty()) {
+            appendLine(menu.title);appendLine(menu.channel);appendLine(menu.text)
+            for(item in menu.items) {
+                appendLine(item.section);appendLine(item.name);appendLine(item.description)
+                for(tag in item.dietary)appendLine(tag)
+            }
+        }
+    }
+    /** Browse using only keys. For a typed query scan only the selected kind
+     * and allow cancellation between rows, outside the publisher write lock. */
+    fun savedIndex(query:String,kind:String?=null,checkActive:()->Unit={}):List<SavedDiscoveryKey> {
+        require(kind==null||kind=="business"||kind=="event")
+        val filter=if(kind==null)"" else " WHERE kind=?"
+        val fields=if(query.isBlank())"id,saved" else "id,saved,kind,payload"
+        val eventSearch by lazy(LazyThreadSafetyMode.NONE){LocalDiscoveryFilter.prepare(query)}
+        val placeSearch by lazy(LazyThreadSafetyMode.NONE){PlaceSearchVocabulary.parse(query)}
+        return readableDatabase.rawQuery("SELECT $fields FROM copies$filter ORDER BY saved DESC,id LIMIT 2000",kind?.let {arrayOf(it)}).use {cursor->
+            buildList {
+                while(cursor.moveToNext()) {
+                    checkActive()
+                    val matches=query.isBlank()||runCatching {
+                        if(cursor.getString(2)=="business") {
+                            val b=LocalBusinessOwnership.repairLegacy(gson.fromJson(cursor.getString(3),LocalBusiness::class.java))
+                            LocalBusinessRouting.relevance(placeSearch,b){savedText(b)}<9
+                        }else {
+                            val v=gson.fromJson(cursor.getString(3),LocalEvent::class.java)
+                            eventSearch.matches(listOf(v.title,v.description,v.venue,v.address,v.locality,v.organizer,v.price,v.age,v.start.value).joinToString(" "))
+                        }
+                    }.getOrDefault(false)
+                    if(matches)add(SavedDiscoveryKey(cursor.getString(0),cursor.getLong(1)))
                 }
             }
-        }}
+        }
+    }
+    fun savedCopies(ids:List<String>):Map<String,LocalSavedDiscovery> {
+        if(ids.isEmpty())return emptyMap()
+        require(ids.size<=200)
+        val slots=ids.joinToString(","){"?"}
+        return readableDatabase.rawQuery("SELECT id,kind,payload,saved FROM copies WHERE id IN ($slots)",ids.toTypedArray()).use {cursor->
+            buildMap {
+                while(cursor.moveToNext())runCatching {
+                    val id=cursor.getString(0);val json=cursor.getString(2);val saved=cursor.getLong(3)
+                    when(cursor.getString(1)) {
+                        "business"->put(id,LocalSavedDiscovery(id,saved,business=LocalBusinessOwnership.repairLegacy(gson.fromJson(json,LocalBusiness::class.java))))
+                        "event"->put(id,LocalSavedDiscovery(id,saved,event=gson.fromJson(json,LocalEvent::class.java)))
+                    }
+                }
+            }
+        }
+    }
+    fun savedDiscoveries(query:String="")=savedIndex(query).map {it.id}.chunked(200).flatMap {ids->
+        val copies=savedCopies(ids);ids.mapNotNull(copies::get)
+    }
     @Synchronized fun savedIds()=rows("SELECT id FROM copies").toSet()
     @Synchronized fun sources(area:LocalArea):List<LocalPublisherSource> = rows("SELECT payload FROM sources WHERE area=? AND expires>? LIMIT 768",arrayOf(area.cacheKey,now().toString())).mapNotNull {runCatching {gson.fromJson(it,LocalPublisherSource::class.java)}.getOrNull()}
     @Synchronized fun offerSources(area:LocalArea,sources:List<LocalPublisherSource>,admit:()->Boolean={true}) {

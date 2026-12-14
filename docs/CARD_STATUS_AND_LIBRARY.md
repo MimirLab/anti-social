@@ -60,6 +60,24 @@ Saved events use their declared timezone. Older records without one can use a
 known nearby area; an otherwise unqualified instant is explicitly labeled UTC.
 No location service or network geocoding is performed for Library display.
 
+### Library navigation in 0.38.122
+
+The Library merges ordered post and discovery keys before loading up to
+64 cards. The next and previous controls move through older and newer
+results. Changing the text, scope or collection returns to the first page.
+A post and its captured replies use a single result slot in each scope.
+Matching a reply can still open its parent with the match identified.
+
+Browsing saved discoveries only reads keys and save times until a card
+is needed. A text search also checks saved dish names, descriptions,
+dietary labels, contacts and hours in the selected scope. Changing the
+query cancels the previous scan between rows. Routine publisher updates
+leave that scan alone.
+
+A chain save writes all missing branches together and keeps the original
+snapshots of any branches already saved. Removing the entire saved chain
+also runs in one transaction. A failed write leaves the previous set intact.
+
 ## Qualification
 
 Core tests exercise overlapping ownership, unrelated-card isolation, idempotent

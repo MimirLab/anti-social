@@ -369,6 +369,47 @@ class LocalDiscoveryTest {
         ui.waitUntil {place.id in model.localSearch.state.value.saved}
         runBlocking(Dispatchers.IO){assertTrue(repo.localDiscovery.businesses(null,true).first {it.id==place.id}.evidence.any {it.field=="menu"&&it.value==menu})}
     }
+    @Test fun dismissingAnAreaLookupDropsItsLateFailureAndLeavesTheCurrentDeckAlone() {
+        val started=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val returned=CompletableDeferred<Unit>()
+        try {
+            ui.runOnIdle {
+                model.localSearch.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                    override suspend fun areas(text:String):List<LocalArea> {
+                        started.complete(Unit)
+                        withContext(NonCancellable){release.await();returned.complete(Unit)}
+                        error("Obsolete area lookup")
+                    }
+                }
+                model.localSearch.findArea("Example City")
+            }
+            runBlocking {withTimeout(5000){started.await()}}
+            ui.runOnIdle {model.localSearch.cancelAreaLookup()}
+            release.complete(Unit)
+            runBlocking {withTimeout(5000){returned.await()}}
+            ui.waitForIdle()
+            val state=model.localSearch.state.value
+            assertFalse(state.lookingUpArea)
+            assertTrue(state.choices.isEmpty())
+            assertNull(state.areaMessage)
+            assertNull(state.message)
+            assertEquals(area,state.area)
+        }finally {release.complete(Unit)}
+    }
+
+    @Test fun aNewQueryReordersOverlappingBusinessesByRelevance() {
+        val near=place.copy(keywords=listOf("cobalt"))
+        val named=place.copy(id="fixture-cobalt",name="Cobalt Works",address="20 Example Road",point=area.point.copy(latitude=area.point.latitude+0.01),
+            websites=emptyList(),socials=emptyList(),phones=emptyList(),sourceIds=listOf("fixture-cobalt"))
+        runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(near,named)),area)}
+        ui.waitUntil(10_000){model.localSearch.state.value.groups.size==2}
+        assertEquals(near.id,model.localSearch.state.value.groups.first().primary.id)
+        ui.runOnIdle {model.localSearch.text("cobalt")}
+        ui.waitUntil(10_000){model.localSearch.state.value.groups.firstOrNull()?.primary?.id==named.id}
+        assertEquals(listOf(named.id,near.id),model.localSearch.state.value.businesses.map {it.id})
+    }
+
     @Test fun laterCloserBusinessesAppendWithoutMovingTheCardAlreadyBeingRead() {
         val deliver=CompletableDeferred<Unit>()
         val first=place.copy(point=LocalPoint(-37.83,144.96))

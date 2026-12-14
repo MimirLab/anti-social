@@ -21,7 +21,13 @@ object LocalBusinessRouting {
     fun queries(query:LocalDiscoveryQuery):List<String> {
         val area=query.area.label.replace(Regex(",?\\s*United States(?: of America)?$",RegexOption.IGNORE_CASE),"").trim()
         val topic=(if(query.mode==LocalSearchMode.EVENTS)LocalDiscoveryFilter.eventQuery(query.text)else LocalDiscoveryFilter.normalizedQuery(query.text)).ifBlank {if(query.mode==LocalSearchMode.EVENTS)"community"else "local businesses"}
-        if(query.mode==LocalSearchMode.BUSINESSES&&SearchIntent.parse(query.text).clauses.any {it.quoted})return listOf("${query.text.trim()} $area","${query.text.trim()} $area website address contact").map {it.take(512)}
+        val business=if(query.mode==LocalSearchMode.BUSINESSES)PlaceSearchVocabulary.parse(query.text)else null
+        if(business!=null&&business.terms.any {it.excluded}) {
+            val original=business.webQuery(false)
+            val alternate=business.webQuery(true)
+            return listOf("$original $area",if(original==alternate)"$original $area website address contact"else "$alternate $area").map {it.take(512)}.distinct()
+        }
+        if(business!=null&&business.literal.clauses.any {it.quoted})return listOf("${query.text.trim()} $area","${query.text.trim()} $area website address contact").map {it.take(512)}
         return if(query.mode==LocalSearchMode.EVENTS)listOf("$topic $area events ${query.dates().first} calendar",
             LocalEventIntent.parse(query.text).discoveryAlternative?.let {"$it $area public calendar"} ?: LocalOpportunityRouting.focus(query)?.let {"$topic $area $it"} ?: "$topic $area public calendar")
         else when(topic) {
@@ -29,7 +35,7 @@ object LocalBusinessRouting {
             "burger"->listOf("burgers $area","burger restaurants $area")
             "coffee"->listOf("coffee shops $area","cafes $area")
             "organic food"->listOf("organic food $area","organic grocery stores $area")
-            else->{val plan=PlaceSearchVocabulary.parse(query.text)
+            else->{val plan=requireNotNull(business)
                 val original=query.text.trim().take(256)
                 listOf("$original $area",plan.alternative()?.let {"$it $area"} ?: "$topic $area website address contact")
             }
@@ -39,9 +45,13 @@ object LocalBusinessRouting {
     fun matches(query:String,business:LocalBusiness)=relevance(query,business)<9
     fun relevance(query:String,business:LocalBusiness):Int {
         if(query.isBlank())return 0
-        val plan=PlaceSearchVocabulary.parse(query);val literal=plan.literal
+        return relevance(PlaceSearchVocabulary.parse(query),business)
+    }
+    fun relevance(plan:PlaceSearch,business:LocalBusiness,savedDetails:(()->String)?=null):Int {
+        if(plan.original.isBlank())return 0
+        val literal=plan.literal
         val named=plan.terms.none {it.excluded}&&literal.positive.isNotEmpty()&&literal.matches(business.name)
-        if(!named&&!plan.matches(business))return 9
+        if(!named&&!plan.matches(business,savedDetails))return 9
         return when {
             named->0
             literal.matches(business.category+" "+business.keywords.joinToString(" "))->1

@@ -19,6 +19,29 @@ class LocalLibraryMigrationTest {
     private fun document(owner: String="saved",entry: String=owner,kind: String="saved",body: String="Café public archive",at: Long=200)=
         LocalDocumentRow(ownerKey=owner,entryKey=entry,kind=kind,platform="twitter",title="Local copy",body=body,author="Public author",url="https://x.com/example/status/1",sortAt=at)
 
+    @Test fun pagesDeduplicateOwnersBeforeTheLimitAndKeepLiteralPriorityAcrossTies()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,AntiSocialDatabase::class.java).build()
+        try {
+            val dao=db.dao()
+            val keys=List(215){"owner-"+it.toString().padStart(3,'0')}
+            db.withTransaction {
+                keys.forEachIndexed {i,key->
+                    dao.putBookmark(BookmarkRow(key,"twitter","saved",100))
+                    dao.putDocument(document(owner=key,body=if(i<12)"adjacent"else "direct adjacent"))
+                    dao.putDocument(document(owner=key,entry="reply",body=if(i<10)"adjacent"else "direct"))
+                }
+            }
+            val hits=(0..3).flatMap {page->
+                dao.searchDocumentPaths(librarySearchPaths(listOf("direct"),limit=64,related=listOf("adjacent"),offset=page*64)).first()
+            }
+            assertEquals(keys.drop(10)+keys.take(10),hits.map {it.ownerKey})
+            assertEquals(listOf("reply","reply"),hits.take(2).map {it.entryKey})
+            assertTrue(hits.drop(2).all {it.ownerKey==it.entryKey})
+            assertTrue(hits.take(205).none {it.related})
+            assertTrue(hits.takeLast(10).all {it.related})
+        }finally {db.close()}
+    }
+
     @Test fun versionTwoUpgradePreservesEveryExistingTableAndCreatesAWorkingFtsIndex()=runBlocking {
         val name="local-library-migration-${UUID.randomUUID()}.db"
         var db=Room.databaseBuilder(context,AntiSocialDatabase::class.java,name).build()

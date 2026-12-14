@@ -56,12 +56,23 @@ with quotes, handles or unsupported provider syntax retain the literal path.
 | Business discovery | Literal name searches plus native category/cuisine predicates and a bounded alternative public query; the same interpretation admits and ranks acquired records. Geographic admission remains unchanged. |
 | Events | Shared lexical interpretation with the existing audience, admission, geographic and occurrence-window checks; quoted phrases survive extraction. |
 | Menus | Shared vocabulary and morphology over actual retained dish names, sections and descriptions; menu variants and published prices remain separate. |
-| Library | Original/morphological paths form the first result bank; related wording forms a second bank. Each keeps the existing 200-owner bound, collection/saved/history controls and local-only reads. Direct wording stays ahead of related results, with dates retained within each group. |
+| Library | The local index chooses one matching document per copy before paging. Direct matches across posts and replies come first, then related wording, newest first within each group. Local discovery copies join the date order of direct matches. Each screen requests up to 64 cards. |
 | Selected public social index | The concrete original provider queries remain first. One additional concept query can participate in the existing streaming lane scheduler, with four query lanes maximum. Native sites retain their own query capabilities. |
 | Scoped public feed | Original literal matches plus bounded concept/morphology paths, within the existing page/post/byte limits; source ownership and opaque pagination remain intact. |
 | Account directories and source health | Account identity queries stay literal. Calibration uses one literal probe rather than running reader-intent expansion. |
 
-Android FTS4 syntax varies: implicit AND combined with OR did not preserve complete
+Business searches preserve exclusions in both web query variants. The
+name-only directory receives only the positive name, and local admission
+applies the full query. A new query ranks the results again. Later arrivals
+within the same search preserve the positions of cards already displayed.
+Area lookup results belong to the active input in the area picker.
+
+For events, typing “free” and selecting Free require the same admission
+evidence. A published zero price qualifies. Unknown prices, free parking
+and conditional rates alone do not. A stated paid price takes precedence
+over promotional wording.
+
+Android FTS4 syntax varies. Implicit AND combined with OR did not preserve complete
 query paths in native qualification. Library therefore binds each complete MATCH
 expression separately and combines row IDs with ordinary SQL UNION. Exclusions
 use bounded SQL set subtraction. The shared SQL template retains the same owner

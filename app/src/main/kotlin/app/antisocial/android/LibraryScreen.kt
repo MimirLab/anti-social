@@ -42,8 +42,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 
 /** Library searches and capture readers resolve only local records and selected local files. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,27 +61,44 @@ import kotlinx.coroutines.flow.collect
     var manageCollections by remember {mutableStateOf(false)}
     var removeCollection by remember {mutableStateOf<LibraryCollectionRow?>(null)}
     val collections by repo.library.collections.collectAsState(emptyList())
-    val entriesFlow=remember(repo,query,filter,collectionId){if(filter in setOf("businesses","events"))flowOf(emptyList())else repo.library.entries(query,filter,collectionId)}
-    val entries by entriesFlow.collectAsState(emptyList())
     val areas=remember(repo.prefs.localAreas){runCatching {LocalAreaCodec.decode(repo.prefs.localAreas)}.getOrDefault(emptyList())}
     fun eventArea(event:LocalEvent):LocalArea?=if(event.start.zoneId!=null)null else event.point?.let {point->
         areas.minByOrNull {it.point.distanceKm(point)}?.takeIf {it.point.distanceKm(point)<=it.radiusKm}
     }
     var localSelected by remember {mutableStateOf<LocalSavedDiscovery?>(null)}
     var flyer by remember {mutableStateOf<Pair<String,String>?>(null)}
-    val discoveries by produceState<List<LocalSavedDiscovery>>(emptyList(),repo,query,filter,collectionId) {
-        if(collectionId!=null||filter !in setOf("all","businesses","events"))return@produceState
-        if(query.isNotBlank())delay(160)
-        repo.localDiscovery.revision.collect {
-            value=withContext(Dispatchers.IO){repo.localDiscovery.savedDiscoveries(query).filter {item->filter=="all"||filter=="businesses"&&item.business!=null||filter=="events"&&item.event!=null}}
+    // Capture the request once. produceState alone retains its last result
+    // across key changes, including when a new scope has no discovery source.
+    val text=query;val scopeName=filter;val folder=collectionId
+    var page by rememberSaveable(text,scopeName,folder){mutableIntStateOf(0)}
+    val discoveries=key(repo,text,scopeName,folder) {
+        if(folder!=null||scopeName !in setOf("all","businesses","events"))emptyList()
+        else produceState<List<SavedDiscoveryKey>?>(null) {
+            val kind=when(scopeName){"businesses"->"business";"events"->"event";else->null}
+            if(text.isNotBlank())delay(110)
+            repo.localDiscovery.savedRevision.collectLatest {
+                value=withContext(Dispatchers.IO) {
+                    val context=currentCoroutineContext()
+                    repo.localDiscovery.savedIndex(text,kind){context.ensureActive()}
+                }
+            }
+        }.value
+    }
+    val result=key(repo,text,scopeName,folder,page) {
+        if(discoveries==null)null else {
+            val pages=remember(discoveries){repo.library.page(text,scopeName,folder,page,discoveries)}
+            pages.collectAsState(initial=null).value
         }
     }
-    val cards=remember(entries,discoveries,query){(entries.map {LibraryCard(it.savedAt,post=it)}+discoveries.map {LibraryCard(it.savedAt,discovery=it)}).sortedWith(compareBy<LibraryCard>{if(query.isNotBlank()&&it.post?.relatedMatch==true)1 else 0}.thenByDescending {it.savedAt})}
+    val cards=result?.cards.orEmpty()
+    LaunchedEffect(page,result?.hasNext,cards.size) {
+        if(page>0 && result!=null && cards.isEmpty() && !result.hasNext)page--
+    }
     val revision by repo.library.revision.collectAsState()
     var selected by remember {mutableStateOf<LibraryEntry?>(null)}
     var loading by remember(selectedKey,selectedKind) {mutableStateOf(selectedKey!=null)}
     val scope=rememberCoroutineScope()
-    val resultsList=rememberLazyListState()
+    val resultsList=key(text,scopeName,folder,page){rememberLazyListState()}
     LaunchedEffect(selectedKey,selectedKind,revision) {
         val key=selectedKey
         if(key==null){selected=null;loading=false;return@LaunchedEffect}
@@ -128,7 +146,22 @@ import kotlinx.coroutines.flow.collect
             }
             CompositionLocalProvider(LocalMentionUpdatesAllowed provides !resultsList.isScrollInProgress) {
             LazyColumn(Modifier.fillMaxSize().testTag("Library results"),state=resultsList,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                if(cards.isEmpty())item {ReaderWelcome(
+                if(result==null)item {
+                    var waiting by remember {mutableStateOf(false)}
+                    LaunchedEffect(Unit){delay(160);waiting=true}
+                    if(waiting)ReaderWorking("Searching local copies…",Modifier.padding(vertical=12.dp))
+                }
+                if(page>0&&result!=null)item(key="previous") {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                        TextButton(onClick={page--},modifier=Modifier.testTag("Library previous")) {
+                            Icon(Icons.Rounded.ArrowUpward,null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Previous page")
+                        }
+                        Text("Page ${page+1}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if(result!=null && cards.isEmpty() && page==0 && !result.hasNext)item {ReaderWelcome(
                     if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",
                     when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events here, even if the originals later disappear."},
                     Modifier.padding(vertical=12.dp),
@@ -143,6 +176,11 @@ import kotlinx.coroutines.flow.collect
                         val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)}};Unit}
                         item.business?.let {b->BusinessCard(b,null,repo.prefs.localDistanceUnit,true,onOpen=open,onSave=remove,onSocial=onOpenLink,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
                         item.event?.let {event->EventCard(event,eventArea(event),true,onOpen=open,onSave=remove,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
+                    }
+                }
+                if(result?.hasNext==true)item(key="more") {
+                    FilledTonalButton(onClick={page++},modifier=Modifier.fillMaxWidth().testTag("Library more")) {
+                        Text("Next page");Spacer(Modifier.width(8.dp));Icon(Icons.Rounded.ArrowDownward,null)
                     }
                 }
             }
@@ -160,7 +198,6 @@ import kotlinx.coroutines.flow.collect
     removeCollection?.let {collection->AlertDialog(onDismissRequest={removeCollection=null},title={Text("Delete ${collection.name}?")},text={Text("Saved copies stay in your library. Only this collection is removed.")},confirmButton={TextButton(onClick={scope.launch {repo.library.deleteCollection(collection.id);if(collectionId==collection.id)collectionId=null;removeCollection=null}}){Text("Delete collection")}},dismissButton={TextButton(onClick={removeCollection=null}){Text("Cancel")}})}
 }
 
-private data class LibraryCard(val savedAt:Long,val post:LibraryEntry?=null,val discovery:LocalSavedDiscovery?=null)
 
 @Composable private fun LibraryResultCard(repo: Repository,entry: LibraryEntry,compact:Boolean,onClick: ()->Unit,onRemove: ()->Unit) {
     val text=remember(entry.post){PostPresentation.text(entry.post)}

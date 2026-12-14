@@ -113,6 +113,7 @@ import java.time.format.DateTimeFormatter
             if(busy)TextButton(onClick=controller::stop){Text("Stop")}
         }
         state.message?.let {Text(it,Modifier.padding(horizontal=20.dp,vertical=8.dp).testTag("Discovery status"),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        val resultList=key(state.mode,state.area?.id,state.text,state.window,state.freeOnly,state.savedOnly){rememberLazyListState()}
         when(state.mode) {
             LocalSearchMode.POSTS->ReaderWelcome(
                 "Search ${selectedPlatform.label}",
@@ -120,7 +121,7 @@ import java.time.format.DateTimeFormatter
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=12.dp),
                 scene=ReaderScene.SEARCH
             )
-            else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=8.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=20.dp,end=20.dp,top=8.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 if((state.mode==LocalSearchMode.BUSINESSES&&state.businesses.isEmpty())||
                     (state.mode==LocalSearchMode.EVENTS&&state.events.isEmpty()))item {
                     val events=state.mode==LocalSearchMode.EVENTS
@@ -159,7 +160,7 @@ import java.time.format.DateTimeFormatter
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
                     BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial=vm::openLink,locations=group.locations.size,label=group.title,
                         activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,discoveryPending=state.loading||state.enriching)})}
-                if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=LocalEventIntent.parse(state.text).match(session).unknowns,onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,discoveryPending=state.loading||state.enriching)})}
+                if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,discoveryPending=state.loading||state.enriching)})}
                 if(state.mode==LocalSearchMode.EVENTS&&state.announcements.isNotEmpty()) {
                     item {TextButton(onClick={showPossible=!showPossible},modifier=Modifier.testTag("Possible events toggle")){Icon(if(showPossible)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null);Text("Possible events · ${state.announcements.size}")}}
                     if(showPossible)items(state.announcements,key={"possible:"+it.id}) {item->OutlinedCard(onClick={candidate=item},modifier=Modifier.fillMaxWidth().testTag("Possible event ${item.id}")) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(item.title,fontWeight=FontWeight.SemiBold);Text(item.missing.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
@@ -359,11 +360,12 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?):String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AreaPicker(controller:LocalDiscoveryController,onClose:()->Unit,onImport:()->Unit) {
     val state by controller.state.collectAsState();var text by rememberSaveable {mutableStateOf("")}
+    DisposableEffect(controller){onDispose {controller.cancelAreaLookup()}}
     ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {LazyColumn(contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.testTag("Area picker")) {
         item {Text("Choose your area",style=MaterialTheme.typography.headlineSmall);Text("Remembered here. No location tracking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        item {OutlinedTextField(text,{text=it.take(160)},label={Text("City or area, country")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
+        item {OutlinedTextField(text,{controller.cancelAreaLookup();text=it.take(160)},label={Text("City or area, country")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
         if(state.lookingUpArea)item {ReaderWorking("Looking up the area…")}
-        state.message?.let {item {Text(it,fontSize=12.sp)}}
+        state.areaMessage?.let {item {Text(it,fontSize=12.sp)}}
         items(state.choices,key={"choice:"+it.id}) {area->TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.fillMaxWidth()){Text(area.label,Modifier.fillMaxWidth())}}
         if(state.areas.isNotEmpty())item {Text("Saved areas",fontWeight=FontWeight.SemiBold)}
         items(state.areas,key={"saved:"+it.id}) {area->Row(verticalAlignment=Alignment.CenterVertically) {TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.weight(1f)){Text(area.label,Modifier.fillMaxWidth())};IconButton(onClick={controller.removeArea(area.id)}){Icon(Icons.Rounded.Close,"Forget ${area.name}")}}}

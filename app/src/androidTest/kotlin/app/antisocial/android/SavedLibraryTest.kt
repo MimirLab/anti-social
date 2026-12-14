@@ -109,6 +109,28 @@ class SavedLibraryTest {
         assertEquals("Every original source field remains intact",original,saved.copy(media=saved.media.mapIndexed {index,media->media.copy(aiMetadata=original.media[index].aiMetadata)}))
     }
 
+    @Test fun mixedPagesDoNotDropOrRepeatOverlappingPostsAndSavedPlaces()=runBlocking {
+        val places=List(3){LocalBusiness("$marker-business-$it","$marker workshop $it")}
+        try {
+            val owners=mutableListOf<String>()
+            repeat(7){i->
+                if(i%3==0)repo.localDiscovery.save(places[i/3])
+                owners+=save(post("fixture $i"))
+            }
+            val keys=repo.localDiscovery.savedIndex(marker)
+            assertEquals(3,keys.size)
+            suspend fun page(index:Int,size:Int)=withTimeout(10_000){repo.library.page(marker,"all",null,index,keys,size).first()}
+            fun ids(page:LibraryPage)=page.cards.map {it.discovery?.id ?: requireNotNull(it.post).key}
+            val expected=ids(page(0,20))
+            assertEquals((owners+places.map {it.id}).toSet(),expected.toSet())
+            val pages=List(5){page(it,2)}
+            assertEquals(expected,pages.flatMap(::ids))
+            assertTrue(pages.dropLast(1).all {it.hasNext})
+            assertFalse(pages.last().hasNext)
+            assertTrue(page(5,2).cards.isEmpty())
+        }finally {places.forEach {repo.localDiscovery.removeSaved(it.id)}}
+    }
+
     @Test fun aCopyKeepsTextAttributionGallerySelectionCapturedRepliesAndCollectionSearchLocally()=runBlocking {
         val image="https://saved-library-$prefix.invalid/selected.png";val unselected="https://saved-library-$prefix.invalid/unselected.png"
         val file=protectedImage(image)

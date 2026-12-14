@@ -57,8 +57,11 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
     private var combinedReturn: ScreenState?=null
     private var combinedEntry: Target?=null
     private fun fresh(target: Target): Boolean {
-        if(target.kind==TargetKind.SEARCH&&!searches.containsKey(searchKey(target)))return false
-        if(!pages.fresh(target))return false
+        val paused=if(target.kind==TargetKind.SEARCH) {
+            val session=searches[searchKey(target)] ?: return false
+            session.state.paused&&pages.get(target)!=null
+        }else false
+        if(!paused&&!pages.fresh(target))return false
         val frontend=pages.get(target)?.provenance?.source?.frontend
         return target.kind!=TargetKind.SEARCH||frontend !in PublicSearchAdapter.frontends||frontend==repo.prefs.searchProvider.frontend||(frontend=="librey"&&repo.prefs.searchProvider==SearchProvider.DARWIN)
     }
@@ -85,7 +88,14 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
             state.section=="feed"->{followingSelection=ScreenState(state.platform,combined=state.combined);repo.prefs.readingView=if(state.combined)"all"else "following";repo.prefs.readingPerson=""}
         }
     }
-    private fun retainCurrent(){val state=screen.value;state.target?.let {target->state.page?.let {if(!state.loading||pages.get(target)==null)pages.put(target,it,complete=!state.loading)}}}
+    private fun retainCurrent() {
+        val current=screen.value
+        val target=current.target ?: return
+        val page=current.page ?: return
+        // Only a successful reader completion may mark a page fresh. Leaving
+        // an interrupted request must not certify its partial or disk copy.
+        if(pages.get(target)==null)pages.put(target,page,complete=false)
+    }
     fun openInput(platform: Platform,value: String,searching: Boolean=false,scope: SearchScope?=null) {
         if(value.trim().startsWith("https://",true)||value.trim().startsWith("http://",true)) {openLink(value,explicit=true,hint=platform);return}
         if(!ReaderScope.isFeedSource(platform)){videoOnlyNotice();return}
@@ -201,7 +211,7 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
         val boundGeneration=generation
         request=viewModelScope.launch {
             try {
-                if(cached==null)repo.cachedPage(target)?.let {local->if(generation==boundGeneration){pages.put(target,local);screen.value=screen.value.copy(page=local)}}
+                if(cached==null)repo.cachedPage(target)?.let {local->if(generation==boundGeneration){pages.put(target,local,complete=false);screen.value=screen.value.copy(page=local)}}
                 if(target.kind==TargetKind.SEARCH){readSearch(target,force,boundGeneration);return@launch}
                 val page=repo.open(target,onPage={partial->if(generation==boundGeneration){val retained=if(partial.posts.isEmpty()&&!screen.value.page?.posts.isNullOrEmpty())partial.copy(posts=screen.value.page!!.posts)else partial;pages.put(target,retained,complete=false);screen.value=screen.value.copy(page=retained)}}){message->viewModelScope.launch {if(generation==boundGeneration)screen.value=screen.value.copy(progress=message)}}
                 if(generation==boundGeneration){pages.put(target,page);screen.value=screen.value.copy(page=page,loading=false,progress="")}
@@ -211,7 +221,7 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
     private suspend fun readSearch(target: Target,reset: Boolean,bound: Int) {
         val session=searchSession(target,reset)
         startSearchDirectory(target,session,bound)
-        session.loadNext {publishSearch(target,session,bound)}
+        session.loadNext(waitForPrevious=true) {publishSearch(target,session,bound)}
     }
     private fun startSearchDirectory(target: Target,session: SearchFeed,bound: Int) {
         if(directoryOwner!==session||directoryRequest?.isActive!=true) {

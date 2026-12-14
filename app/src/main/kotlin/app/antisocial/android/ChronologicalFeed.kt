@@ -563,7 +563,18 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     val working=settledStatus(updating,if(updating)140L else 450L) && state.error==null && (updating||pending==0)
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Row(Modifier.weight(1f,fill=false).readerScroll(MaterialTheme.colorScheme.surface).then(if(incoming)Modifier.testTag("Feed incoming banner")else Modifier),verticalAlignment=Alignment.CenterVertically) {
-                            Text(if(incoming){when {staged>0&&returned>0->"$staged new · $returned available";staged>0->"$staged new · $unread unread";returned>0->"$returned available · $unread unread";else->"Post updates ready"}}else "$fresh new · ${unread-fresh} unread",fontSize=11.sp,lineHeight=16.sp,color=if(incoming)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Feed unread summary"))
+                            // Leave room for source status on narrow screens.
+                            // Retain the explicit all-zero reading boundary.
+                            val summary=when {
+                                incoming&&staged>0&&returned>0->"$staged new · $returned available"
+                                incoming&&staged>0->if(unread>0)"$staged new · $unread unread"else "$staged new"
+                                incoming&&returned>0->if(unread>0)"$returned available · $unread unread"else "$returned available"
+                                incoming->"Post updates ready"
+                                fresh>0&&fresh==unread->"$fresh new"
+                                fresh==0&&unread>0->"$unread unread"
+                                else->"$fresh new · ${unread-fresh} unread"
+                            }
+                            Text(summary,fontSize=11.sp,lineHeight=16.sp,color=if(incoming)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Feed unread summary"))
                             val check=when {
                                 working && !canContinue && manualRefresh==null -> " · updating"
                                 updating || working -> null

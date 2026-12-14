@@ -5,6 +5,29 @@ import kotlin.test.*
 
 class LocalEventIntentTest {
     private fun event(title:String,age:String="",description:String="",price:String="")=LocalEvent("e",title,LocalEventTime("2026-10-24",allDay=true),age=age,description=description,price=price)
+    @Test fun typedFreeAndChipSharePublishedAdmissionEvidence() {
+        val area=LocalArea("fixture","Example City","Example City, Test Region",LocalPoint(10.0,20.0),25,"UTC",countryCode="ZZ")
+        val query=LocalDiscoveryQuery(area,"",LocalSearchMode.EVENTS,freeOnly=true)
+        val now=java.time.Instant.parse("2031-06-10T12:00:00Z").toEpochMilli()
+        val intent=LocalEventIntent.parse("free")
+        fun check(expected:Boolean,price:String="",description:String="") {
+            val e=event("Workshop",price=price,description=description).copy(point=area.point,start=LocalEventTime("2031-06-11",allDay=true))
+            assertEquals(expected,intent.match(e).matches,"typed $price / $description")
+            assertEquals(expected,LocalDiscoveryFilter.event(query,e,now),"chip $price / $description")
+        }
+        listOf("Free","Free admission","NO CHARGE","$0.00 USD","0","€0,00","No cost").forEach {check(true,it)}
+        check(true,description="Free entry.")
+        check(true,description="Admission is free for everyone.")
+        listOf("Free parking","Free for children","Free with purchase","$10","0 to 20","").forEach {check(false,it)}
+        check(false,"$10","Free admission for members")
+        check(false,description="Free entry for children only")
+        check(false,description="Admission is not free")
+        check(false,description="No cost with paid membership")
+        check(false,description="Free concert only before 6pm")
+        check(true,description="Entry is free to everyone")
+        check(false,description="Free parking and coffee")
+    }
+
     @Test fun explicitAgeAdmissionRetainsReasonsAndUnknownRanges() {
         val intent=LocalEventIntent.parse("outdoors for toddlers")
         assertEquals(LocalEventMatch(false),intent.match(event("Children’s nature walk","Ages 5–12")))

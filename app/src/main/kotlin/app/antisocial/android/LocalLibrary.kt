@@ -13,6 +13,10 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal data class LibraryCard(val post:LibraryEntry?=null,val discovery:LocalSavedDiscovery?=null)
+internal data class LibraryPage(val cards:List<LibraryCard>,val hasNext:Boolean)
+internal const val LIBRARY_PAGE_SIZE=64
+
 /** Durable local material. Reading/searching a copy never invokes a remote reader. */
 class LocalLibrary(private val repo: Repository) {
     private val dao get()=repo.dao
@@ -253,31 +257,69 @@ class LocalLibrary(private val repo: Repository) {
         }
         val row=dao.bookmarksByKeys(listOf(key)).firstOrNull() ?: return@withContext null
         val post=parse(row.payload) ?: return@withContext null
-        val links=dao.allCollectionLinks().filter {it.ownerKey==key}.map {it.collectionId}.toSet()
+        val links=dao.ownerCollections(listOf(key)).map {it.collectionId}.toSet()
         LibraryEntry(key,"saved",post,row.savedAt,dao.allCollections().filter {it.id in links},details(key),dao.savedAssetsByOwners(listOf(key)))
     }
-    fun entries(query: String,scope: String="all",collectionId: String?=null): Flow<List<LibraryEntry>> {
-        val literal=LocalSearch.literalQueries(query);val excluded=LocalSearch.excludedQueries(query)
-        val original=if(literal.isEmpty()&&excluded.isEmpty())dao.browseDocuments(scope!="history",scope!="saved",collectionId)else dao.searchDocumentPaths(librarySearchPaths(literal,scope!="history",scope!="saved",collectionId,excluded=excluded))
-        val expanded=LocalSearch.expandedQueries(query)
-        val docs=if(expanded.isEmpty())original.map {rows->rows to rows.map {it.rowid}.toSet()}else combine(original,dao.searchDocumentPaths(librarySearchPaths(expanded,scope!="history",scope!="saved",collectionId,excluded=excluded)).onStart {emit(emptyList())}) {literalRows,related->(literalRows+related) to literalRows.map {it.rowid}.toSet()}
-        return combine(docs,revision,dao.collections(),dao.collectionLinks()) {batch,_,folders,links->
-            val documents=batch.first
-            val selected=documents.distinctBy {it.kind+":"+it.ownerKey}.take(200)
+    fun entries(query:String,scope:String="all",collectionId:String?=null):Flow<List<LibraryEntry>> =
+        page(query,scope,collectionId,0,emptyList(),200).map {result->result.cards.mapNotNull {it.post}}
+
+    /** Neither Room nor the discovery store owns the other database. At most
+     * N saved discoveries can precede a post, so skip the guaranteed prefix in
+     * SQL, merge only keys and fetch payloads for one bounded visible page. */
+    internal fun page(query:String,scope:String,collectionId:String?,page:Int,
+        discoveries:List<SavedDiscoveryKey>,size:Int=LIBRARY_PAGE_SIZE):Flow<LibraryPage> = flow {
+        require(size in 1..200&&page in 0..(Int.MAX_VALUE-size)/size)
+        val start=page*size
+        val skip=(start-discoveries.size).coerceAtLeast(0)
+        val drop=start-skip
+        val hits=if(scope=="events"||scope=="businesses")flowOf(emptyList())else {
+            dao.searchDocumentPaths(librarySearchPaths(LocalSearch.literalQueries(query),scope!="history",scope!="saved",
+                collectionId,drop+size+1,LocalSearch.excludedQueries(query),LocalSearch.expandedQueries(query),skip))
+        }
+        val pages=hits.map {posts->
+            var pos=0;var local=0
+            val sizeLimit=size+1
+            val keys=buildList<Pair<LibraryHit?,SavedDiscoveryKey?>> {
+                while(size<drop+sizeLimit && (pos<posts.size||local<discoveries.size)) {
+                    val post=posts.getOrNull(pos)
+                    val saved=discoveries.getOrNull(local)
+                    if(saved!=null&&(post==null||post.related||saved.savedAt>post.sortAt)) {
+                        add(null to saved);local++
+                    }else {add(posts[pos++] to null)}
+                }
+            }.drop(drop)
+            keys.take(size) to (keys.size>size)
+        }
+        emitAll(combine(pages,revision,dao.collections()) {window,_,folders->
+            val (keys,more)=window
+            val selected=keys.mapNotNull {it.first}
             val savedKeys=selected.filter {it.kind=="saved"}.map {it.ownerKey}
             val historyKeys=selected.filter {it.kind=="history"}.map {it.ownerKey}
-            val saved=dao.bookmarksByKeys(savedKeys).associateBy {it.key}
-            val history=dao.retainedHistoryByKeys(historyKeys).associateBy {it.key}
-            val assets=dao.savedAssetsByOwners(savedKeys).groupBy {it.ownerKey}
+            val saved=if(savedKeys.isEmpty())emptyMap()else dao.bookmarksByKeys(savedKeys).associateBy {it.key}
+            val history=if(historyKeys.isEmpty())emptyMap()else dao.retainedHistoryByKeys(historyKeys).associateBy {it.key}
+            val assets=if(savedKeys.isEmpty())emptyMap()else dao.savedAssetsByOwners(savedKeys).groupBy {it.ownerKey}
             val foldersById=folders.associateBy {it.id}
+            val links=if(savedKeys.isEmpty())emptyList()else dao.ownerCollections(savedKeys)
             val ownerFolders=links.groupBy {it.ownerKey}.mapValues {(_,rows)->rows.mapNotNull {foldersById[it.collectionId]}}
-            selected.mapNotNull {d->
-                val root=if(d.kind=="saved")saved[d.ownerKey]?.let {parse(it.payload)}else history[d.ownerKey]?.let {parse(it.payload)}
-                val matched=if(d.entryKey!=d.ownerKey)Platform.entries.firstOrNull {it.id==d.platform}?.let {Post(ContentIdentity.key(it,d.url),it,d.url,d.author,d.body,d.title)}else null
-                root?.let {p->LibraryEntry(d.ownerKey,d.kind,p,d.sortAt,if(d.kind=="saved")ownerFolders[d.ownerKey].orEmpty()else emptyList(),null,if(d.kind=="saved")assets[d.ownerKey].orEmpty()else emptyList(),matched,relatedMatch=d.rowid !in batch.second)}
+            val matches=selected.filter {it.entryKey!=it.ownerKey}.map {it.docId}
+            val extras=if(matches.isEmpty())emptyMap()else dao.matchingDocuments(matches).associateBy {it.rowid}
+            val copies=repo.localDiscovery.savedCopies(keys.mapNotNull {it.second?.id})
+            val cards=keys.mapNotNull { (hit,local)->
+                currentCoroutineContext().ensureActive()
+                if(hit==null)return@mapNotNull copies[local?.id]?.let {LibraryCard(discovery=it)}
+                val key=hit.ownerKey
+                val root=if(hit.kind=="saved")saved[key]?.payload else history[key]?.payload
+                val post=root?.let(::parse) ?: return@mapNotNull null
+                val matched=extras[hit.docId]?.takeIf {it.ownerKey==key&&it.kind==hit.kind&&it.entryKey==hit.entryKey}?.let {d->
+                    Platform.entries.firstOrNull {it.id==d.platform}?.let {Post(ContentIdentity.key(it,d.url),it,d.url,d.author,d.body,d.title)}
+                }
+                LibraryCard(post=LibraryEntry(key,hit.kind,post,hit.sortAt,if(hit.kind=="saved")ownerFolders[key].orEmpty()else emptyList(),
+                    null,if(hit.kind=="saved")assets[key].orEmpty()else emptyList(),matched,relatedMatch=hit.related))
             }
-        }.flowOn(Dispatchers.IO)
-    }
+            LibraryPage(cards,more)
+        })
+    }.flowOn(Dispatchers.IO)
+
     suspend fun recordHistory(post: Post,at: Long) {
         if(!repo.prefs.historyFullText||post.preview)return
         val json=gson.toJson(post);val bytes=json.toByteArray().size.toLong();if(bytes>1024*1024)return

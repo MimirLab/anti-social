@@ -6,6 +6,33 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class SearchFeedTest {
+    @Test fun reopenDuringCancellationWaitsForCleanupThenPublishesExactlyOneReplacement():Unit=runBlocking {
+        val reads=AtomicInteger()
+        val started=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val session=SearchFeed(target,discover={
+            if(reads.incrementAndGet()==1) {
+                started.complete(Unit)
+                try {awaitCancellation()}finally {withContext(NonCancellable){release.await()}}
+            }
+            index(1)
+        },read={Page(listOf(post(1)))})
+        val old=launch {session.loadNext {}}
+        val published=mutableListOf<SearchFeedState>()
+        try {
+            withTimeout(3000){started.await()}
+            old.cancel()
+            val next=launch(start=CoroutineStart.UNDISPATCHED) {session.loadNext(waitForPrevious=true){published+=it}}
+            session.loadNext {fail("A second scroll must not enter the active search")}
+            assertTrue(next.isActive)
+            release.complete(Unit)
+            withTimeout(3000){next.join()}
+            assertEquals(2,reads.get())
+            assertEquals(listOf("1"),published.last().page.posts.map {it.id})
+            assertFalse(published.last().loading)
+        }finally {release.complete(Unit);old.cancelAndJoin()}
+    }
+
     @Test fun emptyBatchesHaveDistinctCompletionRevisionsWhenLoadingFramesCoalesce(): Unit=runBlocking {
         val session=SearchFeed(target,discover={index(1,2,3)},read={Page(emptyList())},blockSize=2)
         session.loadNext {}

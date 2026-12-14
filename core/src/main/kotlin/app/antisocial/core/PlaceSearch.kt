@@ -14,7 +14,7 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
     val concepts get()=terms.filterNot {it.excluded}.flatMap {it.concepts}.distinctBy {it.id}
     val onlyCategories get()=terms.filterNot {it.excluded}.all {it.concepts.isNotEmpty()}
     val fingerprint get()="place-v1:"+terms.joinToString("|"){"${it.quoted}:${it.excluded}:${it.words.joinToString(" ")}:${it.concepts.joinToString(","){c->c.id}}"}
-    fun matches(business:LocalBusiness):Boolean {
+    fun matches(business:LocalBusiness,savedDetails:(()->String)?=null):Boolean {
         // A published category often settles a term without processing the
         // description/evidence. These projections live only for this call, so
         // later factual edits never depend on an old normalized document.
@@ -23,7 +23,11 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
         val category by lazy(LazyThreadSafetyMode.NONE){SearchText.normalized(business.category+" "+business.keywords.joinToString(" "))}
         val details by lazy(LazyThreadSafetyMode.NONE){SearchText.normalized(business.description+" "+LocalBusinessDetails.facts(business).joinToString(" "){it.value})}
         fun contains(text:String,words:List<String>)=(" $text ").contains(" "+words.joinToString(" ")+" ")
-        fun match(term:PlaceTerm):Boolean {
+        // Local copies may also match a remembered dish or contact. Keep these
+        // literal matches out of the category and geography evidence.
+        val fields by lazy(LazyThreadSafetyMode.NONE){requireNotNull(savedDetails).invoke()}
+        val captured by lazy(LazyThreadSafetyMode.NONE){SearchDocument(fields)}
+        fun inRecord(term:PlaceTerm):Boolean {
             if(term.quoted)return SearchIntent("",listOf(SearchClause(term.words,true))).matches(content)
             if(term.concepts.isEmpty())return contains(full,term.words)
             return term.concepts.any {c->
@@ -36,7 +40,16 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
                 }else aliases.any {(" $category ").contains(" $it ")||(" $full ").contains(" $it ")}
             }
         }
-        return terms.filterNot {it.excluded}.all(::match)&&terms.filter {it.excluded}.none(::match)
+        fun match(term:PlaceTerm):Boolean {
+            if(inRecord(term))return true
+            if(savedDetails==null)return false
+            val literal=SearchIntent("",listOf(SearchClause(term.words,term.quoted)))
+            if(!literal.matches(captured))return false
+            // A quoted dish must occur in one field. The end of one menu
+            // item and the beginning of the next cannot form a phrase.
+            return !term.quoted||term.words.size==1||fields.lineSequence().any {literal.matches(it)}
+        }
+        return terms.all {match(it)!=it.excluded}
     }
     fun predicates():List<String> {
         if(!onlyCategories)return emptyList()
@@ -44,6 +57,23 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
         return selected.flatMap {it.tags}.distinct().take(8).map {tags->tags.entries.sortedBy {it.key}.joinToString(""){(k,v)->
             if(k=="cuisine")"[cuisine~\"(^|;)(${if(v=="indian")"indian|north_indian|south_indian"else v})(;|$)\",i]"else "[$k=\"$v\"]"
         }}
+    }
+    // Name-only directories cannot express Boolean exclusions. Public web
+    // indexes can, so keep operators on both of their bounded alternatives.
+    fun positiveName()=terms.filterNot {it.excluded}.flatMap {it.words}.joinToString(" ")
+    fun webQuery(expand:Boolean):String {
+        val positive=terms.filterNot {it.excluded}.joinToString(" "){term->
+            val words=term.words.joinToString(" ")
+            when {
+                term.quoted->"\"$words\""
+                expand->term.concepts.firstOrNull()?.name ?: words
+                else->words
+            }
+        }.ifBlank {"local businesses"}
+        return positive+terms.filter {it.excluded}.joinToString("") {
+            val words=it.words.joinToString(" ")
+            if(it.quoted||it.words.size>1)" -\"$words\""else " -$words"
+        }
     }
     fun alternative():String?=if(concepts.isEmpty())null else terms.filterNot {it.excluded}.joinToString(" "){term->
         term.concepts.firstOrNull()?.name ?: if(term.quoted)"\"${term.words.joinToString(" ")}\""else term.words.joinToString(" ")

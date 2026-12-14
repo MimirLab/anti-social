@@ -7,6 +7,23 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class LocalBusinessRoutingTest {
     private val area=LocalArea("fl","Sampleton","Sampleton, Florida, United States",LocalPoint(28.612218,-80.807555),25,"America/New_York",countryCode="US")
     private val url="https://business.example/sampleton/"
+    @Test fun exclusionsStayNegativeInBothWebQueriesAndOutOfNameOnlyLookups() {
+        for(text in listOf("cobalt -closed","cobalt without closed","cobalt excluding closed","cobalt except closed")) {
+            val query=LocalDiscoveryQuery(area,text)
+            val routes=LocalBusinessRouting.queries(query)
+            assertEquals(2,routes.size)
+            assertTrue(routes.all {"cobalt -closed" in it},routes.toString())
+            assertEquals("cobalt",LocalPlaceSources.photonUrl(query).toHttpUrl().queryParameter("q"))
+            val entry=LocalBusiness("1","Cobalt Works")
+            assertTrue(LocalBusinessRouting.matches(text,entry))
+            assertFalse(LocalBusinessRouting.matches(text,entry.copy(description="Closed")))
+        }
+        val quoted=LocalDiscoveryQuery(area,"\"Cobalt Works\" -\"private party\"")
+        assertTrue(LocalBusinessRouting.queries(quoted).all {"\"cobalt works\" -\"private party\"" in it.lowercase()})
+        assertEquals("cobalt works",LocalPlaceSources.photonName(quoted).lowercase())
+        assertEquals("",LocalPlaceSources.photonName(LocalDiscoveryQuery(area,"-closed")))
+    }
+
     @Test fun amusementParksAndTheirBrandAreReadableEvenWhenSchemaNameIsOnlyTheCity() {
         val body="""<title>Sky Zone Mapleford - Sampleton | Sky Zone Trampoline Park</title><script type='application/ld+json'>{"@graph":[{"@type":"AmusementPark","name":"Mapleford - Sampleton","url":"$url","address":{"streetAddress":"750 Sample Park Dr NE","addressLocality":"Mapleford","addressRegion":"FL"},"geo":{"latitude":28.562628,"longitude":-80.852075},"telephone":"(202) 555-0109"},{"@type":"WebSite","name":"Sky Zone Trampoline Park","url":"https://business.example/"}]}</script>"""
         val place=LocalDocumentWashing.extract(Payload(body,url,"text/html",200),1,area).businesses.single {it.point!=null}

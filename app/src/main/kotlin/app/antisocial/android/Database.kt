@@ -23,19 +23,57 @@ private const val LIBRARY_SEARCH_SQL="""
     )
     ORDER BY result.sortAt DESC,result.ownerKey,result.entryKey LIMIT MIN(200,MAX(0,:limit))
 """
-/** Only fixed SQL and parameter names enter this compiler. All words remain
- * bound MATCH arguments; original ownership/scope/collection limits are shared. */
-internal fun librarySearchPaths(paths:List<String>,includeSaved:Boolean=true,includeHistory:Boolean=false,collectionId:String?=null,limit:Int=200,excluded:List<String> = emptyList()):SupportSQLiteQuery {
-    require(paths.size<=8&&excluded.size<=8&&(paths+excluded).all {it.length in 1..8192})
-    fun union(prefix:String,values:List<String>)=values.indices.joinToString(" UNION "){"SELECT rowid FROM local_documents_fts WHERE local_documents_fts MATCH :$prefix$it"}
-    val positive=if(paths.isEmpty())"d.entryKey=d.ownerKey"else "d.rowid IN ("+union("path",paths)+")"
-    val negative=if(excluded.isEmpty())""else " AND d.rowid NOT IN ("+union("excluded",excluded)+")"
-    val sql=LIBRARY_SEARCH_SQL.replace(" JOIN local_documents_fts ON d.rowid=local_documents_fts.rowid","")
-        .replace("local_documents_fts MATCH :match",positive+negative)
-    val values=linkedMapOf<String,Any?>("includeSaved" to if(includeSaved)1 else 0,"includeHistory" to if(includeHistory)1 else 0,"collectionId" to collectionId,"limit" to limit)
-    paths.forEachIndexed {i,path->values["path$i"]=path};excluded.forEachIndexed {i,path->values["excluded$i"]=path}
-    val bindings=Regex(":([A-Za-z][A-Za-z0-9]*)").findAll(sql).map {it.groupValues[1]}.distinct().map {key->require(values.containsKey(key));values[key]}.toList().toTypedArray()
-    return SimpleSQLiteQuery(sql,bindings)
+/** A page boundary needs identities and timestamps only. Resolve text, assets
+ * and collection links for the visible page after interleaving local saves. */
+data class LibraryHit(val docId:Long,val kind:String,val ownerKey:String,val entryKey:String,val sortAt:Long,val related:Boolean)
+
+/** Rank matching documents before paging so a literal reply beats an expanded
+ * root and one saved post cannot recur on a later page as a related match.
+ * The query is assembled only from fixed fragments. All values stay bound. */
+internal fun librarySearchPaths(paths:List<String>,includeSaved:Boolean=true,includeHistory:Boolean=false,
+    collectionId:String?=null,limit:Int=200,excluded:List<String> = emptyList(),
+    related:List<String> = emptyList(),offset:Int=0):SupportSQLiteQuery {
+    require(listOf(paths,excluded,related).all {it.size<=8&&it.all {q->q.length in 1..8192}})
+    require(offset>=0 && limit in 0..2201) // 200 posts, at most 2,000 interleaved discovery keys and one lookahead
+    val args=mutableListOf<Any?>()
+    fun matches(terms:List<String>,rank:Int):List<String> = terms.map {
+        args.add(it)
+        "SELECT rowid AS id, $rank AS tier FROM local_documents_fts WHERE local_documents_fts MATCH ?"
+    }
+    val hits=matches(paths,0)+matches(related,1)
+    val allowed=buildList {
+        if(includeSaved)add("d.kind='saved'")
+        if(includeHistory)add("d.kind='history'")
+    }.joinToString(" OR ").ifEmpty {"0"}
+    val scope=buildString {
+        append("($allowed)")
+        if(collectionId!=null) {
+            append(" AND d.kind='saved' AND EXISTS (SELECT 1 FROM saved_collections c WHERE c.ownerKey=d.ownerKey AND c.collectionId=?)")
+            args.add(collectionId)
+        }
+        if(excluded.isNotEmpty()) {
+            append(" AND d.rowid NOT IN (")
+            append(excluded.joinToString(" UNION ALL "){args.add(it);"SELECT rowid FROM local_documents_fts WHERE local_documents_fts MATCH ?"})
+            append(")")
+        }
+    }
+    val columns="d.rowid AS docId,d.kind,d.ownerKey,d.entryKey,d.sortAt"
+    val sql=if(hits.isEmpty())"SELECT $columns,0 AS related FROM local_documents d WHERE d.entryKey=d.ownerKey AND $scope" else """
+        WITH hits AS (${hits.joinToString(" UNION ALL ")}), chosen AS (
+            SELECT COALESCE(
+                MIN(CASE WHEN h.tier=0 AND d.entryKey=d.ownerKey THEN d.rowid END),
+                MIN(CASE WHEN h.tier=0 THEN d.rowid END),
+                MIN(CASE WHEN d.entryKey=d.ownerKey THEN d.rowid END),MIN(d.rowid)
+            ) AS id, MIN(h.tier) AS related
+            FROM hits h JOIN local_documents d ON d.rowid=h.id
+            WHERE $scope GROUP BY d.kind,d.ownerKey
+        )
+        SELECT $columns,chosen.related AS related FROM chosen JOIN local_documents d ON d.rowid=chosen.id
+    """
+    args.add(limit);args.add(offset)
+    // Browsing can walk the sortAt index without a constant tier sort.
+    val order=if(hits.isEmpty())"" else "related,"
+    return SimpleSQLiteQuery("$sql ORDER BY ${order}d.sortAt DESC,d.ownerKey,d.kind LIMIT ? OFFSET ?",args.toTypedArray())
 }
 
 @Entity(tableName="follows") data class FollowRow(@PrimaryKey val id: String,val platform: String,val payload: String)
@@ -162,7 +200,11 @@ data class PostCacheRow(val key: String,val bytes: Long,val createdAt: Long,val 
     @Query(LIBRARY_SEARCH_SQL)
     fun searchDocuments(match: String,includeSaved: Boolean=true,includeHistory: Boolean=false,collectionId: String?=null,limit: Int=200): Flow<List<LocalDocumentRow>>
     @RawQuery(observedEntities=[LocalDocumentRow::class,LocalDocumentFts::class,SavedCollectionRow::class,BookmarkRow::class,RetainedHistoryRow::class])
-    fun searchDocumentPaths(query:SupportSQLiteQuery):Flow<List<LocalDocumentRow>>
+    fun searchDocumentPaths(query:SupportSQLiteQuery):Flow<List<LibraryHit>>
+    @Query("SELECT * FROM local_documents WHERE rowid IN (:ids)")
+    suspend fun matchingDocuments(ids:List<Long>):List<LocalDocumentRow>
+    @Query("SELECT * FROM saved_collections WHERE ownerKey IN (:keys)")
+    suspend fun ownerCollections(keys:List<String>):List<SavedCollectionRow>
     @Query("SELECT d.* FROM local_documents d WHERE d.entryKey=d.ownerKey AND ((:includeSaved AND d.kind='saved') OR (:includeHistory AND d.kind='history')) AND (:collectionId IS NULL OR (d.kind='saved' AND EXISTS (SELECT 1 FROM saved_collections c WHERE c.ownerKey=d.ownerKey AND c.collectionId=:collectionId))) ORDER BY d.sortAt DESC,d.ownerKey,d.entryKey LIMIT MIN(200,MAX(0,:limit))")
     fun browseDocuments(includeSaved: Boolean=true,includeHistory: Boolean=false,collectionId: String?=null,limit: Int=200): Flow<List<LocalDocumentRow>>
     @Query("SELECT * FROM health") suspend fun allHealth(): List<HealthRow>

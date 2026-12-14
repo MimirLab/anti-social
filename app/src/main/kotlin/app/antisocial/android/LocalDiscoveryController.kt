@@ -187,8 +187,8 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
 internal enum class LocalSearchPhase { IDLE, FINDING, ENRICHING, COMPLETE, STOPPED }
 internal data class LocalDiscoveryState(val mode:LocalSearchMode=LocalSearchMode.POSTS,val text:String="",val area:LocalArea?=null,val areas:List<LocalArea> = emptyList(),val unit:LocalDistanceUnit=LocalDistanceUnit.KILOMETRES,
     val window:LocalEventWindow=LocalEventWindow.WEEK,val freeOnly:Boolean=false,val savedOnly:Boolean=false,val businesses:List<LocalBusiness> = emptyList(),val events:List<LocalEvent> = emptyList(),
-    val saved:Set<String> = emptySet(),val loading:Boolean=false,val enriching:Boolean=false,val lookingUpArea:Boolean=false,val choices:List<LocalArea> = emptyList(),val message:String?=null,val coverage:List<String> = emptyList(),val checked:Int=0,val more:Boolean=false,val menuLoading:String?=null,
-    val announcements:List<LocalAnnouncementCandidate> = emptyList(),val groups:List<LocalBusinessGroup> = emptyList(),val phase:LocalSearchPhase=LocalSearchPhase.IDLE)
+    val saved:Set<String> = emptySet(),val loading:Boolean=false,val enriching:Boolean=false,val lookingUpArea:Boolean=false,val areaMessage:String?=null,val choices:List<LocalArea> = emptyList(),val message:String?=null,val coverage:List<String> = emptyList(),val checked:Int=0,val more:Boolean=false,val menuLoading:String?=null,
+    val announcements:List<LocalAnnouncementCandidate> = emptyList(),val groups:List<LocalBusinessGroup> = emptyList(),val phase:LocalSearchPhase=LocalSearchPhase.IDLE,val eventUnknowns:Map<String,List<String>> = emptyMap())
 internal class LocalDiscoveryController(private val repo:Repository,private val scope:CoroutineScope,internal var backend:LocalDiscoveryBackend=PublicLocalDiscoveryBackend(repo)) {
     private val store=repo.localDiscovery
     private val gson=Gson()
@@ -202,7 +202,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     private val enrichmentPermits=Semaphore(1)
     private val detailSearchPermits=Semaphore(1)
     private val publication=Mutex()
-    private var published:List<Any?>?=null
+    private data class Deck(val mode:LocalSearchMode,val area:LocalArea?,val text:String,val window:LocalEventWindow,val freeOnly:Boolean,val saved:Boolean)
+    private data class Publication(val deck:Deck,val revision:Long,val availability:Long,val minute:Long)
+    private var published:Publication?=null
     private val availabilityRevision=java.util.concurrent.atomic.AtomicLong()
     private val stopAreaObserver=repo.prefs.observeLocalAreas {scope.launch {
         val areas=runCatching {LocalAreaCodec.decode(repo.prefs.localAreas)}.getOrDefault(emptyList())
@@ -212,8 +214,15 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     }}
     init {scope.launch {store.revision.collect {publish()}}}
     private var localFilter:Job?=null
-    fun text(value:String){if(request?.isActive==true)stop();state.update {it.copy(text=value.take(256),phase=LocalSearchPhase.IDLE)};localFilter?.cancel();localFilter=scope.launch {delay(180);publish()}}
-    fun mode(value:LocalSearchMode) {stop();state.update {it.copy(mode=value,message=null,coverage=emptyList(),phase=LocalSearchPhase.IDLE)};scope.launch {publish()}}
+    fun text(value:String) {
+        val next=value.take(256)
+        if(next==state.value.text)return
+        if(request?.isActive==true)stop()
+        state.update {it.copy(text=next,message=null,checked=0,coverage=emptyList(),more=false,phase=LocalSearchPhase.IDLE)}
+        localFilter?.cancel()
+        localFilter=scope.launch {delay(180);publish()}
+    }
+    fun mode(value:LocalSearchMode) {stop();state.update {it.copy(mode=value,message=null,more=false,checked=0,coverage=emptyList(),phase=LocalSearchPhase.IDLE)};scope.launch {publish()}}
     fun unit(value:LocalDistanceUnit){repo.prefs.localDistanceUnit=value;state.update {it.copy(unit=value)}}
     fun area(value:LocalArea) {
         require(value.valid());stop();published=null;val areas=(listOf(value)+state.value.areas.filter {it.id!=value.id}).take(12)
@@ -221,11 +230,29 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         state.update {it.copy(area=value,areas=areas,choices=emptyList(),message=null,businesses=emptyList(),groups=emptyList(),events=emptyList(),announcements=emptyList(),phase=LocalSearchPhase.IDLE)};scope.launch {publish()}
     }
     fun removeArea(id:String){val areas=state.value.areas.filter {it.id!=id};repo.prefs.localAreas=LocalAreaCodec.encode(areas);if(state.value.area?.id==id){stop();repo.prefs.localArea=areas.firstOrNull()?.id.orEmpty();state.update {it.copy(areas=areas,area=areas.firstOrNull(),businesses=emptyList(),groups=emptyList(),events=emptyList(),announcements=emptyList(),phase=LocalSearchPhase.IDLE)}}else state.update {it.copy(areas=areas)};scope.launch {publish()}}
+    fun cancelAreaLookup() {
+        lookup?.cancel()
+        lookup=null
+        state.update {it.copy(lookingUpArea=false,areaMessage=null,choices=emptyList())}
+    }
     fun findArea(text:String) {
-        if(text.trim().length<2)return
-        lookup?.cancel();state.update {it.copy(lookingUpArea=true,message=null,choices=emptyList())}
-        lookup=scope.launch {try {val found=withContext(Dispatchers.IO){backend.areas(text.trim())};state.update {it.copy(choices=found,lookingUpArea=false,message=if(found.isEmpty())"No matching area. Include a country or nearby city."else null)}}
-            catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(lookingUpArea=false,message=e.message ?: "Area lookup is unavailable")}}}
+        cancelAreaLookup()
+        if(text.trim().length<2) {
+            state.update {it.copy(areaMessage="Enter at least two characters to find an area.")}
+            return
+        }
+        state.update {it.copy(lookingUpArea=true)}
+        lookup=scope.launch {
+            try {
+                val found=withContext(Dispatchers.IO){backend.areas(text.trim())}
+                ensureActive()
+                state.update {it.copy(choices=found,lookingUpArea=false,areaMessage=if(found.isEmpty())"No matching area. Include a country or nearby city."else null)}
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                ensureActive()
+                state.update {it.copy(lookingUpArea=false,areaMessage=e.message ?: "Area lookup is unavailable")}
+            }
+        }
     }
     fun window(value:LocalEventWindow){state.update {it.copy(window=value)};scope.launch {publish()}}
     fun free(value:Boolean){state.update {it.copy(freeOnly=value)};scope.launch {publish()}}
@@ -275,45 +302,59 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         }
     }
     fun close(){stopAreaObserver();stop();lookup?.cancel();repo.localSearchConnection(false)}
-    private data class Projection(val businesses:List<LocalBusiness>,val groups:List<LocalBusinessGroup>,val events:List<LocalEvent>,val saved:Set<String>,val announcements:List<LocalAnnouncementCandidate>)
+    private data class Projection(val businesses:List<LocalBusiness>,val groups:List<LocalBusinessGroup>,val events:List<LocalEvent>,val saved:Set<String>,val eventUnknowns:Map<String,List<String>>,val announcements:List<LocalAnnouncementCandidate>)
     suspend fun publish()=publication.withLock {
         // Page/account completions and the store observer can arrive together.
         // Serialize projections so an older read cannot replace a newer deck.
         val snapshot=state.value;if(snapshot.mode==LocalSearchMode.POSTS)return@withLock;val area=snapshot.area;val saved=snapshot.savedOnly
-        val fingerprint=listOf(store.revision.value,availabilityRevision.get(),snapshot.mode,area,snapshot.text,snapshot.window,snapshot.freeOnly,saved,System.currentTimeMillis()/60000)
+        val deck=Deck(snapshot.mode,area,snapshot.text,snapshot.window,snapshot.freeOnly,saved)
+        val fingerprint=Publication(deck,store.revision.value,availabilityRevision.get(),System.currentTimeMillis()/60000)
+        val preserveOrder=published?.deck==deck
         if(fingerprint==published)return@withLock
         val result=withContext(Dispatchers.IO) {
             if(!saved&&area!=null){if(snapshot.mode==LocalSearchMode.BUSINESSES)store.reconcile(area)else store.reconcileEvents()}
-            val candidates=if(snapshot.mode!=LocalSearchMode.BUSINESSES)emptyList()else store.businesses(if(saved)null else area,saved).map {it to LocalBusinessRouting.relevance(snapshot.text,it)}.filter {it.second<9}
+            val plan=if(snapshot.mode==LocalSearchMode.BUSINESSES&&(saved||area!=null))PlaceSearchVocabulary.parse(snapshot.text)else null
+            val candidates=if(plan==null)emptyList()else store.businesses(if(saved)null else area,saved).map {it to LocalBusinessRouting.relevance(plan,it)}.filter {it.second<9}
                 .sortedWith(compareBy<Pair<LocalBusiness,Int>> {it.second}.thenBy {area?.point?.let {p->it.first.point?.let(p::distanceKm)} ?: Double.MAX_VALUE}.thenBy {it.first.name}).map {it.first}
             // Limit cards after grouping: one large chain must not crowd every
             // independent business out. Identity preparation stays off the UI thread.
+            val accounts=mutableMapOf<String,Boolean>()
+            fun usable(url:String)=accounts.getOrPut(url){store.cache(accountKey(url))=="usable"}
             val groups=LocalBusinessDeck.groupsForArea(candidates,area?.point,area?.countryCode).take(160).map {group->group.copy(locations=group.locations.map {business->
-                business.copy(socials=business.socials.filter {store.cache(accountKey(it))=="usable"},related=business.related?.map {it.copy(accounts=it.accounts.filter {url->store.cache(accountKey(url))=="usable"})})
+                business.copy(socials=business.socials.filter(::usable),related=business.related?.map {it.copy(accounts=it.accounts.filter(::usable))})
             })}
             val businesses=groups.flatMap {it.locations}
             val query=area?.let {LocalDiscoveryQuery(it,snapshot.text,snapshot.mode,snapshot.window,saved,snapshot.freeOnly)}
-            val eventIntent=LocalEventIntent.parse(snapshot.text)
+            val eventIntent=if(snapshot.mode==LocalSearchMode.EVENTS)LocalEventIntent.parse(snapshot.text)else LocalEventIntent(emptyList())
             val announcementAdmission=LocalEventIntent(emptyList(),free=snapshot.freeOnly||eventIntent.free)
-            val events=if(snapshot.mode!=LocalSearchMode.EVENTS)emptyList()else store.events(saved).filter {(saved||query!=null&&LocalDiscoveryFilter.event(query,it))&&eventIntent.match(it).matches}
+            val unknowns=mutableMapOf<String,List<String>>()
+            val events=if(snapshot.mode!=LocalSearchMode.EVENTS||!saved&&query==null)emptyList()else store.events(saved).filter {event->
+                if(!saved&&!LocalDiscoveryFilter.event(requireNotNull(query),event))return@filter false
+                val match=eventIntent.match(event)
+                if(match.matches&&match.unknowns.isNotEmpty())unknowns[event.id]=match.unknowns
+                match.matches
+            }
                 .sortedBy {it.start.instant()?.toEpochMilli() ?: it.start.date()?.atStartOfDay(java.time.ZoneId.of(area?.zoneId ?: "UTC"))?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE}.take(160)
-            Projection(businesses,groups,events,store.savedIds(),if(snapshot.mode!=LocalSearchMode.EVENTS||saved||area==null)emptyList()else store.announcements(area).filter {candidate->(candidate.date?.let {runCatching {java.time.LocalDate.parse(it)}.getOrNull()}?.let {date->val range=query!!.dates();date>=range.first&&date<=range.second} ?: true)&&eventIntent.matchText(candidate.title+" "+candidate.text,linkOnly=true).matches&&announcementAdmission.matchText(candidate.title+" "+candidate.text).matches})
+            Projection(businesses,groups,events,store.savedIds(),unknowns,if(snapshot.mode!=LocalSearchMode.EVENTS||saved||area==null)emptyList()else store.announcements(area).filter {candidate->(candidate.date?.let {runCatching {java.time.LocalDate.parse(it)}.getOrNull()}?.let {date->val range=query!!.dates();date>=range.first&&date<=range.second} ?: true)&&eventIntent.matchText(candidate.title+" "+candidate.text,linkOnly=true).matches&&announcementAdmission.matchText(candidate.title+" "+candidate.text).matches})
         }
         var accepted=false
         state.update {current->if(current.mode==snapshot.mode&&current.area==snapshot.area&&current.text==snapshot.text&&current.savedOnly==saved&&current.window==snapshot.window&&current.freeOnly==snapshot.freeOnly) {
             accepted=true
-            val positions=current.businesses.mapIndexed {i,b->b.id to i}.toMap()
-            val aliases=current.businesses.flatMapIndexed {i,b->b.sourceIds.map {it to i}}.toMap()
+            // Append late arrivals within a search. A newly typed search gets
+            // its own relevance ordering even if the businesses overlap.
+            val previous=if(preserveOrder)current else current.copy(businesses=emptyList(),groups=emptyList())
+            val positions=previous.businesses.mapIndexed {i,b->b.id to i}.toMap()
+            val aliases=previous.businesses.flatMapIndexed {i,b->b.sourceIds.map {it to i}}.toMap()
             val stable=result.businesses.withIndex().sortedBy {(i,b)->positions[b.id] ?: b.sourceIds.mapNotNull {aliases[it]}.minOrNull() ?: (positions.size+i)}.map {it.value}
-            val oldGroups=current.groups.flatMap {group->group.locations.map {it.id to group.id}}.toMap()
-            val oldPositions=current.groups.mapIndexed {index,group->group.id to index}.toMap()
+            val oldGroups=previous.groups.flatMap {group->group.locations.map {it.id to group.id}}.toMap()
+            val oldPositions=previous.groups.mapIndexed {index,group->group.id to index}.toMap()
             val assigned=mutableSetOf<String>()
             val groups=result.groups.map {group->
                 val key=group.locations.mapNotNull {oldGroups[it.id]}.distinct().sortedBy {oldPositions[it]}.firstOrNull {it !in assigned}
                     ?: group.id.takeUnless {it in assigned} ?: group.id+":"+group.primary.id
                 assigned+=key;group.copy(id=key)
             }.withIndex().sortedBy {(index,group)->oldPositions[group.id] ?: (oldPositions.size+index)}.map {it.value}
-            current.copy(businesses=stable,groups=groups,events=result.events,saved=result.saved,announcements=result.announcements)
+            current.copy(businesses=stable,groups=groups,events=result.events,eventUnknowns=result.eventUnknowns,saved=result.saved,announcements=result.announcements)
         }else {accepted=false;current}}
         if(accepted)published=fingerprint
     }
@@ -322,7 +363,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         return "local-account:v2:${repo.prefs.tor}:${repo.prefs.originalFallback}:${repo.prefs.archiveRecovery}:"+LocalDiscoveryIdentity.hash(identity)
     }
     fun save(business:LocalBusiness){scope.launch {try {withContext(Dispatchers.IO){if(business.id in store.savedIds())store.removeSaved(business.id)else store.save(business)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
-    fun save(group:LocalBusinessGroup){scope.launch {try {withContext(Dispatchers.IO){val ids=store.savedIds();val remove=group.locations.all {it.id in ids};group.locations.forEach {if(remove)store.removeSaved(it.id)else if(it.id !in ids)store.save(it)}}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
+    fun save(group:LocalBusinessGroup){scope.launch {try {withContext(Dispatchers.IO){store.toggle(group)}}catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
     fun save(event:LocalEvent){scope.launch {try {withContext(Dispatchers.IO){if(event.id in store.savedIds())store.removeSaved(event.id)else store.save(event)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
     fun importPlaces(body:String){val area=state.value.area ?: return;scope.launch {try {val count=withContext(Dispatchers.IO){val data=if(body.contains("\"@spider\""))LocalAllThePlaces.parse(body,"https://alltheplaces.xyz/",System.currentTimeMillis(),area)else LocalStructuredData.overture(body,"https://docs.overturemaps.org/guides/places/",System.currentTimeMillis());store.ingest(data,area).first};state.update {it.copy(message="Added $count place records in this area.")};publish()}catch(e:Exception){state.update {it.copy(message=e.message ?: "Could not read this place pack")}}}}
     fun search(force:Boolean=false,more:Boolean=false) {
@@ -370,10 +411,11 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     }
                     val venueAttempts=java.util.concurrent.atomic.AtomicInteger()
                     val venueChecks=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+                    val placePlan=PlaceSearchVocabulary.parse(query.text)
+                    val eventPlan=intent.takeIf {query.mode==LocalSearchMode.EVENTS}
                     fun relevant():List<LocalBusiness> {
-                        val intent=if(query.mode==LocalSearchMode.EVENTS)LocalEventIntent.parse(query.text)else null
-                        return store.businesses(area).map {it to LocalBusinessRouting.relevance(query.text,it)}.filter {query.mode==LocalSearchMode.EVENTS||it.second<9}
-                            .sortedWith(compareBy<Pair<LocalBusiness,Int>> {intent?.publisherAffinity(it.first) ?: 0}.thenBy {it.second}.thenBy {it.first.point?.distanceKm(area.point) ?: 1e9}).map {it.first}
+                        return store.businesses(area).map {it to LocalBusinessRouting.relevance(placePlan,it)}.filter {query.mode==LocalSearchMode.EVENTS||it.second<9}
+                            .sortedWith(compareBy<Pair<LocalBusiness,Int>> {eventPlan?.publisherAffinity(it.first) ?: 0}.thenBy {it.second}.thenBy {it.first.point?.distanceKm(area.point) ?: 1e9}).map {it.first}
                     }
                     fun queueRelevant() {
                         if(!current())return
@@ -435,7 +477,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         val owners=store.businesses(area).associateBy {it.id}
                         val candidates=store.sources(area).filter {source->
                             source.url !in visited&&(source.kind!=LocalSourceKind.SOCIAL||query.mode==LocalSearchMode.EVENTS||owners[source.businessId]==null)&&LocalOpportunityRouting.allowed(source,query)&&(source.kind!=LocalSourceKind.MENU||deep&&query.mode==LocalSearchMode.BUSINESSES&&owners[source.businessId]?.let {b->LocalMenuRouting.known(b).any {it.url==source.url}}==true)&&(force||source.nextCheckAt<=System.currentTimeMillis()||source.failures==0&&LocalCalendarPlatforms.window(source,query)?.let {it!=source.window}==true)&&
-                                (source.url in currentSources||source.businessId?.let {owners[it]?.let {p->query.mode==LocalSearchMode.EVENTS||LocalBusinessRouting.relevance(query.text,p)<9}}==true||query.mode==LocalSearchMode.EVENTS&&LocalCalendarPlatforms.isCalendar(source))
+                                (source.url in currentSources||source.businessId?.let {owners[it]?.let {p->query.mode==LocalSearchMode.EVENTS||LocalBusinessRouting.relevance(placePlan,p)<9}}==true||query.mode==LocalSearchMode.EVENTS&&LocalCalendarPlatforms.isCalendar(source))
                         }.sortedBy {LocalBusinessRouting.sourcePriority(it,query,owners[it.businessId],currentSources)+LocalBusinessEnrichment.priority(it,owners[it.businessId],history(it))-(if(deep&&it.url in detailSources)30 else 0)}.take(limit)
                         coroutineScope {candidates.map {source->launch {repo.cardWork.track(listOfNotNull(source.businessId?.let(::businessWorkKey))+localSourceWorkKeys(source.url),"Public details") {readAdmission.read({!deep&&!deckReady.isCompleted}) sourceRead@{
                             if(!visited.add(source.url))return@sourceRead
@@ -501,8 +543,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                       launch {try {coroutineScope {
                         launch {readSources(3)}
                         if(!more)launch {overtureAt(area.point)}
-                        if(!more&&query.text.length>=2)launch {lane("Public name search") {
-                            val key="photon:v2:"+LocalDiscoveryIdentity.hash(area.cacheKey+LocalDiscoveryFilter.normalizedQuery(query.text))
+                        val nameQuery=LocalPlaceSources.photonName(query)
+                        if(!more&&nameQuery.length>=2)launch {lane("Public name search") {
+                            val key="photon:v3:"+LocalDiscoveryIdentity.hash(area.cacheKey+"|"+nameQuery)
                             if(force||store.cache(key)==null) {
                                 val data=withTimeout(18_000){backend.places(query)};ingest(data);store.cache(key,"ok",6*3600000,::current)
                                 // A precise result supplies a geographic bridge to

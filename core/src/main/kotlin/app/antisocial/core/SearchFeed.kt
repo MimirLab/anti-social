@@ -118,7 +118,12 @@ class SearchFeed(
         }finally {directoryMutex.unlock()}
     }
     suspend fun loadNext(publish: suspend (SearchFeedState)->Unit) {
-        if(!mutex.tryLock())return
+        loadNext(waitForPrevious=false,publish)
+    }
+    // Reopening a cancelled search must eventually publish even while the old
+    // read is unwinding. Duplicate scroll signals still use nonblocking admission.
+    suspend fun loadNext(waitForPrevious:Boolean,publish:suspend (SearchFeedState)->Unit) {
+        if(waitForPrevious)mutex.lock()else if(!mutex.tryLock())return
         try {
             if(!more()) {
                 contentState=contentState.copy(loading=false,paused=false);publish(state)

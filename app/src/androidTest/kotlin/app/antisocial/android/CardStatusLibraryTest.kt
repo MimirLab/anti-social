@@ -164,6 +164,31 @@ class CardStatusLibraryTest {
         status(place.id,"Ready");screen("business-ready-after-stop")
         ui.onAllNodesWithText("Saved",useUnmergedTree=true).assertCountEquals(0)
     }
+    @Test fun olderBusinessSavesCanBeReachedAndANewQueryReturnsToTheFirstPage() {
+        val branches=List(65){place.copy(id="status-fixture-branch-"+it.toString().padStart(2,'0'),name="Fixture branch $it")}
+        runBlocking(Dispatchers.IO){repo.localDiscovery.toggle(LocalBusinessGroup("fixture-chain",branches))}
+        ui.runOnIdle {model.section("saved");ui.activity.setContent {AntiSocialApp(model)}}
+        ui.onNodeWithTag("Library scope businesses").performClick()
+        fun shown(tag:String)=ui.waitUntil(10_000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+        val first=runBlocking(Dispatchers.IO){repo.localDiscovery.savedIndex("","business").first().id}
+        shown("Business $first")
+        ui.onNodeWithTag("Library results").performScrollToIndex(64)
+        ui.onNodeWithTag("Library more").performScrollTo().performClick()
+        shown("Library previous")
+        val last=runBlocking(Dispatchers.IO){repo.localDiscovery.savedIndex("","business")[64].id}
+        ui.onNodeWithTag("Business $last").assertIsDisplayed()
+        ui.onNodeWithText("Page 2").assertIsDisplayed()
+        screen("library-next-page")
+        ui.onNodeWithTag("Library previous").performClick()
+        shown("Business $first")
+        ui.onNodeWithTag("Library results").performScrollToIndex(64)
+        ui.onNodeWithTag("Library more").performScrollTo().performClick()
+        shown("Library previous")
+        ui.onNodeWithTag("Library search").performTextInput("branch 37")
+        shown("Business status-fixture-branch-37")
+        ui.onNodeWithTag("Library previous").assertDoesNotExist()
+    }
+
     @Test fun libraryShowsBothSavedKindsSearchesLocalTextAndOpensCapturedDetailsWithoutDiscovery() {
         val calls=AtomicInteger()
         val event=LocalEvent("status-fixture-event","Puppet workshop",LocalEventTime(area.today().plusDays(1).atTime(14,0).atZone(java.time.ZoneId.of("America/New_York")).toInstant().toString()),description="Learn to make shadow puppets",venue=place.name,address=place.address,locality=area.name,point=area.point,urls=listOf("https://status-fixture.invalid/puppets"),price="Free",checkedAt=System.currentTimeMillis())
@@ -191,9 +216,13 @@ class CardStatusLibraryTest {
         ui.onNodeWithText("+1 (202) 555-0105").performScrollTo().assertIsDisplayed();ui.onAllNodesWithText("+1 (202) 555-0107").assertCountEquals(0)
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         ui.waitUntil {ui.onAllNodesWithText("Website").fetchSemanticsNodes().isEmpty()}
+        ui.onNodeWithTag("Library scope saved").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithTag("Business ${place.id}").assertDoesNotExist()
         ui.onNodeWithTag("Library scope events").performClick()
         ui.waitUntil {ui.onAllNodesWithTag("Event ${event.id}").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("Library search").performTextInput("puppet")
+        ui.waitUntil(5_000){ui.onAllNodesWithTag("Event ${event.id}").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("Event ${event.id}").assertIsDisplayed();ui.onNodeWithText("14:00",substring=true).assertIsDisplayed();screen("library-events")
         ui.onNodeWithTag("Event ${event.id}").performClick();ui.onNodeWithTag("Announcement ${event.urls.single()}").assertIsDisplayed();ui.onAllNodesWithText("Learn to make shadow puppets").assertCountEquals(2)
         assertEquals(0,calls.get());assertFalse(model.localSearch.state.value.savedOnly)

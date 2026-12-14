@@ -368,7 +368,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                                 }},counterparts=discussionGroups,counterpartsReady=counterpartsReady)
                             }
                         }else if(state.target?.kind==TargetKind.SEARCH) {
-                            SearchFeedScreen(vm,savedKeys)
+                            key(state.target){SearchFeedScreen(vm,savedKeys)}
                         }else if(state.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED)&&displayed.isNotEmpty()&&state.target?.kind==TargetKind.PROFILE) {
                             InstagramProfile(vm,displayed)
                         }else if(state.platform==Platform.PINTEREST&&state.target?.kind !in setOf(TargetKind.POST,TargetKind.MEDIA)&&displayed.isNotEmpty()) {

@@ -141,7 +141,7 @@ object LocalDiscoveryFilter {
         if(!geographic(query.area,event))return false
         fun date(time:LocalEventTime)=time.instant()?.let {instant->query.area.zoneId?.let {instant.atZone(ZoneId.of(it)).toLocalDate()}} ?: time.date()
         val (from,to)=query.dates(now);val start=date(event.start) ?: return false;val end=event.end?.let(::date) ?: start
-        return start<=to&&end>=from&&(!query.freeOnly||event.price.equals("Free",true))
+        return start<=to&&end>=from&&(!query.freeOnly||LocalEventIntent.freeAdmission(event))
     }
     fun locality(area:LocalArea,value:String):Boolean {
         if(value.isBlank())return false

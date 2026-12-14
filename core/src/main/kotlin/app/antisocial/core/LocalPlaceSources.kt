@@ -65,12 +65,16 @@ object LocalPlaceSources {
         val query="[out:json][timeout:18][maxsize:33554432];($named $classified $selectedShops $others);out center tags 350;"
         return requireNotNull(endpoint.toHttpUrlOrNull()).newBuilder().addQueryParameter("data",query).build().toString()
     }
+    fun photonName(query:LocalDiscoveryQuery):String {
+        val plan=PlaceSearchVocabulary.parse(query.text)
+        return if(plan.terms.any {it.excluded||it.quoted})plan.positiveName()else LocalDiscoveryFilter.normalizedQuery(query.text)
+    }
     /** One explicit, cached request. Photon supplies OSM name/address/coordinates;
      * it is an additional route, not an independent corroborating data set. */
     fun photonUrl(query:LocalDiscoveryQuery,endpoint:String="https://photon.komoot.io/api/"):String {
         require(query.area.valid()&&query.text.trim().length in 2..256)
         val p=query.area.point;val d=query.area.radiusKm/110.0;val lon=d/kotlin.math.cos(Math.toRadians(p.latitude)).coerceAtLeast(.1)
-        val builder=requireNotNull(endpoint.toHttpUrlOrNull()).newBuilder().addQueryParameter("q",LocalDiscoveryFilter.normalizedQuery(query.text))
+        val builder=requireNotNull(endpoint.toHttpUrlOrNull()).newBuilder().addQueryParameter("q",photonName(query))
             .addQueryParameter("lat",p.latitude.toString()).addQueryParameter("lon",p.longitude.toString()).addQueryParameter("limit","20").addQueryParameter("lang","en")
         if(p.longitude-lon>= -180&&p.longitude+lon<=180)builder.addQueryParameter("bbox",listOf(p.longitude-lon,(p.latitude-d).coerceAtLeast(-90.0),p.longitude+lon,(p.latitude+d).coerceAtMost(90.0)).joinToString(","))
         return builder.build().toString()

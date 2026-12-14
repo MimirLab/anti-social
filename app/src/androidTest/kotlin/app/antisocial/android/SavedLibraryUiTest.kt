@@ -102,7 +102,7 @@ class SavedLibraryUiTest {
         assertTrue("Direct wording stays above related wording even when the related save is newer",a<b)
         ui.onNodeWithText("Related wording",substring=true).assertExists();evidence("library-concept-search")
         ui.onNodeWithTag("Library search").performTextReplacement("\"rocket launch\"")
-        ui.waitUntil(10_000){ui.onAllNodesWithTag("Library entry ${repo.key(related)}").fetchSemanticsNodes().isEmpty()}
+        ui.waitUntil(10_000){ui.onAllNodesWithTag("Library entry ${repo.key(related)}").fetchSemanticsNodes().isEmpty()&&ui.onAllNodesWithTag("Library entry ${repo.key(literal)}").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("Library entry ${repo.key(literal)}").assertIsDisplayed()
         assertTrue(repo.gateway.currentPolicy().tor)
     }

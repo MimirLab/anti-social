@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -335,6 +336,38 @@ class SearchFeedTest {
             assertEquals(2,calls.get());evidence("native-search-auto-pagination")
         }finally {clean(vm)}
     }
+    @Test fun rapidlyReopeningTheSameSearchWaitsForTheOldReadAndShowsTheReplacement() {
+        runBlocking {repo.awaitReady()}
+        val started=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val sessions=AtomicInteger()
+        val reads=AtomicInteger()
+        val vm=model {query->
+            sessions.incrementAndGet()
+            SearchFeed(query,discover={
+                if(reads.incrementAndGet()==1) {
+                    started.complete(Unit)
+                    try {awaitCancellation()}finally {withContext(NonCancellable){release.await()}}
+                }
+                Page(listOf(post(2)),provenance=Provenance(source,System.currentTimeMillis(),source.root))
+            },read={error("No hydration needed")})
+        }
+        try {
+            show(vm)
+            runBlocking {withTimeout(10_000){started.await()}}
+            ui.runOnUiThread {vm.following();vm.open(target)}
+            release.complete(Unit)
+            ui.waitUntil(10_000){vm.screen.value.target==target&&!vm.screen.value.loading&&vm.screen.value.page?.posts?.singleOrNull()?.id==post(2).id}
+            assertEquals(1,sessions.get())
+            assertEquals(2,reads.get())
+            ui.onNodeWithText(post(2).body).assertIsDisplayed()
+            val image=ui.onRoot().captureToImage().asAndroidBitmap()
+            File(ui.activity.getExternalFilesDir("validation"),"search-reopened.png").outputStream().use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+            }
+        }finally {release.complete(Unit);clean(vm)}
+    }
+
     @Test fun aNewSearchCancelsTheOldFeedWithoutMixingResults() {
         runBlocking {repo.awaitReady()};val old=CompletableDeferred<Page>();val started=CompletableDeferred<Unit>()
         val replacement=repo.routes.search(Platform.X,"replacement feed fixture $suffix").also {targets+=it}
