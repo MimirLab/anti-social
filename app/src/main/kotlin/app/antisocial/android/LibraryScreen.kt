@@ -3,6 +3,9 @@ package app.antisocial.android
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -42,8 +45,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.collect
 
 /** Library searches and capture readers resolve only local records and selected local files. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun LibraryScreen(repo: Repository,onOpenOriginal: (Post)->Unit,onStorage: ()->Unit={},onOpenLink:(String)->Unit={},onReadLink:(String)->Unit={},onReadEvent:((String,LocalEvent)->Unit)?=null) {
     val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current
+    // Keep live matches visible above the keyboard, even on short phones.
+    // The picker and scope retain their selection while editing.
+    val typing=WindowInsets.isImeVisible
     var query by rememberSaveable {mutableStateOf("")}
     var filter by rememberSaveable {mutableStateOf("all")}
     var collectionId by rememberSaveable {mutableStateOf<String?>(null)}
@@ -90,9 +97,9 @@ import kotlinx.coroutines.flow.collect
             loading->LinearProgressIndicator(Modifier.fillMaxWidth())
             else->Column(Modifier.padding(20.dp)) {Text("This local copy is no longer available.");TextButton(onClick={selectedKey=null}){Text("Back to library")}}}
     }else Column(Modifier.fillMaxSize().testTag("Library screen")) {
-        Column(Modifier.padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Your library",Modifier.weight(1f),fontSize=27.sp,fontWeight=FontWeight.Bold)
+        Column(Modifier.padding(horizontal=20.dp,vertical=if(typing)6.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            if(!typing)Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Your library",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
                 if(filter !in setOf("businesses","events"))Box {
                     TextButton(onClick={menu=true},modifier=Modifier.testTag("Library collection picker")){Text(collections.firstOrNull {it.id==collectionId}?.name ?: "All collections",maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=140.dp));Icon(Icons.Rounded.ExpandMore,null,Modifier.size(18.dp))}
                     DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
@@ -103,18 +110,25 @@ import kotlinx.coroutines.flow.collect
                     }
                 }
             }
-            OutlinedTextField(query,{query=it},label={Text("Search your library")},singleLine=true,leadingIcon={Icon(Icons.Rounded.Search,null)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Clear library search")}},modifier=Modifier.fillMaxWidth().testTag("Library search"))
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("all" to "All","saved" to "Posts","businesses" to "Businesses","events" to "Events","history" to "History").forEach {(value,label)->FilterChip(selected=filter==value,onClick={filter=value;if(value in setOf("history","businesses","events"))collectionId=null},label={Text(label)},modifier=Modifier.testTag("Library scope $value"))}}
+            OutlinedTextField(query,{query=it},shape=MaterialTheme.shapes.medium,
+                label={Text(if(typing&&filter!="all")"Search "+(if(filter=="saved")"posts" else filter) else "Search your library")},
+                keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+                keyboardActions=KeyboardActions(onSearch={focus.clearFocus();keyboard?.hide()}),
+                singleLine=true,leadingIcon={Icon(Icons.Rounded.Search,null)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Clear library search")}},modifier=Modifier.fillMaxWidth().testTag("Library search"))
+            if(!typing)Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("all" to "All","saved" to "Posts","businesses" to "Businesses","events" to "Events","history" to "History").forEach {(value,label)->FilterChip(selected=filter==value,onClick={filter=value;if(value in setOf("history","businesses","events"))collectionId=null},label={Text(label)},modifier=Modifier.testTag("Library scope $value"))}}
         }
         CompositionLocalProvider(LocalMentionUpdatesAllowed provides !resultsList.isScrollInProgress) {
         LazyColumn(Modifier.fillMaxSize().testTag("Library results"),state=resultsList,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-            if(cards.isEmpty())item {Column(Modifier.padding(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",fontSize=21.sp,fontWeight=FontWeight.SemiBold)
-                Text(when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events as local copies. They stay useful here when a public source disappears."},fontSize=13.sp,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(cards.isEmpty())item {ReaderWelcome(
+                if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",
+                when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events here, even if the originals later disappear."},
+                Modifier.padding(vertical=12.dp),
+                showArtwork=!typing,scene=when {query.isNotBlank()->ReaderScene.SEARCH;filter=="history"->ReaderScene.HISTORY;else->ReaderScene.LIBRARY}
+            ) {
                 if(filter=="history"&&!repo.prefs.historyFullText)TextButton(onClick=onStorage){Text("History settings")}
             }}
             items(cards,key={card->card.post?.let {"${it.kind}:${it.key}"} ?: "discovery:${card.discovery!!.id}"}) {card->
-                card.post?.let {entry->LibraryResultCard(repo,entry,onClick={focus.clearFocus();keyboard?.hide();matched=entry.matchedPost;selectedKind=entry.kind;selectedKey=entry.key},onRemove={scope.launch {repo.library.remove(entry.key)}})}
+                card.post?.let {entry->LibraryResultCard(repo,entry,typing,onClick={focus.clearFocus();keyboard?.hide();matched=entry.matchedPost;selectedKind=entry.kind;selectedKey=entry.key},onRemove={scope.launch {repo.library.remove(entry.key)}})}
                 card.discovery?.let {item->
                     val open={focus.clearFocus();keyboard?.hide();localSelected=item}
                     val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)}};Unit}
@@ -138,13 +152,13 @@ import kotlinx.coroutines.flow.collect
 
 private data class LibraryCard(val savedAt:Long,val post:LibraryEntry?=null,val discovery:LocalSavedDiscovery?=null)
 
-@Composable private fun LibraryResultCard(repo: Repository,entry: LibraryEntry,onClick: ()->Unit,onRemove: ()->Unit) {
+@Composable private fun LibraryResultCard(repo: Repository,entry: LibraryEntry,compact:Boolean,onClick: ()->Unit,onRemove: ()->Unit) {
     val text=remember(entry.post){PostPresentation.text(entry.post)}
-    Surface(shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.fillMaxWidth().clickable(onClick=onClick).testTag("Library entry ${entry.key}")) {
-        Column(Modifier.padding(16.dp).testTag("Library entry ${entry.kind}:${entry.key}"),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+    Surface(shape=MaterialTheme.shapes.medium,border=androidx.compose.foundation.BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.fillMaxWidth().clickable(onClick=onClick).testTag("Library entry ${entry.key}")) {
+        Column(Modifier.padding(horizontal=16.dp,vertical=if(compact)4.dp else 16.dp).testTag("Library entry ${entry.kind}:${entry.key}"),verticalArrangement=Arrangement.spacedBy(if(compact)4.dp else 9.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {PlatformMark(entry.post.platform,22.dp);MentionText(entry.post.author.ifBlank {entry.post.platform.label},repo,entry.post.platform,entry.post.canonicalUrl,accountLabel=true,authorAccount=entry.post.authorAccount,networkAllowed=false,explicitProfileLinks=entry.post.links.orEmpty(),modifier=Modifier.weight(1f).padding(start=9.dp),fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(if(entry.kind=="saved")"Saved copy"else "History",fontSize=11.sp,color=MaterialTheme.colorScheme.primary);if(entry.kind=="saved")IconButton(onClick=onRemove){Icon(Icons.Rounded.Bookmark,"Remove saved post",tint=MaterialTheme.colorScheme.primary)}}
             if(text.title.isNotBlank())MentionText(text.title,repo,entry.post.platform,entry.post.canonicalUrl,networkAllowed=false,explicitProfileLinks=entry.post.links.orEmpty(),fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-            if(text.body.isNotBlank())MentionText(text.body,repo,entry.post.platform,entry.post.canonicalUrl,networkAllowed=false,explicitProfileLinks=entry.post.links.orEmpty(),fontSize=14.sp,lineHeight=21.sp,maxLines=4,overflow=TextOverflow.Ellipsis)
+            if(text.body.isNotBlank())MentionText(text.body,repo,entry.post.platform,entry.post.canonicalUrl,networkAllowed=false,explicitProfileLinks=entry.post.links.orEmpty(),fontSize=14.sp,lineHeight=21.sp,maxLines=if(compact)2 else 4,overflow=TextOverflow.Ellipsis)
             entry.matchedPost?.takeIf {it!=entry.post}?.let {match->MentionText("Matched saved text · "+match.body,repo,match.platform,match.canonicalUrl,networkAllowed=false,explicitProfileLinks=match.links.orEmpty(),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)}
             RecoveredArchiveLabel(entry.post)
             if(entry.collections.isNotEmpty())Text(entry.collections.joinToString(" · "){it.name},fontSize=12.sp,color=MaterialTheme.colorScheme.primary,maxLines=1,overflow=TextOverflow.Ellipsis)

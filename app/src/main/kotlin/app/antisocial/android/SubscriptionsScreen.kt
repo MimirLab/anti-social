@@ -31,11 +31,11 @@ import kotlinx.coroutines.*
     val legacyVideos by vm.repo.legacyVideoFollows.collectAsState(emptyList())
     var showLegacyVideos by remember {mutableStateOf(false)}
     LazyColumn(Modifier.fillMaxSize().testTag("Subscriptions list"),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        item {Column {Text("Subscriptions",fontSize=28.sp,fontWeight=FontWeight.Bold);Text("People, organizations and public sources. Kept here.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp))}}
-        item {FilledTonalButton(onClick=onAdd,modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(8.dp));Text("Add a subscription")}}
+        item {Column {Text("Subscriptions",style=MaterialTheme.typography.headlineMedium);Text("Your follows stay on this device.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp))}}
+        item {Button(onClick=onAdd,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(8.dp));Text("Add a subscription")}}
         item {Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick={addingRss=true},modifier=Modifier.weight(1f).testTag("Add ordinary RSS feed")){Icon(Icons.Rounded.RssFeed,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("RSS / Atom")}
-            OutlinedButton(onClick={vm.settings(SettingsPage.PORTABILITY)},modifier=Modifier.weight(1f).testTag("Subscription import export")){Icon(Icons.Rounded.ImportExport,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Packs & files")}
+            OutlinedButton(onClick={addingRss=true},contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f).testTag("Add ordinary RSS feed")){Icon(Icons.Rounded.RssFeed,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("RSS / Atom")}
+            OutlinedButton(onClick={vm.settings(SettingsPage.PORTABILITY)},contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f).testTag("Subscription import export")){Icon(Icons.Rounded.ImportExport,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Packs & files")}
         }}
         if(legacyVideos.isNotEmpty())item {
             TextButton(onClick={showLegacyVideos=!showLegacyVideos},modifier=Modifier.testTag("Older video channel entries")){Text("Older video channel entries · ${legacyVideos.size}")}
@@ -47,9 +47,13 @@ import kotlinx.coroutines.*
                 }}
             }
         }
-        if(subscriptions.isEmpty())item {Text("Add a public account. anti social can find other accounts linked from its profile or website, then bring matching posts together.",Modifier.padding(vertical=24.dp),lineHeight=23.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        if(subscriptions.isEmpty())item {
+            ReaderWelcome("One follow across platforms",
+                "Add a public account to find its linked profiles and read matching posts together.",
+                Modifier.padding(vertical=12.dp),scene=ReaderScene.SUBSCRIPTIONS)
+        }
         items(subscriptions,key={it.id}) {subscription->
-            Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceVariant) {
+            Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant)) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable {vm.subscription(subscription.id)}) {
@@ -58,10 +62,11 @@ import kotlinx.coroutines.*
                         }
                         IconButton(onClick={managing=subscription.id}){Icon(Icons.Rounded.MoreHoriz,"Manage ${subscription.name}")}
                     }
-                    Row(Modifier.padding(top=10.dp).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(vertical=5.dp).readerScroll(MaterialTheme.colorScheme.surface)) {
                         subscription.accounts.distinctBy {it.target.platform}.forEach {account->IconButton(onClick={vm.open(account.target)}){PlatformMark(account.target.platform,26.dp)}}
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,thickness=.5.dp)
+                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                         TextButton(onClick={vm.subscription(subscription.id)}){Text("Read feed")}
                         if(subscription.accounts.any {AdjacentDiscovery.valid(it.target)})TextButton(onClick={related=subscription}){Text("Discover related")}
                         if(subscription.accounts.any {it.target.kind==TargetKind.PROFILE})TextButton(onClick={discovering=subscription}){Text("Find linked accounts")}

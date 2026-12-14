@@ -112,10 +112,6 @@ class MainActivity: ComponentActivity() {
     }
 }
 
-private val Mint=Color(0xFF8DE5BA)
-private val Ink=Color(0xFF111315)
-private val Panel=Color(0xFF1A1D20)
-private val Muted=Color(0xFF929D99)
 private data class KnownPostGroups(val posts: List<Post>,val follows: List<Follow>,val memberships: Map<String,Set<String>>,val groups: Map<String,List<Post>>,val videoRequests:Map<String,VideoFootageRequest>,val videoGroups:List<PostGroup>,val galleryRequests:Map<String,GalleryContinuationRequest>,val videoRevision:Long)
 internal val LocalPostCounterparts=compositionLocalOf<Map<String,List<Post>>> {emptyMap()}
 internal val LocalVideoRequests=compositionLocalOf<Map<String,VideoFootageRequest>> {emptyMap()}
@@ -126,7 +122,7 @@ internal val LocalVideoRequestLookup=compositionLocalOf<VideoRequestLookup> {{_,
 internal val LocalSavedPostKeys=compositionLocalOf<Set<String>> {emptySet()}
 internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun AntiSocialApp(vm: AntiSocialViewModel) {
     val repo=vm.repo
     val state by vm.screen.collectAsStateWithLifecycle()
@@ -277,58 +273,57 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
     SideEffect {
         if(android.os.Build.VERSION.SDK_INT>=35)(context as? android.app.Activity)?.window?.let {window->
             androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply {
-                isAppearanceLightStatusBars=!dark
+                isAppearanceLightStatusBars=false
                 isAppearanceLightNavigationBars=!dark
             }
         }
     }
-    val colors=if(dark)darkColorScheme(primary=Mint,secondary=Mint,secondaryContainer=Color(0xFF253D31),onSecondaryContainer=Mint,background=Ink,surface=Ink,surfaceVariant=Panel,onSurface=Color(0xFFECEFEA),onSurfaceVariant=Muted) else lightColorScheme(primary=Color(0xFF236849),secondary=Color(0xFF236849),secondaryContainer=Color(0xFFDDEDE3),onSecondaryContainer=Color(0xFF236849),background=Color(0xFFF7F9F6),surface=Color.White,surfaceVariant=Color(0xFFF0F3EF),onSurface=Ink,onSurfaceVariant=Color(0xFF64726B))
-    MaterialTheme(colorScheme=colors,typography=Typography()) {
+    ReaderTheme(dark) {
         CompositionLocalProvider(LocalMentionOpenAccount provides {url->vm.openLink(url)},LocalArchiveChecksPaused provides (showFollow||showSearch||showConnection||showChannels||showFeedChooser||sharingChannel!=null||discussion!=null),LocalPostCounterparts provides discussionGroups,LocalVideoRequests provides knownGroups?.videoRequests.orEmpty(),LocalVideoOfferRevision provides knownGroups?.videoRevision,LocalGalleryRequests provides knownGroups?.galleryRequests.orEmpty(),LocalVideoRequestLookup provides videoLookup,LocalFeedVideoPreparation provides videoPreparation,LocalSavedPostKeys provides savedKeys,LocalImageSearch provides vm::searchImage) {
         BackHandler(enabled=state.target!=null||state.section!="feed"){vm.back()}
         ContextSheet(repo,onOpenLink={vm.openLink(it,true)})
         ArticleReaderSheet(vm.articles,onOpenLink={vm.openLink(it,true)},onBrowser=vm::openBrowser)
         Scaffold(containerColor=MaterialTheme.colorScheme.background,topBar={
-            if(state.section=="settings") {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start=8.dp,end=20.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick={vm.back()}){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
-                    Text(state.settingsPage.title,modifier=Modifier.weight(1f).testTag("Settings title"),fontSize=24.sp,fontWeight=FontWeight.SemiBold)
-                }
-            }else {
-            Column(Modifier.statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                    if(state.section !in setOf("feed","discover")||state.target!=null)IconButton(onClick={vm.back()}){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
-                    if(state.section=="feed"&&state.target==null)TextButton(onClick={showFeedChooser=true},modifier=Modifier.weight(1f).testTag("Choose feed"),contentPadding=PaddingValues(horizontal=4.dp)) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Text(activeChannel?.name ?: "Following",fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))
-                            Icon(Icons.Rounded.ExpandMore,"Choose feed",Modifier.padding(start=4.dp).size(20.dp))
+            ReaderMasthead {
+                if(state.section=="settings") {
+                    Row(Modifier.fillMaxWidth().padding(start=8.dp,end=20.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={vm.back()}){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
+                        Text(state.settingsPage.title,modifier=Modifier.weight(1f).testTag("Settings title"),fontSize=24.sp,fontWeight=FontWeight.SemiBold)
+                    }
+                }else {
+                    Row(Modifier.fillMaxWidth().height(56.dp).padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                        if(state.section !in setOf("feed","discover")||state.target!=null)IconButton(onClick={vm.back()}){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
+                        if(state.section=="feed"&&state.target==null)TextButton(onClick={showFeedChooser=true},colors=ButtonDefaults.textButtonColors(contentColor=Color.White),modifier=Modifier.weight(1f).testTag("Choose feed"),contentPadding=PaddingValues(horizontal=4.dp)) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Text(activeChannel?.name ?: "Following",style=MaterialTheme.typography.headlineSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))
+                                Icon(Icons.Rounded.ExpandMore,"Choose feed",Modifier.padding(start=4.dp).size(23.dp),tint=BrandMint)
+                            }
+                        }else if(state.section=="discover")Text("Search",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f).padding(start=4.dp))
+                        else Box(Modifier.weight(1f)){BrandWordmark(height=21.dp,tint=Color.White)}
+                        IconButton(onClick={showConnection=true},modifier=Modifier.testTag("Connection status")) {
+                            Icon(if(tor.enabled)Icons.Rounded.Shield else Icons.Rounded.Public,if(tor.allTraffic)"Tor for all traffic"else if(tor.enabled)"Tor for search engines; content connects directly"else "Direct connection",Modifier.size(21.dp),tint=BrandMint)
                         }
-                    }else if(state.section=="discover")Text("Search",fontSize=24.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp,modifier=Modifier.weight(1f))
-                    else Box(Modifier.weight(1f)){BrandWordmark()}
-                    IconButton(onClick={showConnection=true},modifier=Modifier.testTag("Connection status")) {
-                        Icon(if(tor.enabled)Icons.Rounded.Shield else Icons.Rounded.Public,if(tor.allTraffic)"Tor for all traffic"else if(tor.enabled)"Tor for search engines; content connects directly"else "Direct connection",Modifier.size(20.dp),tint=MaterialTheme.colorScheme.primary)
+                        if(state.section!="discover")IconButton(onClick={searchInitially=true;showSearch=true}){Icon(Icons.Rounded.Search,"Search or open a link")}
+                        IconButton(onClick={vm.section("settings")}){Icon(Icons.Rounded.Settings,"Settings")}
                     }
-                    if(state.section!="discover")IconButton(onClick={searchInitially=true;showSearch=true}){Icon(Icons.Rounded.Search,"Search or open a link")}
-                    IconButton(onClick={vm.section("settings")}){Icon(Icons.Rounded.Settings,"Settings")}
-                }
-                if(state.section=="feed"&&state.target?.platform!=Platform.YOUTUBE) {
-                    key(visibleTabs.map {it.id},state.platform) {
-                    ScrollableTabRow(selectedTabIndex=if(state.combined)0 else visibleTabs.indexOf(state.platform).coerceAtLeast(0)+1,containerColor=Color.Transparent,contentColor=MaterialTheme.colorScheme.onSurface,edgePadding=8.dp,divider={HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))}) {
-                        Tab(selected=state.combined,onClick={vm.combined()},modifier=Modifier.height(48.dp).testTag("Platform tab all"),icon={Icon(painterResource(R.drawable.ic_antisocial),"All platforms",Modifier.size(30.dp),tint=MaterialTheme.colorScheme.primary)})
-                        visibleTabs.forEach {p->Tab(selected=!state.combined&&p==state.platform,onClick={if(channelId!=null)vm.feedPlatform(p)else vm.platform(p)},modifier=Modifier.height(48.dp).testTag("Platform tab ${p.id}"),icon={PlatformMark(p,30.dp)})}
-                    }
+                    if(state.section=="feed"&&state.target?.platform!=Platform.YOUTUBE) {
+                        key(visibleTabs.map {it.id},state.platform) {
+                            ReaderPlatforms(visibleTabs,if(state.combined)null else state.platform) { platform ->
+                                if(platform==null)vm.combined() else if(channelId!=null)vm.feedPlatform(platform) else vm.platform(platform)
+                            }
+                        }
                     }
                 }
-            }
             }
         },bottomBar={
-            if(state.section!="settings") {
-            NavigationBar(modifier=Modifier.height(68.dp+WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()).testTag("Primary navigation"),containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
-                listOf(Triple("feed","Following",Icons.Rounded.DynamicFeed),Triple("discover","Search",Icons.Rounded.Search),Triple("follows","Subscriptions",Icons.Rounded.PeopleOutline),Triple("saved","Library",Icons.Rounded.BookmarkBorder)).forEach {(section,label,icon)->NavigationBarItem(modifier=Modifier.testTag("Primary destination $section"),selected=state.section==section||section=="follows"&&state.section=="subscription",onClick={if(section=="feed")vm.following()else vm.section(section)},icon={Icon(icon,label)},label={Text(label,fontSize=11.sp)})}
-            }
+            val editing=(state.section=="saved"||state.section=="discover")&&WindowInsets.isImeVisible
+            if(state.section!="settings"&&!editing)ReaderNavigation(state.section) { section ->
+                if(section=="feed")vm.following() else vm.section(section)
             }
         }) {padding->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            val searchInsets=if(android.os.Build.VERSION.SDK_INT>=35&&(state.section=="saved"||state.section=="discover"))
+                Modifier.consumeWindowInsets(padding).imePadding() else Modifier
+            Column(Modifier.fillMaxSize().padding(padding).then(searchInsets)) {
                 state.notice?.let {notice->Surface(color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().testTag("Reader scope notice")) {Row(Modifier.padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {Text(notice,Modifier.weight(1f).padding(vertical=12.dp),fontSize=13.sp);IconButton(onClick=vm::dismissNotice){Icon(Icons.Rounded.Close,"Dismiss notice")}}}}
                 if(!filtering.ready) {Text(filtering.message,Modifier.fillMaxWidth().padding(16.dp),style=MaterialTheme.typography.bodySmall)}
                 if(tor.allTraffic&&!tor.ready)Text(tor.message,Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
@@ -510,26 +505,31 @@ private data class PostSaveCapture(val post:Post,val replies:List<CapturedThread
     fullPanels?.let {opened->ImagePanelViewer(opened,displayed.contentSourceUrl,repo,mediaSources,onIndividuals={fullPanels=null;fullImage=opened.images to 0},onClose={fullPanels=null})}
     val reading=rememberArchiveDwellModifier("history:${repo.key(post)}",enabled=fullImage==null&&fullPanels==null&&!showOriginals&&archiveViewportAllows(repo.key(post))&&!LocalArchiveChecksPaused.current,dwellMs=600){repo.viewed(post)}
     DisposableEffect(repo.key(post)){repo.lease(repo.key(post),true);onDispose {repo.lease(repo.key(post),false)}}
-    val shape=when(post.platform){Platform.X,Platform.BLUESKY,Platform.THREADS,Platform.MASTODON,Platform.LINKEDIN->RoundedCornerShape(4.dp);Platform.REDDIT,Platform.LEMMY->RoundedCornerShape(14.dp);Platform.INSTAGRAM,Platform.PIXELFED,Platform.FACEBOOK->RoundedCornerShape(8.dp);Platform.PINTEREST,Platform.TIKTOK->RoundedCornerShape(22.dp);else->RoundedCornerShape(18.dp)}
-    Surface(modifier=archive.dwell.then(reading),shape=shape,color=MaterialTheme.colorScheme.surface,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant.copy(alpha=.45f))) {
+    val shape=MaterialTheme.shapes.medium
+    Surface(modifier=archive.dwell.then(reading),shape=shape,color=MaterialTheme.colorScheme.surface,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(displayed.avatar!=null)RemoteImage(displayed.avatar!!,displayed.contentSourceUrl,repo,Modifier.size(36.dp).clip(CircleShape),maxEdge=256)else Surface(shape=CircleShape,color=Color(post.platform.accent).copy(alpha=.15f)){Text(displayed.author.removePrefix("@").take(1).uppercase().ifBlank {post.platform.mark},Modifier.padding(10.dp),fontWeight=FontWeight.Bold)}
+            Row(Modifier.padding(start=14.dp,end=4.dp,top=12.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                val avatar=Modifier.size(38.dp).clip(CircleShape)
+                if(displayed.avatar!=null)RemoteImage(displayed.avatar!!,displayed.contentSourceUrl,repo,avatar,maxEdge=256)
+                else Box(avatar.background(MaterialTheme.colorScheme.secondaryContainer),contentAlignment=Alignment.Center) {
+                    Text(displayed.author.removePrefix("@").take(1).uppercase().ifBlank {post.platform.mark},
+                        fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSecondaryContainer)
+                }
                 Column(Modifier.weight(1f).padding(start=10.dp)) {
-                    if(attributedAccounts.size==1)MentionText(displayed.author.ifBlank {post.platform.label},repo,displayed.platform,displayed.canonicalUrl,accountLabel=true,authorAccount=displayed.authorAccount,explicitProfileLinks=displayed.links.orEmpty(),fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.height(20.dp))
-                    else Row(Modifier.fillMaxWidth().height(20.dp).horizontalScroll(rememberScrollState()).testTag("Post authors ${repo.key(post)}"),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if(attributedAccounts.size==1)MentionText(displayed.author.ifBlank {post.platform.label},repo,displayed.platform,displayed.canonicalUrl,accountLabel=true,authorAccount=displayed.authorAccount,explicitProfileLinks=displayed.links.orEmpty(),fontWeight=FontWeight.SemiBold,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.height(20.dp))
+                    else Row(Modifier.fillMaxWidth().height(20.dp).readerScroll(MaterialTheme.colorScheme.surface).testTag("Post authors ${repo.key(post)}"),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
                         authorLabels.forEach {label->
                             val entry=label.originals.first()
                             CollectedAuthorLabel(label,repo,Modifier.testTag("Post author ${CrossPosts.originalAccount(entry) ?: CrossPosts.originalKey(entry)}"),
-                                fontSize=14.sp,markSize=15.dp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface,onOriginals={showOriginals=true})
+                                fontSize=15.sp,markSize=15.dp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface,onOriginals={showOriginals=true})
                         }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(displayed.publishedAt?.let {DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))} ?: "Date not supplied",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(" · ",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(if(fusion==null)SourcePresentation.label(post)else contentRoots.map {SourcePresentation.label(it)}.distinct().joinToString(" · "),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Post source ${repo.key(post)}"))
+                        Text(displayed.publishedAt?.let {DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))} ?: "Date not supplied",fontSize=11.sp,lineHeight=17.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(" · ",fontSize=11.sp,lineHeight=17.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if(fusion==null)SourcePresentation.label(post)else contentRoots.map {SourcePresentation.label(it)}.distinct().joinToString(" · "),fontSize=11.sp,lineHeight=17.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Post source ${repo.key(post)}"))
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){PostActivity(repo,threads,postLinks,onShowUpdate.takeUnless {archive.showingArchive||displayed.recoveredArchive!=null},comparisonPause.takeUnless {archive.showingArchive||displayed.recoveredArchive!=null})}
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Start){PostActivity(repo,threads,postLinks,onShowUpdate.takeUnless {archive.showingArchive||displayed.recoveredArchive!=null},comparisonPause.takeUnless {archive.showingArchive||displayed.recoveredArchive!=null})}
                 }
                 ArchiveVersionButton(archive.version,archive.showingArchive,archive.toggle)
                 MediaInfoAction(repo,infoPosts)
@@ -577,8 +577,9 @@ private data class PostSaveCapture(val post:Post,val replies:List<CapturedThread
             val quietLinks=postLinks.filterNot {link->detailSections.any {it.value.contains(link)}}
             PostDetailsInventory(detailSections,quietLinks,repo.key(post),onOpen={vm.openLink(it)},onCopy={outgoing.copyUrl(it,displayed.platform)},repo=repo)
             CommunityNoteDisclosure((if(archive.showingArchive)listOf(displayed)else threads).flatMap {it.contextNotes.orEmpty()}.distinct(),onOpen={vm.openLink(it)})
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-              Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+            HorizontalDivider(Modifier.padding(start=16.dp,end=16.dp,top=6.dp),thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+              Row(Modifier.weight(1f).readerScroll(MaterialTheme.colorScheme.surface),verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={vm.discussions.open(threads)},contentPadding=PaddingValues(horizontal=6.dp),modifier=Modifier.testTag("Read discussions ${repo.key(post)}")){Icon(Icons.Rounded.ChatBubbleOutline,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(if(threads.size>1)"Discussions"else "Comments",fontSize=12.sp)}
                 ContextPostAction(repo,displayed,threads,contentRoots,archive.showingArchive)
                 threads.distinctBy {it.platform}.forEach {entry->Box {

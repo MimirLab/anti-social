@@ -2,6 +2,8 @@
 package app.antisocial.android
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -42,6 +44,7 @@ internal fun eventWorkKeys(value:LocalEvent):Set<String> = buildSet {
     val updateReady=onShowUpdate!=null
     // A fixed footprint avoids changing card geometry when status changes.
     Row(Modifier.width(88.dp).heightIn(min=if(compact)22.dp else 44.dp).testTag("Card activity $tag")
+        .background(if(busy||updateReady||discoveryPending)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
         .semantics {stateDescription=if(busy)"Updating"else if(updateReady)"New details ready"else if(discoveryPending)"Searching"else comparisonPause?.shortLabel ?: "Ready"}
         .clickable(role=Role.Button,onClickLabel=if(updateReady)"Review captured details"else "Inspect card activity"){inspectedPause=comparisonPause;details=true},
         horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {

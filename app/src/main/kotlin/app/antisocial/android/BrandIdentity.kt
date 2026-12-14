@@ -13,8 +13,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The supplied wordmark follows the reader's contrast in both display themes. */
-@Composable internal fun BrandWordmark(modifier: Modifier=Modifier,height: Dp=24.dp) {
+@Composable internal fun BrandWordmark(modifier: Modifier=Modifier,height: Dp=24.dp,tint: androidx.compose.ui.graphics.Color=MaterialTheme.colorScheme.onSurface) {
     val artwork=painterResource(R.drawable.brand_wordmark)
     Icon(artwork,stringResource(R.string.app_name),modifier.height(height)
-        .aspectRatio(artwork.intrinsicSize.width/artwork.intrinsicSize.height),tint=MaterialTheme.colorScheme.onSurface)
+        .aspectRatio(artwork.intrinsicSize.width/artwork.intrinsicSize.height),tint=tint)
 }

@@ -164,6 +164,33 @@ class FeedMemoryTest {
         File(dir,"$name.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
 
+    @Test fun emptyFeedOffersOneStartingPointAndKeepsSourceChecksReachable() {
+        show(mutableStateOf(emptyList()),emptyList())
+        ui.onNodeWithText("Add a subscription").assertIsDisplayed()
+        ui.onNodeWithText("End of fetched posts").assertDoesNotExist()
+        ui.onNodeWithTag("Feed options").performClick()
+        ui.onNodeWithText("Subscription checks").assertIsDisplayed()
+    }
+
+    @Test fun sourcePickerShowsTheSelectedSearchSiteAndPreservesFollowing() {
+        repo.prefs.selected=listOf(Platform.X,Platform.INSTAGRAM,Platform.FACEBOOK)
+        repo.prefs.activePlatform=Platform.X
+        val vm=model()
+        ui.runOnIdle {vm.combined();ui.activity.setContent {AntiSocialApp(vm)}}
+        ui.onNodeWithTag("Platform tab all").assertIsSelected()
+        ui.onNodeWithTag("Primary destination discover").performClick()
+        ui.onNodeWithTag("Search site twitter").assertIsSelected()
+        ui.onNodeWithTag("Search site instagram").performClick()
+        ui.onNodeWithTag("Search site instagram").assertIsSelected()
+        ui.onNodeWithText("Search Instagram").assertIsDisplayed()
+        ui.onNodeWithTag("Search mode EVENTS").performClick()
+        ui.onNodeWithTag("Search mode EVENTS").assertIsSelected()
+        ui.onNodeWithTag("Search mode POSTS").performClick()
+        ui.onNodeWithTag("Search site instagram").assertIsSelected()
+        ui.onNodeWithTag("Primary destination feed").performClick()
+        ui.onNodeWithTag("Platform tab all").assertIsSelected()
+    }
+
     @Test fun compactNativeReaderKeepsContentVisibleAndSecondaryToolsReachable() {
         val account=follow();val records=posts(6)
         ui.runOnIdle {

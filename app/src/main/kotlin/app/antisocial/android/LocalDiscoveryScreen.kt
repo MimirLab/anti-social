@@ -7,6 +7,11 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -56,19 +61,43 @@ import java.time.format.DateTimeFormatter
         }else if(state.area==null&&!state.savedOnly)chooseArea=true else controller.search()
     }
     Column(Modifier.fillMaxSize().testTag("Discovery screen")) {
-        Column(Modifier.padding(horizontal=20.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                LocalSearchMode.entries.forEachIndexed {index,mode->SegmentedButton(selected=state.mode==mode,onClick={controller.mode(mode)},shape=SegmentedButtonDefaults.itemShape(index,3),label={Text(mode.name.lowercase().replaceFirstChar(Char::titlecase))},modifier=Modifier.testTag("Search mode ${mode.name}"))}
+        Column(Modifier.padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            val colors=MaterialTheme.colorScheme
+            Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceVariant, RoundedCornerShape(18.dp)).padding(3.dp)) {
+                for(mode in LocalSearchMode.entries) {
+                    val active=state.mode==mode
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                        .background(if(active)colors.surface else colors.surfaceVariant)
+                        .selectable(selected=active,role=Role.Tab,onClick={controller.mode(mode)})
+                        .testTag("Search mode ${mode.name}").heightIn(min=44.dp),contentAlignment=Alignment.Center) {
+                        Text(mode.name.lowercase().replaceFirstChar(Char::titlecase),style=MaterialTheme.typography.labelLarge,
+                            color=if(active)colors.primary else colors.onSurfaceVariant)
+                    }
+                }
             }
-            if(state.mode==LocalSearchMode.POSTS)LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(vm.repo.prefs.selected.filter(ReaderScope::isFeedSource),key={it.id}) {p->Surface(onClick={selectedPlatform=p},shape=RoundedCornerShape(14.dp),color=if(selectedPlatform==p)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,modifier=Modifier.testTag("Search site ${p.id}")){Box(Modifier.padding(10.dp)){PlatformMark(p,26.dp)}}}
+            if(state.mode==LocalSearchMode.POSTS) {
+                val sites=vm.repo.prefs.selected.filter(ReaderScope::isFeedSource)
+                val siteList=rememberLazyListState(initialFirstVisibleItemIndex=sites.indexOf(selectedPlatform).coerceAtLeast(0))
+                LazyRow(state=siteList,horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.selectableGroup()) {
+                    items(sites,key={it.id}) {p->
+                        val active=selectedPlatform==p
+                        val shape=RoundedCornerShape(16.dp)
+                        Box(Modifier.size(48.dp).clip(shape).background(if(active)colors.secondaryContainer else colors.surface)
+                            .border(if(active)1.5.dp else .5.dp,if(active)colors.primary else colors.outlineVariant,shape)
+                            .selectable(selected=active,role=Role.Tab,onClick={selectedPlatform=p})
+                            .testTag("Search site ${p.id}"),contentAlignment=Alignment.Center) {
+                            Icon(painterResource(platformIcon(p)),p.label,Modifier.size(22.dp),
+                                tint=if(active)colors.onSecondaryContainer else colors.onSurface)
+                        }
+                    }
+                }
             }else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                 AssistChip(enabled=!state.savedOnly,onClick={chooseArea=true},label={if(!state.savedOnly&&state.area!=null)Column(Modifier.padding(vertical=3.dp)){Text(state.area!!.name,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Text(state.unit.radius(state.area!!.radiusKm),fontSize=11.sp)}else Text(if(state.savedOnly)"All saved areas"else "Choose area",maxLines=1)},leadingIcon={Icon(Icons.Rounded.LocationOn,null,Modifier.size(17.dp))},modifier=Modifier.weight(1f,false).testTag("Discovery area"))
                 IconButton(onClick={showCoverage=true}){Icon(Icons.Rounded.Info,"Search coverage and sources")}
             }
-            OutlinedTextField(state.text,controller::text,label={Text(when(state.mode){LocalSearchMode.POSTS->"Search posts or paste a link";LocalSearchMode.BUSINESSES->"Name, service or interest";LocalSearchMode.EVENTS->"What would you like to do?"})},singleLine=true,
+            OutlinedTextField(state.text,controller::text,shape=MaterialTheme.shapes.medium,label={Text(when(state.mode){LocalSearchMode.POSTS->"Search posts or paste a link";LocalSearchMode.BUSINESSES->"Name, service or interest";LocalSearchMode.EVENTS->"What would you like to do?"})},singleLine=true,
                 keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}),
-                trailingIcon={IconButton(onClick={submit()},modifier=Modifier.testTag("Run discovery search")){Icon(Icons.Rounded.Search,"Search")}},modifier=Modifier.fillMaxWidth().testTag("Discovery query"))
+                trailingIcon={IconButton(onClick={submit()},modifier=Modifier.testTag("Run discovery search")){Icon(Icons.Rounded.Search,"Search",tint=colors.primary)}},modifier=Modifier.fillMaxWidth().testTag("Discovery query"))
             if(state.mode==LocalSearchMode.EVENTS&&!state.savedOnly)LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(LocalEventWindow.entries){window->FilterChip(selected=state.window==window,onClick={controller.window(window)},label={Text(window.label)})}
                 item {FilterChip(selected=state.freeOnly,onClick={controller.free(!state.freeOnly)},label={Text("Free")})}
@@ -83,13 +112,44 @@ import java.time.format.DateTimeFormatter
         Box(Modifier.fillMaxWidth().height(2.dp)) {if(state.enriching)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).testTag("Enriching discovery details"),color=MaterialTheme.colorScheme.primary.copy(alpha=.35f),trackColor=MaterialTheme.colorScheme.surface)}
         state.message?.let {Text(it,Modifier.padding(horizontal=20.dp,vertical=8.dp).testTag("Discovery status"),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
         when(state.mode) {
-            LocalSearchMode.POSTS->Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {Text("The useful parts, without an account",fontSize=20.sp,fontWeight=FontWeight.SemiBold);Text("Choose a site and search. Public posts and accounts open in your native reader.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+            LocalSearchMode.POSTS->ReaderWelcome(
+                "Search ${selectedPlatform.label}",
+                "Look up a topic or account, or paste a public link to open it in the reader.",
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=12.dp),
+                scene=ReaderScene.SEARCH
+            )
             else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=8.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                if((state.mode==LocalSearchMode.BUSINESSES&&state.businesses.isEmpty())||(state.mode==LocalSearchMode.EVENTS&&state.events.isEmpty()))item {Column(Modifier.padding(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(if(state.savedOnly)"Your saved discoveries"else if(state.area==null)"Your corner of the world"else if(state.loading)"Looking beyond account gates"else "Search the public web nearby",fontSize=21.sp,fontWeight=FontWeight.SemiBold)
-                    Text(when {state.savedOnly->"Saved places and events remain here offline until you remove them.";state.area==null->"Choose a city or area. It stays on this device; background location tracking is never needed.";state.mode==LocalSearchMode.EVENTS->"Try a topic such as markets, music or children. Only announcements with an actual event date and a matching venue or locality appear here.";else->"Try a business name, organic food or coffee. Public directories help connect its website and social accounts."},fontSize=14.sp,lineHeight=21.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(!state.savedOnly)TextButton(onClick={submit()}){Text(if(state.area==null)"Choose an area"else "Find ${if(state.mode==LocalSearchMode.EVENTS)"events"else "businesses"}")}
-                }}
+                if((state.mode==LocalSearchMode.BUSINESSES&&state.businesses.isEmpty())||
+                    (state.mode==LocalSearchMode.EVENTS&&state.events.isEmpty()))item {
+                    val events=state.mode==LocalSearchMode.EVENTS
+                    val title=when {
+                        state.savedOnly -> "Your saved discoveries"
+                        state.area==null -> if(events)"What’s happening nearby?" else "Find local businesses"
+                        state.loading -> "Checking local sources…"
+                        state.phase==LocalSearchPhase.COMPLETE -> "No matches in this area"
+                        events -> "Find a local event"
+                        else -> "Explore this area"
+                    }
+                    val help=when {
+                        state.savedOnly -> "Saved places and events stay here until you remove them."
+                        state.area==null -> "Pick a city or an area to search. No background location tracking."
+                        state.loading -> "Results appear as public sources respond."
+                        events -> "Try a topic like live music, or change the dates or search area."
+                        else -> "Try a name, a service or a type of food, or change the search area."
+                    }
+                    Column(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center) {
+                                Icon(if(events)Icons.Rounded.Event else Icons.Rounded.Storefront,null,tint=MaterialTheme.colorScheme.primary)
+                            }
+                            Text(title,style=MaterialTheme.typography.titleMedium)
+                        }
+                        Text(help,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(!state.savedOnly&&!state.loading)Button(onClick={submit()}) {
+                            Text(if(state.area==null)"Choose an area"else if(events)"Find events"else "Find businesses")
+                        }
+                    }
+                }
                 if(state.mode==LocalSearchMode.BUSINESSES)items(state.groups,key={it.id}) {group->val place=group.primary
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
                     BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial=vm::openLink,locations=group.locations.size,label=group.title,
@@ -145,8 +205,8 @@ import java.time.format.DateTimeFormatter
 
 @Composable internal fun BusinessCard(place:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,onOpen:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,activity:(@Composable ()->Unit)?=null,locations:Int=1,label:String=place.name) {
     val locale=LocalConfiguration.current.locales[0]
-    ElevatedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Business ${place.id}"),shape=RoundedCornerShape(20.dp),colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(label,fontSize=19.sp,fontWeight=FontWeight.SemiBold);if(place.category.isNotBlank())Text(LocalBusinessContact.category(place.category),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved $label"else "Save $label")}}
+    OutlinedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Business ${place.id}"),shape=MaterialTheme.shapes.medium,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(label,fontSize=19.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.4).sp);if(place.category.isNotBlank())Text(LocalBusinessContact.category(place.category),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved $label"else "Save $label")}}
         if(locations>1)Text("$locations nearby locations",fontSize=13.sp,color=MaterialTheme.colorScheme.primary)
         else if(place.address.isNotBlank())Text(place.address,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
         area?.let {a->place.point?.let {p->Text(unit.away(a.point.distanceKm(p),locale),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
@@ -154,9 +214,9 @@ import java.time.format.DateTimeFormatter
     }}
 }
 @Composable internal fun EventCard(event:LocalEvent,area:LocalArea?,saved:Boolean,unknowns:List<String> = emptyList(),onOpen:()->Unit,onSave:()->Unit,activity:(@Composable ()->Unit)?=null) {
-    ElevatedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Event ${event.id}"),shape=RoundedCornerShape(20.dp),colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {Text(eventTime(event,area),Modifier.weight(1f),fontSize=12.sp,color=MaterialTheme.colorScheme.primary);IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved ${event.title}"else "Save ${event.title}")}}
-        Text(event.title,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+    OutlinedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Event ${event.id}"),shape=MaterialTheme.shapes.medium,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {Text(eventTime(event,area),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=13.sp,color=MaterialTheme.colorScheme.primary);IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved ${event.title}"else "Save ${event.title}")}}
+        Text(event.title,fontSize=19.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.4).sp)
         if(unknowns.isNotEmpty())Text(unknowns.joinToString(" · "),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(event.status!="scheduled")Text(event.status.replaceFirstChar(Char::titlecase),color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.SemiBold)
         Text(listOf(event.venue,event.locality,event.price).filter(String::isNotBlank).distinct().joinToString(" · "),fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)

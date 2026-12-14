@@ -136,7 +136,7 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
     Box(Modifier.fillMaxSize()) {
         savedPages.SaveableStateProvider(page.name) {
             if(page==SettingsPage.CONTENT_FILTERS)ContentFiltersScreen(repo)else if(page==SettingsPage.AI)AiSettingsScreen(repo)else if(page==SettingsPage.PORTABILITY)PortabilityScreen(repo,onChanged={revision++;onSelected(prefs.selected);onChanged()})else if(page==SettingsPage.SPONSORBLOCK)SponsorBlockSettings(repo.sponsorBlock)else
-            LazyColumn(Modifier.fillMaxSize().testTag("Settings list"),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=6.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            LazyColumn(Modifier.fillMaxSize().testTag("Settings list"),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 when(page) {
                     SettingsPage.SPONSORBLOCK,SettingsPage.AI,SettingsPage.CONTENT_FILTERS -> Unit
                     SettingsPage.HOME -> {
@@ -429,13 +429,18 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
 @Composable private fun SettingsIntro(text: String){Text(text,fontSize=14.sp,lineHeight=22.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(horizontal=4.dp,vertical=8.dp))}
 @Composable private fun SettingLabel(text: String){Text(text,Modifier.padding(start=4.dp,top=4.dp,bottom=6.dp),fontSize=11.sp,letterSpacing=1.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurfaceVariant)}
 @Composable private fun SettingsGroup(title: String?=null,content: @Composable ColumnScope.()->Unit) {
-    Column {if(title!=null)SettingLabel(title);Surface(shape=RoundedCornerShape(22.dp),color=settingsCardColor(),modifier=Modifier.fillMaxWidth()){Column(content=content)}}
+    Column {if(title!=null)SettingLabel(title);Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.fillMaxWidth()){Column(content=content)}}
 }
 @Composable private fun settingsCardColor()=if(MaterialTheme.colorScheme.background.luminance()<.5f)MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 @Composable private fun SettingsDivider(){HorizontalDivider(Modifier.padding(start=18.dp,end=18.dp),color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.4f))}
 @Composable private fun SettingRow(title: String,modifier: Modifier=Modifier,subtitle: String="",icon: ImageVector?=null,value: String?=null,enabled: Boolean=true,onClick: (()->Unit)?=null) {
     Row(modifier.fillMaxWidth().heightIn(min=76.dp).then(if(onClick!=null)Modifier.clickable(enabled=enabled,onClick=onClick,role=Role.Button)else Modifier).padding(horizontal=18.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-        if(icon!=null){Icon(icon,null,Modifier.size(23.dp),tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(16.dp))}
+        if(icon!=null){
+            Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
+                Icon(icon,null,Modifier.size(20.dp),tint=MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f).padding(end=8.dp)) {
             Text(title,fontSize=15.sp,fontWeight=FontWeight.Medium,color=if(enabled)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             if(subtitle.isNotBlank())Text(subtitle,fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=4.dp))
@@ -470,7 +475,7 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
     }
 }
 @Composable private fun StatusCard(title: String,subtitle: String,icon: ImageVector,onClick: (()->Unit)?=null) {
-    Surface(shape=RoundedCornerShape(22.dp),color=MaterialTheme.colorScheme.secondaryContainer.copy(alpha=.65f),modifier=Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClick=onClick,role=Role.Button)else Modifier)) {
+    Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClick=onClick,role=Role.Button)else Modifier)) {
         Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically) {
             Icon(icon,null,Modifier.size(26.dp),tint=MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(start=16.dp)){Text(title,fontSize=16.sp,fontWeight=FontWeight.SemiBold);Text(subtitle,fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=5.dp))}

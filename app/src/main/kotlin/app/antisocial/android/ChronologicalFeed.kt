@@ -2,6 +2,7 @@
 package app.antisocial.android
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -555,12 +556,12 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     Column(Modifier.fillMaxSize().testTag("Chronological feed")) {
         // One fixed-height strip: status changes never insert space above the
         // reading card. Secondary actions live in the adjacent options menu.
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(start=16.dp,end=4.dp).testTag("Feed toolbar"),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(start=16.dp,end=4.dp).testTag("Feed toolbar"),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title,fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Row(Modifier.then(if(incoming)Modifier.testTag("Feed incoming banner")else Modifier),verticalAlignment=Alignment.CenterVertically) {
-                        Text(if(incoming){when {staged>0&&returned>0->"$staged new · $returned available";staged>0->"$staged new · $unread unread";returned>0->"$returned available · $unread unread";else->"Post updates ready"}}else "$fresh new · ${unread-fresh} unread",fontSize=10.sp,color=if(incoming)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false).testTag("Feed unread summary"))
-                        if(updating||pending>0||state.loading||nearbyNotice!=null||state.error!=null)Text(if(updating)" · updating"else if(pending>0)" · $pending pending"else " · status",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,modifier=Modifier.testTag("Feed check summary").clickable {showSources=true})
+                    Text(title,fontSize=17.sp,lineHeight=22.sp,letterSpacing=(-0.35).sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Row(Modifier.readerScroll(MaterialTheme.colorScheme.surface).then(if(incoming)Modifier.testTag("Feed incoming banner")else Modifier),verticalAlignment=Alignment.CenterVertically) {
+                        Text(if(incoming){when {staged>0&&returned>0->"$staged new · $returned available";staged>0->"$staged new · $unread unread";returned>0->"$returned available · $unread unread";else->"Post updates ready"}}else "$fresh new · ${unread-fresh} unread",fontSize=11.sp,lineHeight=16.sp,color=if(incoming)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("Feed unread summary"))
+                        if(updating||pending>0||state.loading||nearbyNotice!=null||state.error!=null)Text(if(updating)" · updating"else if(pending>0)" · $pending pending"else " · status",fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,modifier=Modifier.testTag("Feed check summary").clickable {showSources=true})
                         if(updating&&manualRefresh==null) {
                             Spacer(Modifier.width(4.dp))
                             CircularProgressIndicator(Modifier.size(10.dp).testTag("Feed background refresh indicator"),strokeWidth=1.5.dp,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -568,7 +569,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     }
                 }
                 if(canContinue)IconButton(onClick={continueReading()},enabled=!navigating&&!preparing,modifier=Modifier.testTag("Continue reading")){Icon(Icons.Rounded.History,"Continue reading",Modifier.size(20.dp))}
-                TextButton(onClick={accept(true)},enabled=restored&&(frozen.isNotEmpty()||availableKeys.isNotEmpty())&&!navigating&&!preparing&&counterpartsReady,contentPadding=PaddingValues(horizontal=6.dp),modifier=Modifier.testTag("Jump to newest").semantics {contentDescription="Jump to newest"}){Text("Newest",fontSize=12.sp,maxLines=1)}
+                FilledTonalButton(onClick={accept(true)},enabled=restored&&(frozen.isNotEmpty()||availableKeys.isNotEmpty())&&!navigating&&!preparing&&counterpartsReady,contentPadding=PaddingValues(horizontal=10.dp),modifier=Modifier.height(34.dp).defaultMinSize(minWidth=1.dp).testTag("Jump to newest").semantics {contentDescription="Jump to newest"}){Text("Newest",fontSize=12.sp,maxLines=1)}
                 FilterControls(repo,filtering,filterGroups,assessments,compact=true)
                 Box {
                     IconButton(onClick={showOptions=true},modifier=Modifier.testTag("Feed options")){Icon(Icons.Rounded.MoreVert,"Feed options",Modifier.size(20.dp))}
@@ -585,6 +586,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     }
                 }
             }
+        HorizontalDivider(thickness=.5.dp,color=MaterialTheme.colorScheme.outlineVariant)
         if(!ready||rows==null&&!counterpartsReady)LinearProgressIndicator(Modifier.fillMaxWidth())
         CompositionLocalProvider(LocalArchiveChecksPaused provides (LocalArchiveChecksPaused.current||why!=null)) {
         FeedVideoPreparation(list,ordered,store.get(feedId),ready,!restored||filtersPending,frozen.filter(::readable),filtering,
@@ -596,21 +598,36 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 modifier=Modifier.align(Alignment.TopCenter).testTag("Feed refresh indicator"))},
             modifier=Modifier.weight(1f).fillMaxWidth().testTag("Feed pull to refresh")) {
         ArchiveListViewport(list) {
-            LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag(if(grouped)"Combined feed"else "Following feed"),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=12.dp,bottom=24.dp+with(density){endFillPx.toDp()}),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(frozen.isEmpty()&&availableKeys.isEmpty())item(key="empty:$feedId") {Column(Modifier.padding(vertical=20.dp)) {
-                    Text(emptyTitle ?: "Your public posts will appear here",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                    Text(emptyMessage ?: "Fetch public posts from your subscriptions. Your reading position stays on this device.",Modifier.padding(vertical=12.dp),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    FilledTonalButton(onClick=onEditRules ?: if(accounts.isEmpty())onAdd else ({requestRefresh()})){Text(if(onEditRules!=null)"Edit channel rules"else if(accounts.isEmpty())"Add a subscription"else "Refresh subscriptions")}
-                }}
+            LazyColumn(state=list,modifier=Modifier.fillMaxSize().testTag(if(grouped)"Combined feed"else "Following feed"),contentPadding=PaddingValues(start=12.dp,end=12.dp,top=10.dp,bottom=24.dp+with(density){endFillPx.toDp()}),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                val empty=frozen.isEmpty()&&availableKeys.isEmpty()
+                if(empty)item(key="empty:$feedId") {
+                    val starting=accounts.isEmpty()&&onEditRules==null
+                    ReaderWelcome(
+                        emptyTitle ?: if(starting)"You’re the algorithm." else "Your public posts will appear here",
+                        emptyMessage ?: if(starting)"Choose who to follow. Read their posts in order, across platforms, without signing in."
+                            else "Fetch public posts from your subscriptions. Your reading position stays on this device.",
+                        Modifier.padding(horizontal=10.dp,vertical=20.dp)
+                    ) {
+                        Button(onClick=onEditRules ?: if(accounts.isEmpty())onAdd else ({requestRefresh()}),modifier=Modifier.heightIn(min=48.dp)) {
+                            Icon(if(onEditRules!=null)Icons.Rounded.Tune else if(starting)Icons.Rounded.Add else Icons.Rounded.Refresh,null,Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if(onEditRules!=null)"Edit channel rules"else if(starting)"Add a subscription"else "Refresh subscriptions")
+                        }
+                    }
+                }
                 fun LazyListScope.feedRows(values: List<FrozenFeedRow>) {items(rendered(values),key={it.key}) {row->
                     val unreadRow=row.aliases.any {it !in readKeys}
                     val newRow=unreadRow&&row.aliases.any {it in freshKeys}
                     val combined=remember(row.bodyPosts){collectedPostFusion(row.bodyPosts)?.segments?.any {!it.shared}==true}
                     FeedReadDwell(list,row.key,restored&&!navigating&&unreadRow&&readable(row),row.bodyPosts) {store.markRead(feedId,row.bodyPosts.map(repo::key))}
                     Column(Modifier.testTag("Feed row ${row.key}"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth().height(18.dp),verticalAlignment=Alignment.CenterVertically) {
-                            if(row.posts.size>1)Text(if(hasRepeatedOriginals(row.posts))"${row.posts.size} originals · "+row.posts.map {it.platform.label}.distinct().joinToString(" · ")else "${row.posts.size} platforms · "+if(combined)"combined post"else "matching post",Modifier.weight(1f),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            if(unreadRow)Text(if(newRow)"New"else "Unread",fontSize=11.sp,color=if(newRow)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.testTag("Feed row status ${row.key}"))
+                        Row(Modifier.fillMaxWidth().padding(horizontal=5.dp).height(18.dp),verticalAlignment=Alignment.CenterVertically) {
+                            if(row.posts.size>1)Text(if(hasRepeatedOriginals(row.posts))"${row.posts.size} originals · "+row.posts.map {it.platform.label}.distinct().joinToString(" · ")else "${row.posts.size} platforms · "+if(combined)"combined post"else "matching post",Modifier.weight(1f),fontSize=11.sp,lineHeight=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(unreadRow) {
+                                Box(Modifier.size(6.dp).background(if(newRow)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,androidx.compose.foundation.shape.CircleShape))
+                                Spacer(Modifier.width(5.dp))
+                                Text(if(newRow)"New"else "Unread",fontSize=11.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,color=if(newRow)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.testTag("Feed row status ${row.key}"))
+                            }
                         }
                         if(decision(row)==null)PendingFilterCard()else FilteredPost(decision(row)!!,repo.key(row.bodyPosts.first()),filtering,onEdit={filtering.managing=true}) {
                             var comparisonPause by remember(row.key){mutableStateOf<VideoComparisonPause?>(null)}
@@ -624,7 +641,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     }
                 }}
                 feedRows(frozen.take(boundary))
-                item(key="boundary:$feedId") {
+                if(!empty||accounts.isNotEmpty()||pending>0||incoming||onEditRules!=null)item(key="boundary:$feedId") {
                     FeedBoundary(caught,pending,unreadBefore,incoming,checks,accounts,tail=frozen.size-boundary,onSources={showSources=true},onEarlier={earlier=true},earlier=earlier,emptyChannel=explanations!=null&&frozen.isEmpty(),filtered=filteredCount,
                         batchFinished=batchFinished,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false))
                 }
