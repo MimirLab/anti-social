@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,9 +49,6 @@ import kotlinx.coroutines.flow.collect
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun LibraryScreen(repo: Repository,onOpenOriginal: (Post)->Unit,onStorage: ()->Unit={},onOpenLink:(String)->Unit={},onReadLink:(String)->Unit={},onReadEvent:((String,LocalEvent)->Unit)?=null) {
     val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current
-    // Keep live matches visible above the keyboard, even on short phones.
-    // The picker and scope retain their selection while editing.
-    val typing=WindowInsets.isImeVisible
     var query by rememberSaveable {mutableStateOf("")}
     var filter by rememberSaveable {mutableStateOf("all")}
     var collectionId by rememberSaveable {mutableStateOf<String?>(null)}
@@ -96,47 +94,59 @@ import kotlinx.coroutines.flow.collect
         when {selected!=null->LocalCopyReader(repo,selected!!,collections,onBack={selectedKey=null},onOpenOriginal=onOpenOriginal,onRemoved={selectedKey=null},onPromoted={selectedKind="saved";selectedKey=it})
             loading->LinearProgressIndicator(Modifier.fillMaxWidth())
             else->Column(Modifier.padding(20.dp)) {Text("This local copy is no longer available.");TextButton(onClick={selectedKey=null}){Text("Back to library")}}}
-    }else Column(Modifier.fillMaxSize().testTag("Library screen")) {
-        Column(Modifier.padding(horizontal=20.dp,vertical=if(typing)6.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(!typing)Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Your library",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
-                if(filter !in setOf("businesses","events"))Box {
-                    TextButton(onClick={menu=true},modifier=Modifier.testTag("Library collection picker")){Text(collections.firstOrNull {it.id==collectionId}?.name ?: "All collections",maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=140.dp));Icon(Icons.Rounded.ExpandMore,null,Modifier.size(18.dp))}
-                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                        DropdownMenuItem(text={Text("All collections")},onClick={collectionId=null;menu=false})
-                        collections.forEach {collection->DropdownMenuItem(text={Text(collection.name)},onClick={collectionId=collection.id;filter="saved";menu=false})}
-                        HorizontalDivider();DropdownMenuItem(text={Text("New collection")},leadingIcon={Icon(Icons.Rounded.Add,null)},onClick={create=true;menu=false})
-                        if(collections.isNotEmpty())DropdownMenuItem(text={Text("Manage collections")},onClick={manageCollections=true;menu=false})
+    }else BoxWithConstraints(Modifier.fillMaxSize().testTag("Library screen")) {
+        // On older Android versions adjustResize shrinks the window without
+        // always sending an IME inset. Use the actual space as a fallback.
+        var editing by remember {mutableStateOf(false)}
+        val typing=editing&&(WindowInsets.isImeVisible||maxHeight<390.dp)
+        fun finishTyping(){focus.clearFocus();keyboard?.hide()}
+        BackHandler(typing){finishTyping()}
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal=20.dp,vertical=if(typing)6.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(!typing)Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Your library",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
+                    if(filter !in setOf("businesses","events"))Box {
+                        TextButton(onClick={menu=true},modifier=Modifier.testTag("Library collection picker")){Text(collections.firstOrNull {it.id==collectionId}?.name ?: "All collections",maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=140.dp));Icon(Icons.Rounded.ExpandMore,null,Modifier.size(18.dp))}
+                        DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                            DropdownMenuItem(text={Text("All collections")},onClick={collectionId=null;menu=false})
+                            collections.forEach {collection->DropdownMenuItem(text={Text(collection.name)},onClick={collectionId=collection.id;filter="saved";menu=false})}
+                            HorizontalDivider();DropdownMenuItem(text={Text("New collection")},leadingIcon={Icon(Icons.Rounded.Add,null)},onClick={create=true;menu=false})
+                            if(collections.isNotEmpty())DropdownMenuItem(text={Text("Manage collections")},onClick={manageCollections=true;menu=false})
+                        }
+                    }
+                }
+                OutlinedTextField(query,{query=it},shape=MaterialTheme.shapes.medium,
+                    label={Text(if(typing&&filter!="all")"Search "+(if(filter=="saved")"posts" else filter) else "Search your library")},
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+                    keyboardActions=KeyboardActions(onSearch={finishTyping()}),
+                    singleLine=true,leadingIcon={
+                        if(typing)IconButton(onClick={finishTyping()}){Icon(Icons.Rounded.KeyboardArrowDown,"Finish library search")}
+                        else Icon(Icons.Rounded.Search,null)
+                    },trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Clear library search")}},
+                    modifier=Modifier.fillMaxWidth().onFocusChanged {editing=it.hasFocus}.testTag("Library search"))
+                if(!typing)Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("all" to "All","saved" to "Posts","businesses" to "Businesses","events" to "Events","history" to "History").forEach {(value,label)->FilterChip(selected=filter==value,onClick={filter=value;if(value in setOf("history","businesses","events"))collectionId=null},label={Text(label)},modifier=Modifier.testTag("Library scope $value"))}}
+            }
+            CompositionLocalProvider(LocalMentionUpdatesAllowed provides !resultsList.isScrollInProgress) {
+            LazyColumn(Modifier.fillMaxSize().testTag("Library results"),state=resultsList,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                if(cards.isEmpty())item {ReaderWelcome(
+                    if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",
+                    when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events here, even if the originals later disappear."},
+                    Modifier.padding(vertical=12.dp),
+                    showArtwork=!typing,scene=when {query.isNotBlank()->ReaderScene.SEARCH;filter=="history"->ReaderScene.HISTORY;else->ReaderScene.LIBRARY}
+                ) {
+                    if(filter=="history"&&!repo.prefs.historyFullText)TextButton(onClick=onStorage){Text("History settings")}
+                }}
+                items(cards,key={card->card.post?.let {"${it.kind}:${it.key}"} ?: "discovery:${card.discovery!!.id}"}) {card->
+                    card.post?.let {entry->LibraryResultCard(repo,entry,typing,onClick={focus.clearFocus();keyboard?.hide();matched=entry.matchedPost;selectedKind=entry.kind;selectedKey=entry.key},onRemove={scope.launch {repo.library.remove(entry.key)}})}
+                    card.discovery?.let {item->
+                        val open={focus.clearFocus();keyboard?.hide();localSelected=item}
+                        val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)}};Unit}
+                        item.business?.let {b->BusinessCard(b,null,repo.prefs.localDistanceUnit,true,onOpen=open,onSave=remove,onSocial=onOpenLink,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
+                        item.event?.let {event->EventCard(event,eventArea(event),true,onOpen=open,onSave=remove,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
                     }
                 }
             }
-            OutlinedTextField(query,{query=it},shape=MaterialTheme.shapes.medium,
-                label={Text(if(typing&&filter!="all")"Search "+(if(filter=="saved")"posts" else filter) else "Search your library")},
-                keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-                keyboardActions=KeyboardActions(onSearch={focus.clearFocus();keyboard?.hide()}),
-                singleLine=true,leadingIcon={Icon(Icons.Rounded.Search,null)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Clear library search")}},modifier=Modifier.fillMaxWidth().testTag("Library search"))
-            if(!typing)Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("all" to "All","saved" to "Posts","businesses" to "Businesses","events" to "Events","history" to "History").forEach {(value,label)->FilterChip(selected=filter==value,onClick={filter=value;if(value in setOf("history","businesses","events"))collectionId=null},label={Text(label)},modifier=Modifier.testTag("Library scope $value"))}}
-        }
-        CompositionLocalProvider(LocalMentionUpdatesAllowed provides !resultsList.isScrollInProgress) {
-        LazyColumn(Modifier.fillMaxSize().testTag("Library results"),state=resultsList,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-            if(cards.isEmpty())item {ReaderWelcome(
-                if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",
-                when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events here, even if the originals later disappear."},
-                Modifier.padding(vertical=12.dp),
-                showArtwork=!typing,scene=when {query.isNotBlank()->ReaderScene.SEARCH;filter=="history"->ReaderScene.HISTORY;else->ReaderScene.LIBRARY}
-            ) {
-                if(filter=="history"&&!repo.prefs.historyFullText)TextButton(onClick=onStorage){Text("History settings")}
-            }}
-            items(cards,key={card->card.post?.let {"${it.kind}:${it.key}"} ?: "discovery:${card.discovery!!.id}"}) {card->
-                card.post?.let {entry->LibraryResultCard(repo,entry,typing,onClick={focus.clearFocus();keyboard?.hide();matched=entry.matchedPost;selectedKind=entry.kind;selectedKey=entry.key},onRemove={scope.launch {repo.library.remove(entry.key)}})}
-                card.discovery?.let {item->
-                    val open={focus.clearFocus();keyboard?.hide();localSelected=item}
-                    val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)}};Unit}
-                    item.business?.let {b->BusinessCard(b,null,repo.prefs.localDistanceUnit,true,onOpen=open,onSave=remove,onSocial=onOpenLink,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
-                    item.event?.let {event->EventCard(event,eventArea(event),true,onOpen=open,onSave=remove,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
-                }
             }
-        }
         }
     }
     localSelected?.let {item->
