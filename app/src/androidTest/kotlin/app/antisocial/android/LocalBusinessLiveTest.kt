@@ -1,5 +1,8 @@
 package app.antisocial.android
 
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.antisocial.core.*
@@ -97,6 +100,61 @@ class LocalBusinessLiveTest {
         }finally {
             File(context.filesDir,"local-business-live.json").writeText(GsonBuilder().setPrettyPrinting().create().toJson(report))
             withContext(Dispatchers.Main){controller.close()};scope.cancel();repo.prefs.restore(JSONObject(before));repo.localSearchConnection(false)
+        }
+    }
+}
+
+/** Opt-in only. Check the difference between a reachable profile and a
+ * timeline that actually delivers posts. Inputs and screenshots stay private. */
+@RunWith(AndroidJUnit4::class)
+class BusinessAccountReaderLiveTest {
+    @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+
+    @Test fun suppliedShopOpensPublishedProfilesInTheNativeReader() {
+        val registry=InstrumentationRegistry.getInstrumentation()
+        val args=InstrumentationRegistry.getArguments()
+        Assume.assumeTrue(args.getString("antisocialShopVisit")=="true"&&args.getString("antisocialIsolatedFixtureDevice")=="true")
+        val input=LocalLiveInput.business("antisocialLiveShop").copy(id="fixture-visit-"+java.util.UUID.randomUUID())
+        val repo=(ui.activity.application as AntiSocialApplication).repo
+        val vm=ViewModelProvider(ui.activity,AntiSocialViewModel.Factory(repo))[AntiSocialViewModel::class.java]
+        val owner=runBlocking(Dispatchers.IO) {
+            repo.awaitReady()
+            val source=LocalPublisherSource(input.websites.single(),businessId=input.id,label=input.name)
+            withTimeout(25_000) {PublicLocalDiscoveryBackend(repo).read(source,LocalDiscoveryQuery(LocalLiveInput.area()),input)}
+                .businesses.single {it.id==input.id}
+        }
+        val choices=businessAccounts(repo.routes,emptyList(),owner.socials).map {it.target}
+            .filter {ReaderScope.isFeedSource(it.platform)}.take(4)
+        Assert.assertTrue("No listed public accounts to visit",choices.isNotEmpty())
+        val output=File(ui.activity.getExternalFilesDir("validation"),"shop-visits").apply {mkdirs()}
+        val log=File(output,"results.txt")
+        runBlocking(Dispatchers.IO){repo.localDiscovery.save(owner)}
+        try {
+            ui.runOnIdle {vm.section("saved")}
+            val card="Business ${owner.id}"
+            ui.waitUntil(12_000){ui.onAllNodesWithTag(card).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(card).performClick()
+            choices.forEachIndexed {index,target->
+                val button="Business account ${target.canonicalUrl}"
+                ui.onNodeWithTag(button).performScrollTo().performClick()
+                ui.waitUntil(5_000){vm.screen.value.target==target}
+                val start=android.os.SystemClock.elapsedRealtime()
+                ui.waitUntil(48_000){
+                    val state=vm.screen.value
+                    !state.loading||state.page?.posts?.any {!it.preview}==true||android.os.SystemClock.elapsedRealtime()-start>45_000
+                }
+                val state=vm.screen.value
+                val count=state.page?.posts.orEmpty().count {!it.preview}
+                val outcome=when {count>0->"posts";state.loading->"timeout";state.error!=null->"unavailable";else->"profile only"}
+                log.appendText("${target.platform.id} $outcome count=$count\n")
+                val image=registry.uiAutomation.takeScreenshot()
+                File(output,"visit-$index.png").outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+                image.recycle()
+                ui.onNodeWithContentDescription("Back").performClick()
+                ui.onNodeWithTag(button).assertIsDisplayed()
+            }
+        }finally {
+            runBlocking(Dispatchers.IO){repo.localDiscovery.removeSaved(owner.id)}
         }
     }
 }
