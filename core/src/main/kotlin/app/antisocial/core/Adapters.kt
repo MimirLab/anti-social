@@ -291,7 +291,7 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
         }
         val value=object: DataAdapter {
             override val source=delegate.source
-            override val capabilities=delegate.capabilities
+            override val capabilities=if(pathways.mediaEnabled(source))delegate.capabilities else delegate.capabilities-Capability.MEDIA
             override val separateFeedRepresentation=delegate.separateFeedRepresentation
             override fun accepts(target: Target)=delegate.accepts(target)
             override fun historyCursor(target:Target,known:List<Post>)=delegate.historyCursor(target,known)
@@ -319,13 +319,11 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
         var last: Exception?=null
         try {
             gateway.prepare()
-            // Use the reader's cold-start priorities and learned winners for playback too.
-            // A metadata API on cooldown cannot resolve a stream for this target.
-            val paths=requestedOrder(sourcesFor(target,Capability.MEDIA,originalFallback && gateway.originalFallback).filter {
+            val paths=sourcesFor(target,Capability.MEDIA,originalFallback && gateway.originalFallback).filter {
                 it.frontend in setOf("invidious","piped","original") &&
                     learning.eligible(it,Capability.MEDIA,mode.tor,target) &&
                     (it.role==SourceRole.ORIGINAL || learning.eligible(it,Capability.POST,mode.tor,target))
-            },Capability.MEDIA)
+            }.sortedWith(compareBy<Source> {it.role==SourceRole.ORIGINAL}.thenBy {routeTier(it,Capability.MEDIA)}.thenBy {learning.score(it,Capability.MEDIA,mode.tor)})
             for(tier in listOf(false,true)) {
                 val selected=paths.filter {(it.role==SourceRole.ORIGINAL)==tier}.take(if(tier)1 else 5)
                 for(batch in selected.chunked(2)) {
@@ -372,7 +370,14 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
                 (target.kind==TargetKind.PROFILE||capability==Capability.POST)))listOf(original.copy(frontend=PublicPreviewAdapter.DESKTOP,fallbackOnly=true))else emptyList()
         return (extra+listOf(original)+(if(platform==Platform.MASTODON)listOf(original.copy(frontend="mastodon-rss"))else emptyList())+preview+if(platform!=Platform.X&&capability==Capability.SEARCH&&searchProvider.torOnly)listOf(Source(platform,searchProvider.frontend!!,searchProvider.root!!,fallbackOnly=true,role=SourceRole.ORIGINAL))else emptyList()).distinctBy {it.key}
     }
-    fun sources(platform: Platform,capability: Capability,originalFallback: Boolean=false)=if(platform==Platform.RSS)emptyList()else (routes.sources.filter {it.platform==platform}+pathways.sources(platform).filter {it.role!=SourceRole.ORIGINAL}+(if(capability==Capability.SEARCH&&searchProvider==SearchProvider.DARWIN)routes.searchSources.map {it.copy(platform=platform)}else emptyList())+if(originalFallback)fallbackSources(platform,capability)+learnedSources.values.filter {it.platform==platform} else emptyList()).distinctBy {it.key}
+    fun sources(platform: Platform,capability: Capability,originalFallback: Boolean=false):List<Source> {
+        if(platform==Platform.RSS)return emptyList()
+        val eligible=routes.sources.filter {it.platform==platform} + pathways.sources(platform).filter {it.role!=SourceRole.ORIGINAL} +
+            (if(capability==Capability.SEARCH && searchProvider==SearchProvider.DARWIN)routes.searchSources.map {it.copy(platform=platform)}else emptyList()) +
+            (if(originalFallback)fallbackSources(platform,capability)+learnedSources.values.filter {it.platform==platform} else emptyList())
+        val allowed=if(capability==Capability.MEDIA)eligible.filter(pathways::mediaEnabled)else eligible
+        return allowed.distinctBy {it.key}
+    }
     fun sourcesFor(target: Target,capability: Capability,originalFallback: Boolean=false): List<Source> {
         if(target.platform==Platform.RSS)return emptyList()
         routes.register(target)

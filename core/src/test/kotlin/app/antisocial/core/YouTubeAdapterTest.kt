@@ -119,21 +119,6 @@ class YouTubeAdapterTest {
             assertEquals(2,server.requestCount)
         }
     }
-    @Test fun onlyPlainSameServerInvidiousPlaylistsOptIntoLocalRenditions() {
-        val base="https://reader.example/api/v1/videos/$id"
-        val path="/api/manifest/hls_variant/example/index.m3u8"
-        val raw="https://reader.example$path"
-        fun select(url:String,piped:Boolean=false,rejected:Set<String> = emptySet())=YouTubeStreams.select(
-            JsonParser.parseString("""{"hlsUrl":"$url","hls":"$url"}""").asJsonObject,base,piped,rejected)?.url
-        assertEquals("$raw?local=true",select(path))
-        assertEquals("$raw?local=true",select(raw))
-        assertEquals(raw,select(raw,piped=true))
-        assertNull(select(raw,rejected=setOf(raw)))
-        assertEquals(raw,select(raw,rejected=setOf("$raw?local=true")))
-        for(url in listOf("$raw?sig=hello%2Bworld","https://other.example$path","https://reader.example:8443$path","https://reader.example/live.m3u8"))
-            assertEquals(url,select(url))
-    }
-
     @Test fun aManifestCanDiscloseBlockedAudioOrVideoBeforeResolvingAnyChild() {
         val (_,gateway)=setup()
         fun blocked(line:String)=YouTubeStreamProof.blockedHlsLink(("#EXTM3U\n"+line+"\n").toByteArray(),"https://reader.example/master.m3u8",gateway)

@@ -605,6 +605,7 @@
       "platform": "youtube",
       "frontend": "invidious",
       "root": "https://yt.chocolatemoo53.com",
+      "mediaEnabled": false,
       "role": "ALTERNATE",
       "scope": "static",
       "priority": -6,
@@ -615,7 +616,7 @@
         "https://docs.invidious.io/instances/",
         "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
       ],
-      "limitations": "Two public video IDs and stream samples, one channel, one comment page and one search checked. Availability and formats vary by video. Playback still requires a successful stream sample."
+      "limitations": "Two exact video pages, a channel, a comment page and a search checked. Video playback excluded. The default playlist links to the original site and the hosted variant failed Android decoding."
     },
     {
       "platform": "reddit",

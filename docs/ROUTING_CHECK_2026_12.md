@@ -24,7 +24,7 @@ A second cold pass with the changes returned dated roots on 20 of the same
 Reddit used six request starts in 2.16 s compared with 17 in 6.00 s on the first
 run. The YouTube playback probe selected the new alternate in 1.90 s compared
 with an original in 9.30 s previously. This measured playlist acquisition,
-before the Android playback correction below. On the same 19 successful target
+on the trial server later excluded from playback. On the same 19 successful target
 pairs median acquisition went from 3.64 to 2.36 s while request starts rose
 from 105 to 116. Those timings include upstream variance.
 Tumblr took 16.59 s and Tieba took 14.62 s on the second run even though both
@@ -54,18 +54,17 @@ entries and correctly counted zero toward a fresh feed check.
   Its sampled feed lacked a cursor. Neither observation establishes exhaustion.
 * **YouTube.** `yt.chocolatemoo53.com` returned both requested IDs, passed stream
   playlist recognition on both, supplied 60 dated channel entries, 20 search results and
-  17 comments. The first Android player test failed with original fallback off.
-  The master playlist sent both audio and video to the disabled original.
-  The reader now requests [Invidious-hosted renditions](https://github.com/iv-org/invidious/blob/master/src/invidious/routes/api/manifest.cr)
-  for plain same-origin HLS variant URLs. It leaves signed queries, other hosts
-  and Piped links intact. Two follow-up segment reads returned media bytes.
-  The existing short playlist sample can reject a visible original-site reference
-  before declaring a winner. Later requests still pass through the gateway.
-  The playback planner now shares the ordinary reader's source ordering
-  and respects metadata cooldowns. Its limit remains five alternates, two at a
-  time, before an allowed original. A fifth eligible source can cost a third
-  batch during a total outage. The YouTube audit now loads the supplemental
-  pathways used by the app.
+  17 comments. Both Android playback tests failed with original access disabled.
+  The default playlist sent audio and video to the disabled original. The
+  [hosted rendition option](https://github.com/iv-org/invidious/blob/master/src/invidious/routes/api/manifest.cr)
+  returned recognizable segment prefixes in two checks. Media3 then reported
+  transport stream parsing errors. The candidate catalog entry therefore excludes
+  playback and media health probes, even with previously learned positive health.
+  Posts still use their canonical video identities and the existing playback
+  pool. No extra playback attempt is added. The existing short playlist check
+  can now reject visible blocked HLS references before declaring a winner.
+  Later requests still pass through the gateway. The YouTube audit uses the
+  app's supplemental sources as well as the donor pool.
 
 The three servers join the supplemental catalog with unknown health. Their initial
 priority breaks cold ties. The 73 Darwin donor entries, network permissions,

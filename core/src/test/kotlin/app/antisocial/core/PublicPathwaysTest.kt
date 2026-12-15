@@ -57,7 +57,7 @@ class PublicPathwaysTest {
         for(entry in pathways.entries) {
             val source=entry.source
             val reader=protocolDiscoveryAdapter(source,gateway,routes) ?: largePlatformDiscoveryAdapter(source,gateway,routes) ?: otherDiscoveryAdapter(source,gateway,routes) ?: publicFeedPathwayAdapter(source,gateway,routes)
-            val youtube=source.platform==Platform.YOUTUBE && source.frontend=="invidious" && pool.sourceReader(source).capabilities==Capability.entries.toSet()
+            val youtube=source.platform==Platform.YOUTUBE && source.frontend=="invidious" && Capability.SEARCH in pool.sourceReader(source).capabilities
             assertTrue("Missing specific reader: ${source.key}",youtube||reader!=null||source.frontend in setOf("nitter","kittygram","painterest","redlib"))
             if(source.role==SourceRole.CACHE)assertFalse(Capability.FEED in pool.sourceReader(source).capabilities)
         }

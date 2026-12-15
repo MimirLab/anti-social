@@ -172,20 +172,7 @@ object YouTubeStreams {
             .filter {height(it)<=1080}.sortedWith(compareByDescending<JsonObject> {height(it)}.thenBy {mime(it)!="video/mp4"})
         video.firstOrNull()?.let {return Media(url(it)!!,"video",mimeType=mime(it))}
         if(muxedOnly)return null
-        for((key,type) in listOf((if(piped)"hls"else "hlsUrl") to VideoFormats.HLS,(if(piped)"dash"else "dashUrl") to VideoFormats.DASH)) {
-            val raw=YouTubeAdapter.safe(text(o,key),base) ?: continue
-            // Invidious serves its master playlist locally but points the player
-            // at YouTube by default. Request its own renditions on this one API
-            // path only. Leave signed, third-party and Piped links untouched.
-            val manifest=raw.toHttpUrlOrNull() ?: continue
-            if(!piped && type==VideoFormats.HLS && manifest.encodedPath.startsWith("/api/manifest/hls_variant/") &&
-                manifest.query==null && manifest.fragment==null &&
-                base.toHttpUrlOrNull()?.let {it.scheme==manifest.scheme && it.host==manifest.host && it.port==manifest.port}==true) {
-                val local=manifest.newBuilder().addQueryParameter("local","true").build().toString()
-                if(local !in rejected && raw !in rejected)return Media(local,"video",mimeType=type)
-            }
-            if(raw !in rejected)return Media(raw,"video",mimeType=type)
-        }
+        for((key,type) in listOf((if(piped)"hls"else "hlsUrl") to VideoFormats.HLS,(if(piped)"dash"else "dashUrl") to VideoFormats.DASH))YouTubeAdapter.safe(text(o,key),base)?.takeUnless {it in rejected}?.let {return Media(it,"video",mimeType=type)}
         val adaptive=values(if(piped)"videoStreams"else "adaptiveFormats")
         val audio=values(if(piped)"audioStreams"else "adaptiveFormats").filter {url(it)!=null&&text(it,if(piped)"mimeType"else "type").startsWith("audio/")}.sortedWith(compareBy<JsonObject> {!text(it,if(piped)"mimeType"else "type").startsWith("audio/mp4")}.thenByDescending {number(it,"bitrate") ?: 0}).firstOrNull() ?: return null
         val v=adaptive.filter {url(it)!=null&&mime(it)!=null&&height(it) in 1..1080}.sortedWith(compareBy<JsonObject> {mime(it)!="video/mp4"}.thenByDescending {height(it)}).firstOrNull() ?: return null
