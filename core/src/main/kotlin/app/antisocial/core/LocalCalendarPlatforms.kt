@@ -14,7 +14,7 @@ object LocalCalendarPlatforms {
         calendarUrl(url)->LocalSourceKind.CALENDAR
         else->null
     }}
-    fun isCalendar(source:LocalPublisherSource)=source.kind in setOf(LocalSourceKind.CALENDAR,LocalSourceKind.TRIBE,LocalSourceKind.LOCALIST,LocalSourceKind.LIVEWHALE,LocalSourceKind.LINKED_EVENTS)
+    fun isCalendar(source:LocalPublisherSource)=(source.kind==LocalSourceKind.WEB&&source.url.endsWith("/events/upcoming")&&LocalLibraryCalendar.upcoming(source.url)!=null)||source.kind in setOf(LocalSourceKind.CALENDAR,LocalSourceKind.TRIBE,LocalSourceKind.LOCALIST,LocalSourceKind.LIVEWHALE,LocalSourceKind.LINKED_EVENTS)
     fun sources(body:String,url:String,owner:String?):List<LocalPublisherSource> {
         val page=Jsoup.parse(body,url);val root=url.toHttpUrlOrNull() ?: return emptyList();val found=mutableListOf<LocalPublisherSource>()
         val scripts=page.select("script[src]").mapNotNull {LocalDiscoveryIdentity.url(it.absUrl("src"),url)}
@@ -53,6 +53,10 @@ object LocalCalendarPlatforms {
     fun request(source:LocalPublisherSource,query:LocalDiscoveryQuery):String {
         val u=source.url.toHttpUrlOrNull() ?: return source.url;val (first,last)=query.dates()
         val build=u.newBuilder()
+        if(source.kind==LocalSourceKind.TRIBE&&query.mode==LocalSearchMode.EVENTS) {
+            return build.setQueryParameter("start_date","$first 00:00:00").setQueryParameter("end_date","$last 23:59:59")
+                .setQueryParameter("per_page","30").setQueryParameter("page",if(u.queryParameter("page")=="2")"2"else "1").build().toString()
+        }
         if(source.kind==LocalSourceKind.LINKED_EVENTS)return LocalOpportunityRouting.linkedRequest(source,query)
         if(source.kind==LocalSourceKind.LIVEWHALE) {
             // Preserve the advertised group/tag scope, replacing only bounded
@@ -68,7 +72,7 @@ object LocalCalendarPlatforms {
     }
     fun window(source:LocalPublisherSource,query:LocalDiscoveryQuery):String? {
         val host=source.url.toHttpUrlOrNull()?.host
-        return if(source.kind in setOf(LocalSourceKind.LOCALIST,LocalSourceKind.LIVEWHALE,LocalSourceKind.LINKED_EVENTS)||source.kind==LocalSourceKind.CALENDAR&&host in setOf("trumba.com","www.trumba.com","25livepub.collegenet.com"))query.dates().let {"${query.area.cacheKey}:${it.first}/${it.second}"}else null
+        return if(source.kind==LocalSourceKind.TRIBE&&query.mode==LocalSearchMode.EVENTS||source.kind in setOf(LocalSourceKind.LOCALIST,LocalSourceKind.LIVEWHALE,LocalSourceKind.LINKED_EVENTS)||source.kind==LocalSourceKind.CALENDAR&&host in setOf("trumba.com","www.trumba.com","25livepub.collegenet.com"))query.dates().let {"${query.area.cacheKey}:${it.first}/${it.second}"}else null
     }
     fun localist(body:String,url:String,at:Long,area:LocalArea):LocalExtraction {
         require(body.length<=LocalStructuredData.MAX_DOCUMENT)

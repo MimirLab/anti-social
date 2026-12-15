@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.relocation.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,26 +133,26 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
         })
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun LocalDateControls(state: LocalDiscoveryState, controller: LocalDiscoveryController) {
     val colors = MaterialTheme.colorScheme
-    val options = remember { listOf(LocalEventWindow.TODAY to "Today", LocalEventWindow.WEEK to "7 days",
+    val options = remember { listOf(LocalEventWindow.WEEK to "7 days", LocalEventWindow.TODAY to "Today",
+        LocalEventWindow.TONIGHT to "Tonight", LocalEventWindow.TOMORROW to "Tomorrow",
         LocalEventWindow.WEEKEND to "This weekend", LocalEventWindow.MONTH to "30 days") }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val largeText = LocalConfiguration.current.fontScale > 1.15f
-        Column(Modifier.weight(1f).selectableGroup().readerScroll(colors.background)) {
-            val rows = remember(largeText) { options.chunked(if (largeText) 2 else options.size) }
-            for (row in rows) Row {
-                for ((window, label) in row) {
-                    val active = state.window == window
-                    Box(Modifier.heightIn(min = 48.dp).then(if (largeText) Modifier.widthIn(min = 106.dp) else Modifier).clip(MaterialTheme.shapes.small)
-                        .selectable(active, role = Role.RadioButton, onClick = { controller.window(window) })
-                        .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
-                        contentAlignment = Alignment.Center) {
-                        Text(label, Modifier.background(if (active) colors.secondaryContainer else Color.Transparent, CircleShape)
-                            .padding(horizontal = 6.dp, vertical = 7.dp), maxLines = 1, fontSize = 12.sp, lineHeight = 16.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) colors.primary else colors.onSurfaceVariant)
-                    }
+        Row(Modifier.weight(1f).selectableGroup().readerScroll(colors.background)) {
+            for ((window, label) in options) {
+                val active = state.window == window
+                val reveal = remember { BringIntoViewRequester() }
+                LaunchedEffect(active) { if (active) reveal.bringIntoView() }
+                Box(Modifier.heightIn(min = 48.dp).bringIntoViewRequester(reveal).clip(MaterialTheme.shapes.small)
+                    .selectable(active, role = Role.RadioButton, onClick = { controller.browse(window) })
+                    .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
+                    contentAlignment = Alignment.Center) {
+                    Text(label, Modifier.background(if (active) BrandMint else Color.Transparent, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 8.dp), maxLines = 1, fontSize = 13.sp, lineHeight = 16.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) BrandInk else colors.onSurfaceVariant)
                 }
             }
         }
@@ -235,13 +236,16 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
             }
         }
         else -> ReaderWelcome(
-            if (events) "Your next offline activity." else "Real places. Zero ad spend.",
-            if (events) "Search by interest or leave it blank to see what’s on." else "Search for a place by name or try a category.",
+            if (events) "Give the group chat a plan." else "Real places. Zero ad spend.",
+            if (events) "Tap a date to see what’s on. Our goal is to lose you for the evening." else "Search for a place by name or try a category.",
             inset.testTag("Discovery welcome"), scene = scene, showArtwork = artwork || state.cleared
         ) {
             if (state.text.isBlank()) Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val topics = if (events) listOf("Live music", "Markets", "Kids") else listOf("Coffee", "Pizza", "Books")
+                if (events) Button(onClick = onSearch, colors = ButtonDefaults.buttonColors(
+                    containerColor = BrandMint, contentColor = BrandInk),
+                    contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Show all") }
+                val topics = if (events) listOf("Live music", "Markets", "Kids", "Workshops", "Outdoors") else listOf("Coffee", "Pizza", "Books")
                 topics.forEach { topic ->
                     OutlinedButton(onClick = { onExample(topic) }, contentPadding = PaddingValues(horizontal = 15.dp)) {
                         Text(topic)

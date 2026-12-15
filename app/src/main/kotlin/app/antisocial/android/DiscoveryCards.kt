@@ -229,6 +229,7 @@ private fun DrawScope.tile(
 
 @Composable internal fun EventCard(
     event: LocalEvent, area: LocalArea?, saved: Boolean, unknowns: List<String> = emptyList(),
+    now: Long? = null, unit: LocalDistanceUnit = LocalDistanceUnit.KILOMETRES,
     onOpen: () -> Unit, onSave: () -> Unit, activity: (@Composable () -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -244,7 +245,21 @@ private fun DrawScope.tile(
         if (event.description.isNotBlank()) Text(event.description, Modifier.padding(top = 3.dp),
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (activity != null) CardFooter(activity) {} else Spacer(Modifier.height(14.dp))
+        val timing = now?.let { outingCountdown(event, area, it) }
+        val distance = remember(event.point, area?.point, unit) {
+            area?.point?.let { center -> event.point?.let { venue ->
+                val km = center.distanceKm(venue)
+                if (km.isFinite() && km > 0.05) String.format("%.1f %s from center", unit.fromKm(km), unit.symbol) else null
+            } }
+        }
+        if (activity != null || timing != null || distance != null) CardFooter(activity) {
+            if (timing != null || distance != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (timing != null) Icons.Rounded.Schedule else Icons.Rounded.Place, null,
+                    Modifier.size(15.dp), tint = colors.primary)
+                Text(listOfNotNull(timing, distance).joinToString(" · "), Modifier.padding(horizontal = 5.dp),
+                    style = MaterialTheme.typography.labelSmall, color = colors.primary, fontWeight = FontWeight.Bold)
+            }
+        } else Spacer(Modifier.height(14.dp))
     }
 }
 

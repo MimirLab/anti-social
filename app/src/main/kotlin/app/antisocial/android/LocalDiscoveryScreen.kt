@@ -36,6 +36,19 @@ import java.time.format.DateTimeFormatter
 @Composable internal fun LocalDiscoveryScreen(vm:AntiSocialViewModel, panel:DiscoveryPanel?, showPanel:(DiscoveryPanel?)->Unit) {
     val controller=vm.localSearch;val state by controller.state.collectAsState();val context=LocalContext.current
     val focus=LocalFocusManager.current;val scope=rememberCoroutineScope()
+    val outings=state.mode==LocalSearchMode.EVENTS && state.events.isNotEmpty() && !state.savedOnly
+    val now=rememberOutingTime(outings)
+    val today=if(outings)state.area?.today(now)else null
+    val days=remember(state.events,state.area,today) {
+        state.events.map {event->LocalEventTiming.date(event.start,state.area)?.let {start->
+            if(today!=null&&start<today)today else start
+        }}
+    }
+    // No network poll. Reproject only at a day boundary or a known end.
+    LaunchedEffect(today,now,outings) {
+        if(outings && (state.events.any {LocalEventTiming.ended(it,state.area,now)} ||
+                today!=state.area?.today(now-60_000L))) controller.publish()
+    }
     LaunchedEffect(controller){if(controller.state.value.savedOnly)controller.saved(false)}
     DisposableEffect(controller){onDispose {controller.stop();vm.repo.localSearchConnection(false)}}
     var selectedPlatform by remember {mutableStateOf(vm.repo.prefs.activePlatform)}
@@ -117,7 +130,17 @@ import java.time.format.DateTimeFormatter
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
                     BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial={vm.openBusinessLink(it)},locations=group.locations.size,label=group.title,
                         activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,local=true,discoveryPending=state.loading||state.enriching)})}
-                if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,local=true,discoveryPending=state.loading||state.enriching)})}
+                if(state.mode==LocalSearchMode.EVENTS)itemsIndexed(state.events,key={_,it->it.id}) {index,session->
+                    val day=days[index]
+                    if(day!=null && day!=days.getOrNull(index-1) &&
+                        (state.window==LocalEventWindow.TONIGHT||days.first()!=days.last())) {
+                        OutingDay(day,today,state.window==LocalEventWindow.TONIGHT)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),
+                        now=now,unit=state.unit,onOpen={event=session},onSave={controller.save(session)},
+                        activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,local=true,discoveryPending=state.loading||state.enriching)})
+                }
                 if(state.mode==LocalSearchMode.EVENTS&&state.announcements.isNotEmpty()) {
                     item {TextButton(onClick={showPossible=!showPossible},modifier=Modifier.testTag("Possible events toggle")){Icon(if(showPossible)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null);Text("Possible events · ${state.announcements.size}")}}
                     if(showPossible)items(state.announcements,key={"possible:"+it.id}) {item->OutlinedCard(onClick={candidate=item},modifier=Modifier.fillMaxWidth().testTag("Possible event ${item.id}")) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(item.title,fontWeight=FontWeight.SemiBold);Text(item.missing.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
@@ -497,6 +520,14 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
                     }
                 }
             }
+            val source=remember(value,repo,checks) {
+                repo?.let { repository ->
+                    LocalDiscoveryPresentation.eventLinks(value,repository.cleaner::clean).firstOrNull {
+                        repository.localLinks.check(it.url,value,checks.orEmpty())?.state==LocalLinkState.AVAILABLE
+                    }?.url
+                }
+            }
+            EventPlanActions(value,area,source)
             DetailAbout(value.description)
             if (value.organizer.isNotBlank()) DetailGroup {
                 DetailRow(Icons.Rounded.Person, "Organizer", value.organizer)

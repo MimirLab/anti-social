@@ -281,6 +281,14 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         }
     }
     fun window(value:LocalEventWindow){state.update {it.copy(window=value)};scope.launch {publish()}}
+    // A date tap is a complete search, even without a keyword. The new
+    // generation can reuse cached calendars and cancels stale window reads.
+    fun browse(value:LocalEventWindow) {
+        val snapshot=state.value
+        if(snapshot.mode!=LocalSearchMode.EVENTS)return
+        if(snapshot.area==null||snapshot.savedOnly)return window(value)
+        if(value!=snapshot.window||!snapshot.loading&&!snapshot.enriching)search(windowOverride=value)
+    }
     fun free(value:Boolean){state.update {it.copy(freeOnly=value)};scope.launch {publish()}}
     fun saved(value:Boolean){stop();state.update {it.copy(savedOnly=value)};scope.launch {publish()}}
     fun stopMenu(){menuGeneration++;menuRequest?.cancel();state.update {it.copy(menuLoading=null)}}
@@ -359,13 +367,28 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
             val eventIntent=if(snapshot.mode==LocalSearchMode.EVENTS)LocalEventIntent.parse(snapshot.text)else LocalEventIntent(emptyList())
             val announcementAdmission=LocalEventIntent(emptyList(),free=snapshot.freeOnly||eventIntent.free)
             val unknowns=mutableMapOf<String,List<String>>()
+            val observed=System.currentTimeMillis()
+            val today=if(saved)null else area?.today(observed)
             val events=if(snapshot.mode!=LocalSearchMode.EVENTS||!saved&&query==null)emptyList()else store.events(saved).filter {event->
-                if(!saved&&!LocalDiscoveryFilter.event(requireNotNull(query),event))return@filter false
+                if(!saved&&!LocalDiscoveryFilter.event(requireNotNull(query),event,observed))return@filter false
                 val match=eventIntent.match(event)
                 if(match.matches&&match.unknowns.isNotEmpty())unknowns[event.id]=match.unknowns
                 match.matches
             }
-                .sortedBy {it.start.instant()?.toEpochMilli() ?: it.start.date()?.atStartOfDay(java.time.ZoneId.of(area?.zoneId ?: "UTC"))?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE}.take(160)
+                .map { event ->
+                    val start=LocalEventTiming.instant(event.start,area)?.toEpochMilli()
+                    val day=LocalEventTiming.date(event.start,area)
+                    val continuing=today!=null && day!=null && day<today
+                    val order=when {
+                        saved -> start ?: Long.MIN_VALUE
+                        LocalEventTiming.stopped(event) -> Long.MAX_VALUE
+                        start!=null && start<observed && event.end==null -> Long.MAX_VALUE-1
+                        continuing && event.start.allDay -> Long.MAX_VALUE-2
+                        else -> start ?: Long.MIN_VALUE
+                    }
+                    Triple(event,if(continuing)today else day,order)
+                }.sortedWith(compareBy<Triple<LocalEvent,java.time.LocalDate?,Long>> {it.second}.thenBy {it.third})
+                    .take(160).map {it.first}
             Projection(businesses,groups,events,store.savedIds(),unknowns,if(snapshot.mode!=LocalSearchMode.EVENTS||saved||area==null)emptyList()else store.announcements(area).filter {candidate->(candidate.date?.let {runCatching {java.time.LocalDate.parse(it)}.getOrNull()}?.let {date->val range=query!!.dates();date>=range.first&&date<=range.second} ?: true)&&eventIntent.matchText(candidate.title+" "+candidate.text,linkOnly=true).matches&&announcementAdmission.matchText(candidate.title+" "+candidate.text).matches},publishedLinks)
         }
         var accepted=false
@@ -542,7 +565,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     }
     fun save(event:LocalEvent){scope.launch {try {withContext(Dispatchers.IO){if(event.id in store.savedIds())store.removeSaved(event.id)else store.save(event)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
     fun importPlaces(body:String){val area=state.value.area ?: return;scope.launch {try {val count=withContext(Dispatchers.IO){val data=if(body.contains("\"@spider\""))LocalAllThePlaces.parse(body,"https://alltheplaces.xyz/",System.currentTimeMillis(),area)else LocalStructuredData.overture(body,"https://docs.overturemaps.org/guides/places/",System.currentTimeMillis());store.ingest(data,area).first};state.update {it.copy(cleared=false,message="Added $count place records in this area.")};publish()}catch(e:Exception){state.update {it.copy(message=e.message ?: "Could not read this place pack")}}}}
-    fun search(force:Boolean=false,more:Boolean=false) {
+    fun search(force:Boolean=false,more:Boolean=false,windowOverride:LocalEventWindow?=null) {
         val snapshot=state.value
         if(snapshot.mode==LocalSearchMode.POSTS)return
         val area=snapshot.area ?: run {state.update {it.copy(message="Choose an area to find businesses and events.")};return}
@@ -550,7 +573,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         stop();val bound=generation
         val intent=LocalEventIntent.parse(snapshot.text)
         val topic=snapshot.text.trim()
-        val chosenWindow=if(snapshot.mode==LocalSearchMode.EVENTS)intent.window ?: snapshot.window else snapshot.window
+        val chosenWindow=if(snapshot.mode==LocalSearchMode.EVENTS&&!more)windowOverride ?: intent.window ?: snapshot.window else snapshot.window
         val query=LocalDiscoveryQuery(area,topic,snapshot.mode,chosenWindow,freeOnly=snapshot.freeOnly)
         state.update {it.copy(loading=true,cleared=false,enriching=false,message=null,coverage=emptyList(),checked=0,more=false,window=chosenWindow,phase=LocalSearchPhase.FINDING)}
         // Begin the already-required private transport while cached records
@@ -591,7 +614,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     val eventPlan=intent.takeIf {query.mode==LocalSearchMode.EVENTS}
                     fun relevant():List<LocalBusiness> {
                         return store.businesses(area).map {it to LocalBusinessRouting.relevance(placePlan,it)}.filter {query.mode==LocalSearchMode.EVENTS||it.second<9}
-                            .sortedWith(compareBy<Pair<LocalBusiness,Int>> {eventPlan?.publisherAffinity(it.first) ?: 0}.thenBy {it.second}.thenBy {it.first.point?.distanceKm(area.point) ?: 1e9}).map {it.first}
+                            .sortedWith(compareBy<Pair<LocalBusiness,Int>> {eventPlan?.let {intent->LocalOpportunityRouting.affinity(intent,it.first)} ?: 0}.thenBy {it.second}.thenBy {it.first.point?.distanceKm(area.point) ?: 1e9}).map {it.first}
                     }
                     fun queueRelevant() {
                         if(!current())return
@@ -604,6 +627,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         store.offerSources(area,sources,::current)
                     }
                     suspend fun checkAccounts()=coroutineScope {
+                        // Event reads already use actual timelines, including social
+                        // announcements. Additional profile-only checks cannot add events.
+                        if(eventPlan!=null)return@coroutineScope
                         val accountOwners=relevant().take(12)
                         val perBusiness=accountOwners.map {owner->(owner.socials+owner.related.orEmpty().filter {it.role!="source publisher"}.flatMap {it.accounts})
                             .filter(::readableProfile).distinctBy(::accountKey).sortedBy {url->if(url.toHttpUrlOrNull()?.pathSegments?.firstOrNull()?.all(Char::isDigit)==true)1 else 0}}
@@ -636,7 +662,12 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         val candidates=store.sources(area).filter {source->
                             source.url !in visited&&(source.kind!=LocalSourceKind.SOCIAL||query.mode==LocalSearchMode.EVENTS||owners[source.businessId]==null)&&LocalOpportunityRouting.allowed(source,query)&&(source.kind!=LocalSourceKind.MENU||deep&&query.mode==LocalSearchMode.BUSINESSES&&owners[source.businessId]?.let {b->LocalMenuRouting.known(b).any {it.url==source.url}}==true)&&(force||source.nextCheckAt<=System.currentTimeMillis()||source.failures==0&&LocalCalendarPlatforms.window(source,query)?.let {it!=source.window}==true)&&
                                 (source.url in currentSources||source.businessId?.let {owners[it]?.let {p->query.mode==LocalSearchMode.EVENTS||LocalBusinessRouting.relevance(placePlan,p)<9}}==true||query.mode==LocalSearchMode.EVENTS&&LocalCalendarPlatforms.isCalendar(source))
-                        }.sortedBy {LocalBusinessRouting.sourcePriority(it,query,owners[it.businessId],currentSources)+LocalBusinessEnrichment.priority(it,owners[it.businessId],history(it))-(if(deep&&it.url in detailSources)30 else 0)}.take(limit)
+                        }.map {source->
+                            val owner=owners[source.businessId]
+                            val score=if(eventPlan!=null)LocalOpportunityRouting.priority(source,eventPlan,owner,source.url in currentSources,history(source))
+                                else LocalBusinessRouting.sourcePriority(source,query,owner,currentSources)+LocalBusinessEnrichment.priority(source,owner,history(source))-(if(deep&&source.url in detailSources)30 else 0)
+                            source to score
+                        }.sortedBy {it.second}.take(limit).map {it.first}
                         coroutineScope {candidates.map {source->launch {repo.cardWork.track(listOfNotNull(source.businessId?.let(::businessWorkKey))+localSourceWorkKeys(source.url),"Public details") {readAdmission.read({!deep&&!deckReady.isCompleted}) sourceRead@{
                             if(!visited.add(source.url))return@sourceRead
                             val phase=if(deep)deepAttempts else initialAttempts

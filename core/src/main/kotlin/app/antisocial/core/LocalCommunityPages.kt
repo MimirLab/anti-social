@@ -11,6 +11,7 @@ import java.util.Locale
 object LocalCommunityPages {
     fun events(body:String,url:String,at:Long,area:LocalArea):List<LocalEvent> {
         val page=Jsoup.parse(body,url)
+        if(body.contains("lc-event--upcoming"))return LocalLibraryCalendar.events(page,url,at,area)
         val section=page.selectFirst(".f4us_descr:has(.f4us_time)") ?: return emptyList()
         val title=section.selectFirst("h2")?.text()?.take(400).orEmpty();if(title.isBlank())return emptyList()
         val literal=section.selectFirst(".f4us_time")?.text().orEmpty().replace('\u00a0',' ').replace(Regex("\\s+")," ")

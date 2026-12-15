@@ -96,7 +96,7 @@ data class LocalEventIntent(val topics:List<String>,val audience:String?=null,va
         private val yearsWord=Regex("\\b(?:years?|yrs?)\\b")
         private val minimumAge=Regex("\\bages?\\s*(\\d{1,2})\\s*(?:and (?:up|over)|\\+)")
         private val allAges=Regex("\\ball ages\\b")
-        private val filler=setOf("my","our","us","fun","near","me","in","at","the","a","an","for","and","with","things","thing","to","do","something","anything","some","any","find","show","looking","want","would","like","please","events","event","activities","activity","local","nearby","this","today","weekend","week","next","days","month","s")
+        private val filler=setOf("my","our","us","fun","near","me","in","at","the","a","an","for","and","with","things","thing","to","do","something","anything","some","any","find","show","looking","want","would","like","please","events","event","activities","activity","local","nearby","this","today","tomorrow","tonight","weekend","week","next","days","month","s")
         private val audiences=mapOf("baby" to "baby","babies" to "baby","infant" to "baby","infants" to "baby","toddler" to "toddler","toddlers" to "toddler","preschool" to "preschool","preschoolers" to "preschool","kids" to "children","kid" to "children","child" to "children","children" to "children","childrens" to "children","family" to "children","families" to "children","teen" to "teen","teens" to "teen","teenager" to "teen","teenagers" to "teen","adults" to "adult","adult" to "adult")
         private val groups=listOf(setOf("nature","wildlife","birdwatching","ecology","environment"),setOf("walk","walks","walking","hike","hikes","hiking"),setOf("art","arts","craft","crafts","crafting"),setOf("music","concert","concerts","gig","gigs"),setOf("workshop","workshops","class","classes","lesson","lessons","training"),setOf("repair","repairs","fix","fixing"))
         fun parse(value:String):LocalEventIntent {
@@ -115,6 +115,7 @@ data class LocalEventIntent(val topics:List<String>,val audience:String?=null,va
             val audience=positive.firstNotNullOfOrNull {audiences[it]}
             return LocalEventIntent(positive.filterNot {it in filler||it in audiences||it in setOf("outdoor","outdoors","outside","free")}.distinct().take(12),audience,
                 positive.any {it in setOf("outdoor","outdoors","outside")},"free" in positive,negative.distinct().take(8),when {
+                    "tomorrow" in positive->LocalEventWindow.TOMORROW;"tonight" in positive->LocalEventWindow.TONIGHT
                     "weekend" in positive->LocalEventWindow.WEEKEND;"today" in positive->LocalEventWindow.TODAY
                     "month" in positive->LocalEventWindow.MONTH;"week" in positive->LocalEventWindow.WEEK;else->null},phrases)
         }

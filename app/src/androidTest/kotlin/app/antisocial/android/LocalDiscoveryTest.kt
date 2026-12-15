@@ -114,7 +114,7 @@ class LocalDiscoveryTest {
             evidence("choose-business-area")
             ui.onNodeWithTag("Search mode EVENTS").performClick()
             LocalEventWindow.entries.forEach { window ->
-                ui.onNodeWithTag("Event window ${window.name}").assertIsDisplayed()
+                ui.onNodeWithTag("Event window ${window.name}").performScrollTo().assertIsDisplayed()
             }
             ui.onNodeWithText("Free").performClick()
             assertTrue(model.localSearch.state.value.freeOnly)
@@ -225,6 +225,67 @@ class LocalDiscoveryTest {
         }
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText(searchSpot(sites.last()).line).assertIsDisplayed()
+    }
+
+    @Test fun outingWindowsFindLocalEventsAndExposeAPlan() {
+        val tomorrow=area.today().plusDays(1)
+        val session=LocalEvent("fixture-studio","Clay night at the studio",
+            LocalEventTime("${tomorrow}T18:00",area.zoneId),LocalEventTime("${tomorrow}T19:30",area.zoneId),
+            description="Make a small bowl by hand. Clay and tools provided.",
+            venue="East Arts Hall",address="12 Main St, Sampleton",locality=area.name,
+            point=LocalPoint(area.point.latitude+0.01,area.point.longitude),price="Free",age="16+",
+            checkedAt=System.currentTimeMillis())
+        val later=session.copy(id="fixture-later",title="Riverfront jazz",start=LocalEventTime("${tomorrow.plusDays(1)}T19:00",area.zoneId),
+            end=null,venue="River Stage",price="$5",address="",description="An open-air concert by the river.")
+        val requests=java.util.concurrent.CopyOnWriteArrayList<LocalEventWindow>()
+        val calendar="https://arts.fixture.invalid/events"
+        ui.runOnIdle {
+            model.localSearch.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun discover(query:LocalDiscoveryQuery)=listOf(LocalWebHit(calendar,"Arts events"))
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    requests+=query.window
+                    return LocalExtraction(events=listOf(session,later))
+                }
+            }
+        }
+        show()
+        ui.onNodeWithTag("Search mode EVENTS").performClick()
+        ui.onNodeWithTag("Event window TOMORROW").performScrollTo().performClick()
+        ui.waitUntil(12_000) {model.localSearch.state.value.let {it.events.map {e->e.id}==listOf(session.id)&&!it.loading&&!it.enriching}}
+        assertTrue(requests.contains(LocalEventWindow.TOMORROW))
+        ui.onNodeWithTag("Event window WEEK").performScrollTo().performClick()
+        ui.waitUntil(12_000) {model.localSearch.state.value.let {it.events.size==2&&!it.loading&&!it.enriching}}
+        ui.onNodeWithText("Tomorrow · ",substring=true).performScrollTo().assertIsDisplayed()
+        evidence("outing-deck")
+        ui.onNodeWithTag("Event ${session.id}").performScrollTo().performClick()
+        ui.onNodeWithTag("Outing actions").performScrollTo()
+        for (name in listOf("Map","Calendar","Share"))ui.onNodeWithTag("Outing $name").assertHasClickAction().assertIsDisplayed()
+        evidence("outing-pass")
+    }
+
+    @Test fun outingActionsKeepTheVenueTimeAndSourceWithoutSharingTheSearchArea() {
+        val e=LocalEvent("fixture-plan","Open garden",LocalEventTime("2027-03-02T18:00","UTC"),
+            LocalEventTime("2027-03-02T19:00","UTC"),venue="The Commons",point=LocalPoint(10.012,20.012),price="Free")
+        val link="https://garden.fixture.invalid/visit"
+        val start=Instant.parse("2027-03-02T18:00:00Z").toEpochMilli()
+        val map=eventMapIntent(e)!!
+        assertEquals("geo",map.data?.scheme)
+        assertEquals("0,0?q=10.012,20.012",map.data?.schemeSpecificPart)
+        assertNull(eventMapIntent(e.copy(point=null,locality=firstDeckArea.name)))
+        assertNotNull(eventMapIntent(e.copy(point=null,address="24 Main Street, Sampleton")))
+        val calendar=eventCalendarIntent(e,firstDeckArea,link)!!
+        assertEquals(android.content.Intent.ACTION_INSERT,calendar.action)
+        assertEquals(start,calendar.getLongExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,0))
+        assertEquals(start+3600000,calendar.getLongExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,0))
+        assertEquals("In 12 min",outingCountdown(e,firstDeckArea,start-720000))
+        assertEquals("Happening now",outingCountdown(e,firstDeckArea,start))
+        assertEquals("Start time passed",outingCountdown(e.copy(end=null),firstDeckArea,start))
+        val notice=e.copy(status="cancelled")
+        assertNull(eventCalendarIntent(notice,firstDeckArea,link))
+        assertNull(eventMapIntent(notice))
+        val text=eventShareText(notice,firstDeckArea,link)
+        assertTrue(listOf("CANCELLED",e.title,"18:00","UTC",e.venue,e.price,link).all {text.contains(it)})
+        assertFalse(text.contains(firstDeckArea.name))
     }
 
     @Test fun passesPrioritizeTheScheduleAndKeepActionsReachable() {

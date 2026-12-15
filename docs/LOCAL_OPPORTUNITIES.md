@@ -26,10 +26,33 @@ their current plans. Event searches no longer spend supplemental queries looking
 for business contact details. At most two relevant regional seeds share the
 existing page queue, readers, cancellation and total request allowance.
 
+## Planning a visit
+
+With an area selected, tap a date to search, with or without a subject.
+Unquoted “tonight” and “tomorrow” also set the window. Tonight means a timed
+start from 5 pm until midnight in the selected area, or a published interval
+overlapping that evening. A definite end removes a finished listing from the
+active search. Missing end times remain unknown. An event can say “Happening
+now” only inside a stated interval. A date change or known end can refresh
+the visible deck locally without polling publishers. Saved copies remain in
+Library.
+
+A pass can open a map at a venue, prepare a calendar entry for review or
+share the schedule and a checked public link. These are explicit Android
+handoffs. The receiving app handles the shared details under its own settings.
+The reader supplies no travel origin, requests no calendar or location
+permission and never writes an appointment directly. A missing destination,
+an ambiguous local clock time or a cancellation can remove an action.
+Distances use the selected area's center. Check the latest announcement for
+changes, admission requirements and room availability.
+
 ## Sources added
 
 | Source | Admission and useful information |
 | --- | --- |
+| LibraryCalendar | Follow a published hosted calendar. Read the English upcoming page, matching each program to one named branch and its address. Retain room, age group, registration warnings and cancellations where provided. Exclude closures, room reservations, remote or ambiguous locations. Coverage is limited to the returned page and recognizable markup. |
+| Embedded calendars | Try the public iCalendar export for explicitly embedded Google group calendars. Personal addresses and private export keys are excluded. An embed may have no public feed. |
+| The Events Calendar | Apply the requested dates to WordPress event requests. A publisher reporting more pages can nominate a second page at the same endpoint within the existing budget. |
 | LiveWhale | Recognize a published JSON events link or installed generator. Preserve its department/tag scope, request at most 50 records and the selected dates, and ask for only needed fields. V1 arrays and V2 data/results envelopes supply real starts/ends, venues/coordinates, descriptions, costs, cancellation and modification times. No global instance search or automatic page sweep. |
 | SpaceAPI | Follow an explicitly published SpaceAPI link, or recognize a returned SpaceAPI document. Require an actual local location before retaining the space or its offered calendar. Use public organizational contacts, declared facilities and arrival instructions. Access/sensor logs are not public activities; a transient closed flag is not a permanent business closure. No fetching every endpoint in the worldwide directory. |
 | Helsinki Linked Events | Only within the configured Helsinki metropolitan coverage. One server-side bounding-box/date-filtered page, 50 records, with locations included; exact distance is checked locally. Prefer the supplied English fields, retaining another supplied language when English is absent. No remote JSON-LD contexts or pagination links execute. |

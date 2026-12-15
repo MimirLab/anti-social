@@ -251,7 +251,17 @@ object LocalStructuredData {
             if(str(e["status"]).contains("cancel",true))out.addProperty("eventStatus","EventCancelled")
             events.add(out)
         }
-        return html("<script type=\"application/ld+json\">${events.toString().replace("</","<\\/")}</script>",url,at,area,business)
+        val results=html("<script type=\"application/ld+json\">${events.toString().replace("</","<\\/")}</script>",url,at,area,business)
+        // Follow only one more page of the same endpoint and date window.
+        // Never execute an arbitrary URL supplied as a continuation.
+        val endpoint=url.toHttpUrlOrNull()
+        val next=if(endpoint!=null&&endpoint.encodedPath.endsWith("/wp-json/tribe/events/v1/events")&&
+            endpoint.queryParameter("page")=="1"&&events.size()>0&&(str(json["total_pages"]).toIntOrNull() ?: 0)>1) {
+            val base=endpoint.newBuilder().removeAllQueryParameters("start_date").removeAllQueryParameters("end_date")
+                .removeAllQueryParameters("per_page").setQueryParameter("page","2").build()
+            listOf(LocalPublisherSource(base.toString(),LocalSourceKind.TRIBE,business?.id,"Events calendar, next page",discoveredFrom=url))
+        }else emptyList()
+        return results.copy(sources=next+results.sources,validEmpty=results.validEmpty||json["events"]?.isJsonArray==true&&json["events"].asJsonArray.size()==0)
     }
     fun overture(body:String,url:String,at:Long):LocalExtraction {
         require(body.length<=8*1024*1024){"Choose a regional place pack smaller than 8 MB"}

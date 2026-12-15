@@ -12,6 +12,26 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class LocalEventLiveTest {
+    // A supplied public calendar, never the reader's saved area or subscriptions.
+    @Test fun publicLibraryProgramsHaveDatedLocalVenues():Unit=runBlocking {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialEventsVisit")=="true")
+        val area=LocalLiveInput.area()
+        val url=LocalLiveInput.text("antisocialEventPublisher")
+        require(LocalLibraryCalendar.upcoming(url)==url)
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val repo=(context.applicationContext as AntiSocialApplication).repo
+        repo.awaitReady()
+        val query=LocalDiscoveryQuery(area,mode=LocalSearchMode.EVENTS,window=LocalEventWindow.MONTH)
+        val result=withTimeout(45_000) {PublicLocalDiscoveryBackend(repo).read(LocalPublisherSource(url),query,null)}
+        val eligible=result.events.filter {LocalDiscoveryFilter.event(query,it)}
+        val unique=eligible.distinctBy {it.urls.single()}
+        val report=File(context.getExternalFilesDir("validation"),"library-visits").apply {mkdirs()}
+        File(report,"results.txt").writeText("Extracted ${result.events.size}, local ${eligible.size}, unique ${unique.size}\n")
+        Assert.assertTrue(unique.isNotEmpty())
+        Assert.assertEquals(eligible.size,unique.size)
+        Assert.assertTrue(unique.all {e->e.venue.isNotBlank()&&e.address.isNotBlank()&&e.start.valid()&&e.evidence.any {it.field=="address"}})
+    }
+
     @Test fun publicFestivalPageBecomesADatedLocalEventThroughTheProductionWasher():Unit=runBlocking {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialLocalEventLive")=="true")
         val context=InstrumentationRegistry.getInstrumentation().targetContext

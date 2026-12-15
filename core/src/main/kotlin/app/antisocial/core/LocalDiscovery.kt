@@ -59,13 +59,14 @@ data class LocalExtraction(val businesses:List<LocalBusiness> = emptyList(),val 
     val announcements:List<LocalAnnouncementCandidate> = emptyList(),val posters:List<LocalPosterSource> = emptyList())
 data class LocalWebHit(val url:String,val title:String) // Discovery only. A snippet is never a business/event fact.
 enum class LocalSearchMode { POSTS, BUSINESSES, EVENTS }
-enum class LocalEventWindow(val label:String) { WEEK("Next 7 days"), WEEKEND("This weekend"), MONTH("Next 30 days"), TODAY("Today") }
+enum class LocalEventWindow(val label:String) { WEEK("Next 7 days"), WEEKEND("This weekend"), MONTH("Next 30 days"), TODAY("Today"), TONIGHT("Tonight"), TOMORROW("Tomorrow") }
 data class LocalDiscoveryQuery(val area:LocalArea,val text:String="",val mode:LocalSearchMode=LocalSearchMode.BUSINESSES,
     val window:LocalEventWindow=LocalEventWindow.WEEK,val savedOnly:Boolean=false,val freeOnly:Boolean=false) {
     fun dates(now:Long=System.currentTimeMillis()):Pair<LocalDate,LocalDate> {
         val today=area.today(now)
         return when(window) {
-            LocalEventWindow.TODAY->today to today
+            LocalEventWindow.TODAY,LocalEventWindow.TONIGHT->today to today
+            LocalEventWindow.TOMORROW->today.plusDays(1).let {it to it}
             LocalEventWindow.WEEK->today to today.plusDays(6)
             LocalEventWindow.MONTH->today to today.plusDays(29)
             LocalEventWindow.WEEKEND->{val first=when(today.dayOfWeek){DayOfWeek.SUNDAY->today;DayOfWeek.SATURDAY->today;else->today.plusDays((6-today.dayOfWeek.value).toLong())};first to first.plusDays(if(first.dayOfWeek==DayOfWeek.SUNDAY)0 else 1)}
@@ -139,9 +140,11 @@ object LocalDiscoveryFilter {
     fun geographic(area:LocalArea,event:LocalEvent)=!event.online&&LocalGeography.inside(area,event.point,event.locality,event.address,event.evidence)
     fun event(query:LocalDiscoveryQuery,event:LocalEvent,now:Long=System.currentTimeMillis()):Boolean {
         if(!geographic(query.area,event))return false
-        fun date(time:LocalEventTime)=time.instant()?.let {instant->query.area.zoneId?.let {instant.atZone(ZoneId.of(it)).toLocalDate()}} ?: time.date()
+        fun date(time:LocalEventTime)=LocalEventTiming.date(time,query.area)
         val (from,to)=query.dates(now);val start=date(event.start) ?: return false;val end=event.end?.let(::date) ?: start
-        return start<=to&&end>=from&&(!query.freeOnly||LocalEventIntent.freeAdmission(event))
+        if(start>to||end<from||LocalEventTiming.ended(event,query.area,now))return false
+        if(query.window==LocalEventWindow.TONIGHT&&!LocalEventTiming.tonight(event,query.area,now))return false
+        return !query.freeOnly||LocalEventIntent.freeAdmission(event)
     }
     fun locality(area:LocalArea,value:String):Boolean {
         if(value.isBlank())return false

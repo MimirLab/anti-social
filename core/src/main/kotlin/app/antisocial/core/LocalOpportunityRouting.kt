@@ -79,12 +79,49 @@ object LocalOpportunityRouting {
             else->null
         }
     }
+    // Resolve only public group calendars explicitly embedded by a publisher.
+    // An email address, private export token or arbitrary frame URL isn't a route.
+    private val publicGroup=Regex("[a-zA-Z0-9_-]{8,128}@group[.]calendar[.]google[.]com")
+    private fun googleFeeds(link:String):List<String> {
+        val u=link.toHttpUrlOrNull() ?: return emptyList()
+        if(!u.isHttps||u.host!="calendar.google.com"||u.encodedPath!="/calendar/embed"||
+            u.port!=443||u.username.isNotEmpty()||u.password.isNotEmpty())return emptyList()
+        return u.queryParameterValues("src").filterNotNull().filter(publicGroup::matches).distinct().take(3)
+            .map {"https://calendar.google.com/calendar/ical/"+it.replace("@","%40")+"/public/basic.ics"}
+    }
+
+    private val programPath=Regex("""(?i)(?:^|[/_.-])(?:events?|calendar|whats-on|workshops?|programs?|activities|concerts?|schedule)(?:[/_.-]|$)""")
+    private val community=Regex("""\b(?:library|libraries|museum|community cent(?:re|er)|theat(?:re|er)|arts cent(?:re|er)|concert hall|music venue|marketplace|social centre|event venue|park)\b""")
+    fun affinity(intent:LocalEventIntent,owner:LocalBusiness):Int {
+        val category=LocalDiscoveryIdentity.name(owner.category)
+        val interest=intent.publisherAffinity(owner)
+        return if(interest<0)interest else if(community.containsMatchIn(category)) -1 else 0
+    }
+    /** A shop's missing email or phone number tells us nothing about how
+     * many local sessions its page will yield. Prefer actual calendar routes. */
+    fun priority(source:LocalPublisherSource,intent:LocalEventIntent,owner:LocalBusiness?,current:Boolean,history:LocalRouteYield?):Int {
+        val route=when {
+            LocalCalendarPlatforms.isCalendar(source)->0
+            programPath.containsMatchIn(source.url.substringBefore('?'))||source.label.contains("calendar",true)->10
+            current->17
+            source.kind==LocalSourceKind.SOCIAL->24
+            else->26
+        }
+        return route+(owner?.let {affinity(intent,it)} ?: 0)*2-(if(current)3 else 0)+
+            (history?.failures ?: 0)*6+(if((history?.elapsedMs ?: 0)>8000)3 else 0)
+    }
+
     /** Follow real links in known publisher formats, never navigation to every
      * city or the national directories behind them. No snippets become events. */
     fun sources(body:String,url:String,query:LocalDiscoveryQuery,at:Long):List<LocalPublisherSource> {
         val page=Jsoup.parse(body,url);val root=url.toHttpUrlOrNull() ?: return emptyList()
         val found=mutableListOf<LocalPublisherSource>()
         val (first,last)=query.dates(at)
+        page.select("iframe[src],iframe[data-src]").take(24).forEach {frame->
+            val link=LocalDiscoveryIdentity.url(frame.attr("src").ifBlank {frame.attr("data-src")},url) ?: return@forEach
+            googleFeeds(link).forEach {found+=LocalPublisherSource(it,LocalSourceKind.CALENDAR,label="Public calendar",discoveredFrom=url)}
+            LocalLibraryCalendar.upcoming(link)?.let {found+=LocalPublisherSource(it,label="Library calendar",discoveredFrom=url)}
+        }
         if(page.select("script[src*='/com_jevents/']").isNotEmpty()) {
             page.select("a.cal_titlelink[href*='/eventdetail/']").take(300).forEach {a->
                 val stamp=a.parents().firstNotNullOfOrNull {node->Regex("(?:^|\\s)jevstart_(\\d{9,12})(?:\\s|$)").find(node.className())?.groupValues?.get(1)?.toLongOrNull()}
@@ -105,6 +142,11 @@ object LocalOpportunityRouting {
             val u=target.toHttpUrlOrNull() ?: return@forEach
             val label=a.text()+" "+a.attr("title")
             val calendar=Regex("calendar|events|classes|workshops|programs",RegexOption.IGNORE_CASE).containsMatchIn(label)
+            if(calendar||u.encodedPath.startsWith("/events/")) {
+                LocalLibraryCalendar.upcoming(target)?.takeUnless {it==url}?.let {
+                    found+=LocalPublisherSource(it,label="Library calendar",discoveredFrom=url)
+                }
+            }
             val hosted=(u.host.endsWith(".eventbrite.com")&&u.host !in setOf("www.eventbrite.com","api.eventbrite.com"))||
                 (u.host=="www.eventbrite.com"&&u.encodedPath.startsWith("/e/"))||
                 (u.host.endsWith(".tidyhq.com")&&u.encodedPath.startsWith("/public/events"))||
