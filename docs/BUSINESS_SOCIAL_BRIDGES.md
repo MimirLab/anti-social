@@ -45,7 +45,9 @@ Search cards show shortcuts for profiles that returned usable content.
 **Social updates** inside a business also includes supported profiles listed
 by the publisher or directory. Tap the platform or handle to try the native
 reader, even when a background check failed or the platform is hidden. Copy
-has its own button. Back returns to the business. Opening a YouTube channel
+has its own button. Business visits put captions above photos and sort dated
+posts newest first. Instagram, Pixelfed and Pinterest offer a grid switch
+for visual notices. Back returns to the business. Opening a YouTube channel
 requests up to ten recent video choices through the existing source pool.
 These visits do not add subscriptions or enable hidden platform tabs.
 

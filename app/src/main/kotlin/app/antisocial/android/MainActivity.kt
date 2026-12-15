@@ -248,7 +248,8 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
     val readerStates=rememberSaveableStateHolder()
     var readerKeys by rememberSaveable {mutableStateOf(listOf<String>())}
     val channelScope=channelId?.takeIf {state.target==null}?.let {":channel:$it:${activeChannel?.let(PersonalChannels::fingerprint).orEmpty()}"}.orEmpty()
-    val readerKey=remember(state.platform,state.target,state.combined,channelScope){(if(state.combined)"all"else state.platform.id)+":"+(state.target?.let {it.kind.name+":"+Repository.hash(it.canonicalUrl)} ?: "following")+channelScope}
+    val shopProfile=state.visitingBusiness&&state.target?.kind==TargetKind.PROFILE
+    val readerKey=remember(state.platform,state.target,state.combined,channelScope,shopProfile){(if(shopProfile)"business:"else "")+(if(state.combined)"all"else state.platform.id)+":"+(state.target?.let {it.kind.name+":"+Repository.hash(it.canonicalUrl)} ?: "following")+channelScope}
     LaunchedEffect(readerKey,state.section){if(state.section=="feed"){val next=readerKeys.filter {it!=readerKey}+readerKey;next.dropLast(24).forEach {readerStates.removeState(it)};readerKeys=next.takeLast(24)}}
     var selected by remember {mutableStateOf(repo.prefs.selected)}
     DisposableEffect(repo) {val stop=repo.prefs.observePlatforms {selected=repo.prefs.selected};onDispose(stop)}
@@ -360,7 +361,13 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                     }
                     "pools"->PoolScreen(vm)
                     else->readerStates.SaveableStateProvider(readerKey) {
-                        val displayed=state.page?.posts ?: if(state.target==null)storedPosts else emptyList()
+                        val posts=state.page?.posts ?: if(state.target==null)storedPosts else emptyList()
+                        // A shop can announce a closure entirely in a photo caption.
+                        // Keep its wording visible without opening every grid tile.
+                        val displayed=if(shopProfile)remember(posts){posts.sortedByDescending {it.publishedAt}}else posts
+                        var shopGrid by remember(state.target) {mutableStateOf(false)}
+                        val canSwitch=shopProfile&&displayed.isNotEmpty()&&state.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED,Platform.PINTEREST)
+                        val showList:(()->Unit)?=if(canSwitch)({shopGrid=false})else null
                         if(state.target==null) {
                             if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")
                             else if(channelId!=null) {
@@ -379,10 +386,10 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                             }
                         }else if(state.target?.kind==TargetKind.SEARCH) {
                             key(state.target){SearchFeedScreen(vm,savedKeys)}
-                        }else if(state.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED)&&displayed.isNotEmpty()&&state.target?.kind==TargetKind.PROFILE) {
-                            InstagramProfile(vm,displayed)
-                        }else if(state.platform==Platform.PINTEREST&&state.target?.kind !in setOf(TargetKind.POST,TargetKind.MEDIA)&&displayed.isNotEmpty()) {
-                            PinterestFeed(vm,displayed,savedKeys,state.target?.identity ?: "Following")
+                        }else if((!shopProfile||shopGrid)&&state.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED)&&displayed.isNotEmpty()&&state.target?.kind==TargetKind.PROFILE) {
+                            InstagramProfile(vm,displayed,showList)
+                        }else if((!shopProfile||shopGrid)&&state.platform==Platform.PINTEREST&&state.target?.kind !in setOf(TargetKind.POST,TargetKind.MEDIA)&&displayed.isNotEmpty()) {
+                            PinterestFeed(vm,displayed,savedKeys,state.target?.identity ?: "Following",showList)
                         }else {
                         val listState=rememberLazyListState()
                         ArchiveListViewport(listState) {
@@ -395,7 +402,14 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                                     TargetKind.TAG->"#${state.target!!.identity.substringAfterLast('/')}"
                                     else->state.target?.identity?.ifBlank {state.platform.label} ?: "Following"
                                 }
-                                Row(verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){MentionText(heading,repo,state.platform,state.target?.canonicalUrl,accountLabel=state.target?.kind==TargetKind.PROFILE,fontSize=25.sp,fontWeight=FontWeight.Bold);Text(state.target?.kind?.name?.lowercase()?.replaceFirstChar {it.uppercase()} ?: "${state.platform.label} · latest first",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)};IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}}
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)){
+                                        MentionText(heading,repo,state.platform,state.target?.canonicalUrl,accountLabel=state.target?.kind==TargetKind.PROFILE,fontSize=25.sp,fontWeight=FontWeight.Bold)
+                                        Text(if(shopProfile)"Social updates" else state.target?.kind?.name?.lowercase()?.replaceFirstChar {it.uppercase()} ?: "${state.platform.label} · latest first",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)
+                                    }
+                                    if(canSwitch)IconButton(onClick={shopGrid=true}){Icon(Icons.Rounded.GridView,"Show photo grid")}
+                                    IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}
+                                }
                             }
                             val groups=follows.filter {it.target.platform==state.platform}.map {it.group}.filter {it.isNotBlank()}.distinct()
                             if(state.target==null&&groups.isNotEmpty())item {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){(listOf("")+groups).forEach {g->FilterChip(selected=group==g,onClick={group=g},label={Text(g.ifBlank {"All sources"})})}}}
@@ -420,13 +434,13 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                             item {PageIntro(vm)}
                             if(displayed.isEmpty()&&state.page?.collections.isNullOrEmpty()&&!state.loading&&state.error==null)item {if(state.page?.profile!=null)EmptyState("No public posts supplied","This source returned profile details only. Another source may provide the posts.","Inspect sources"){vm.section("pools")}else EmptyState("Your ${state.platform.label}, on your terms","Subscribe to public sources to build a chronological feed. Your follows live here, not in a social account.","Choose a source"){showFollow=true}}
                             val root=state.target?.takeIf {it.kind in setOf(TargetKind.POST,TargetKind.THREAD)}?.let {target->displayed.filter {it.platform==target.platform&&ContentIdentity.key(it.platform,it.canonicalUrl)==ContentIdentity.key(target.platform,target.canonicalUrl)}}.orEmpty()
-                            items(root.distinctBy {repo.key(it)},key={"root:${repo.key(it)}"}) {post->PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post)){repo.postTarget(post)?.let {vm.open(it)}}}
+                            items(root.distinctBy {repo.key(it)},key={"root:${repo.key(it)}"}) {post->PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post),captionFirst=shopProfile){repo.postTarget(post)?.let {vm.open(it)}}}
                             val remaining=displayed.filterNot {it in root}
                             val dated=remaining.filter {it.publishedAt!=null}
                             val undated=remaining.filter {it.publishedAt==null}
-                            items(if(state.target==null)CachePolicy.chronological(dated)else dated.distinctBy {repo.key(it)},key={"dated:${repo.key(it)}"}) {post->Box(Modifier.padding(start=(replyDepth(post,displayed)*12).dp)){PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post)){repo.postTarget(post)?.let {vm.open(it)}}}}
+                            items(if(state.target==null)CachePolicy.chronological(dated)else dated.distinctBy {repo.key(it)},key={"dated:${repo.key(it)}"}) {post->Box(Modifier.padding(start=(replyDepth(post,displayed)*12).dp)){PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post),captionFirst=shopProfile){repo.postTarget(post)?.let {vm.open(it)}}}}
                             if(undated.isNotEmpty())item {Text("DATE UNAVAILABLE",fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=12.dp))}
-                            items(undated.distinctBy {repo.key(it)},key={"undated:${repo.key(it)}"}) {post->PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post)){repo.postTarget(post)?.let {vm.open(it)}}}
+                            items(undated.distinctBy {repo.key(it)},key={"undated:${repo.key(it)}"}) {post->PostCard(post,vm,repo.key(post) in savedKeys,if(state.target==null)discussionGroups[repo.key(post)] ?: listOf(post)else listOf(post),captionFirst=shopProfile){repo.postTarget(post)?.let {vm.open(it)}}}
                             if(!state.loading&&state.target==null&&state.error==null&&status.isNotBlank())item {Text(repo.publicText(status),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                             if(state.page?.next!=null)item {OutlinedButton(onClick={vm.loadMore()},enabled=!state.loading,modifier=Modifier.fillMaxWidth()){Text("Load more")}}
                         }
@@ -462,7 +476,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
 
 private data class PostSaveCapture(val post:Post,val replies:List<CapturedThread>,val editions:List<Post>)
 
-@Composable internal fun PostCard(post: Post,vm: AntiSocialViewModel,saved: Boolean,discussions: List<Post> = listOf(post),bodyVariants: List<Post>?=null,onExplain: (()->Unit)?=null,onFilter: (()->Unit)?=null,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null,onOpen: ()->Unit) {
+@Composable internal fun PostCard(post: Post,vm: AntiSocialViewModel,saved: Boolean,discussions: List<Post> = listOf(post),bodyVariants: List<Post>?=null,onExplain: (()->Unit)?=null,onFilter: (()->Unit)?=null,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null,captionFirst:Boolean=false,onOpen: ()->Unit) {
     val repo=vm.repo;val context=LocalContext.current
     val outgoing=rememberOutgoingActions(repo)
     val known=LocalPostCounterparts.current[repo.key(post)].orEmpty()
@@ -558,7 +572,7 @@ private data class PostSaveCapture(val post:Post,val replies:List<CapturedThread
                     }
                 }}}){Icon(if(isSaved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(isSaved)"Remove saved post" else "Save post",tint=if(isSaved)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
             }
-            val visualFirst=linkedVideo||post.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED,Platform.SNAPCHAT,Platform.TIKTOK,Platform.PINTEREST,Platform.IFUNNY)
+            val visualFirst=linkedVideo||!captionFirst&&post.platform in setOf(Platform.INSTAGRAM,Platform.PIXELFED,Platform.SNAPCHAT,Platform.TIKTOK,Platform.PINTEREST,Platform.IFUNNY)
             ArchiveVersionLabel(archive.version,archive.showingArchive,Modifier.padding(start=16.dp,end=16.dp,bottom=10.dp))
             RecoveredArchiveLabel(displayed,Modifier.padding(start=16.dp,end=16.dp,bottom=10.dp))
             if(post.preview)Text("Public preview · full content unavailable",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp))
@@ -681,12 +695,12 @@ internal fun captureLoadedThreads(vm: AntiSocialViewModel,roots: List<Post>,read
     }
     if(body.isNotBlank()||showDetails&&split.hasDetails)PostBodyText(if(showDetails)text.body else body,repo,post.platform,onOpen,modifier=Modifier.padding(horizontal=16.dp,vertical=if(titleVisible||post.media.isNotEmpty())10.dp else 0.dp),tag="Post body ${repo.key(post)}",allowStandaloneDetails=detached,showDetails=showDetails,sourceUrl=post.canonicalUrl,explicitProfileLinks=post.links.orEmpty())
 }
-@Composable private fun PinterestFeed(vm: AntiSocialViewModel,posts: List<Post>,savedKeys: Set<String>,title: String) {
+@Composable private fun PinterestFeed(vm: AntiSocialViewModel,posts: List<Post>,savedKeys: Set<String>,title: String,showList:(()->Unit)?=null) {
     val repo=vm.repo
     val grid=rememberLazyStaggeredGridState()
     ArchiveGridViewport(grid) {
     LazyVerticalStaggeredGrid(state=grid,columns=StaggeredGridCells.Adaptive(145.dp),modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalItemSpacing=14.dp) {
-        item(span=StaggeredGridItemSpan.FullLine){Row(verticalAlignment=Alignment.CenterVertically){Text(title,fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}}}
+        item(span=StaggeredGridItemSpan.FullLine){Row(verticalAlignment=Alignment.CenterVertically){Text(title,fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));if(showList!=null)ShowBusinessPosts(showList);IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}}}
         item(span=StaggeredGridItemSpan.FullLine){PageIntro(vm)}
         items(CachePolicy.chronological(posts),key={repo.key(it)}) {PinCard(it,vm,repo.key(it) in savedKeys)}
         if(posts.any {it.publishedAt==null})item(span=StaggeredGridItemSpan.FullLine){Text("DATE UNAVAILABLE",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}

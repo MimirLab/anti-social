@@ -84,13 +84,13 @@ import kotlinx.coroutines.delay
     }
 }
 
-@Composable internal fun InstagramProfile(vm: AntiSocialViewModel,posts: List<Post>) {
+@Composable internal fun InstagramProfile(vm: AntiSocialViewModel,posts: List<Post>,showList:(()->Unit)?=null) {
     val state by vm.screen.collectAsState()
     val repo=vm.repo
     LazyVerticalGrid(columns=GridCells.Fixed(3),modifier=Modifier.fillMaxSize().testTag("Instagram profile grid"),contentPadding=PaddingValues(12.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
         item(span={GridItemSpan(maxLineSpan)}) {
             Column(Modifier.padding(bottom=16.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically){MentionText(state.target?.identity.orEmpty(),repo,state.platform,state.target?.canonicalUrl,accountLabel=true,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}}
+                Row(verticalAlignment=Alignment.CenterVertically){MentionText(state.target?.identity.orEmpty(),repo,state.platform,state.target?.canonicalUrl,accountLabel=true,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));if(showList!=null)ShowBusinessPosts(showList);IconButton(onClick={vm.refresh()}){Icon(Icons.Rounded.Refresh,"Refresh")}}
                 PageIntro(vm)
                 Text("${posts.size} public posts",Modifier.padding(top=16.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }

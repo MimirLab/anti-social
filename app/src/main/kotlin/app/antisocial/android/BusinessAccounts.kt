@@ -123,6 +123,10 @@ private fun accountLabel(target:Target):String {
     }
 }
 
+@Composable internal fun ShowBusinessPosts(onClick:()->Unit) {
+    IconButton(onClick=onClick){Icon(Icons.Rounded.ViewList,"Show posts with captions")}
+}
+
 // A channel link is a picker for individual linked videos, never a new
 // subscription, platform tab or automatic background channel request.
 internal suspend fun businessVideos(repo:Repository,channel:Target):List<Post> {

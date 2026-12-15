@@ -147,6 +147,8 @@ class BusinessAccountReaderLiveTest {
                 val count=state.page?.posts.orEmpty().count {!it.preview}
                 val outcome=when {count>0->"posts";state.loading->"timeout";state.error!=null->"unavailable";else->"profile only"}
                 log.appendText("${target.platform.id} $outcome count=$count\n")
+                ui.waitForIdle()
+                android.os.SystemClock.sleep(350)
                 val image=registry.uiAutomation.takeScreenshot()
                 File(output,"visit-$index.png").outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
                 image.recycle()

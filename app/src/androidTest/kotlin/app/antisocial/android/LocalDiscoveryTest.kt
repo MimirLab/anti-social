@@ -646,11 +646,33 @@ class LocalDiscoveryTest {
         ui.onNodeWithContentDescription("Try X account").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun photoAccountsFromBusinessesShowNewestCaptionsBeforeTheOptionalGrid() {
+        val target=requireNotNull(repo.routes.recognize("https://www.instagram.com/harbor_books/"))
+        val today=Post("AbC123",Platform.INSTAGRAM,"https://www.instagram.com/p/AbC123/","Harbor Books",
+            "We are closing at noon today.",publishedAt=System.currentTimeMillis())
+        val older=today.copy(id="Def456",canonicalUrl="https://www.instagram.com/p/Def456/",
+            body="Saturday book club",publishedAt=today.publishedAt!!-86_400_000L)
+        ui.runOnIdle {
+            val pages=AntiSocialViewModel::class.java.getDeclaredField("pages").apply {isAccessible=true}.get(model) as PageMemory
+            pages.put(target,Page(listOf(older,today),profile=Profile(target,"Harbor Books")))
+            model.openBusinessLink(target.canonicalUrl)
+        }
+        ui.onNodeWithTag("Instagram profile grid").assertDoesNotExist()
+        ui.onNodeWithText(today.body,substring=true).assertIsDisplayed()
+        evidence("shop-instagram-caption")
+        ui.onNodeWithContentDescription("Show photo grid").performClick()
+        ui.onNodeWithTag("Instagram profile grid").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Show posts with captions").performClick()
+        ui.onNodeWithText(today.body,substring=true).assertIsDisplayed()
+        ui.runOnIdle {assertTrue(model.back());model.open(target)}
+        ui.onNodeWithTag("Instagram profile grid").assertIsDisplayed()
+    }
+
     @Test fun shopVideoPickerRetriesAndOpensOnlyDistinctPublicVideos() {
         val channel=requireNotNull(repo.routes.recognize("https://www.youtube.com/user/HarborBooks"))
         val video=Post("Abc12defg34",Platform.YOUTUBE,"https://youtu.be/Abc12defg34","Harbor Books","",
-            title="Holiday hours and curbside pickup",publishedAt=100000)
-        val earlier=video.copy(id="Abc12defg35",canonicalUrl=YouTubeUrls.canonical("Abc12defg35"),title="Book club",publishedAt=100)
+            title="Holiday hours and curbside pickup",publishedAt=Instant.parse("2025-12-20T12:00:00Z").toEpochMilli())
+        val earlier=video.copy(id="Abc12defg35",canonicalUrl=YouTubeUrls.canonical("Abc12defg35"),title="Book club",publishedAt=Instant.parse("2025-12-12T12:00:00Z").toEpochMilli())
         val filtered=businessVideoPosts(listOf(earlier,video.copy(preview=true),video,
             video.copy(canonicalUrl=YouTubeUrls.canonical(video.id)),video.copy(canonicalUrl=channel.canonicalUrl)))
         assertEquals(listOf(video,earlier),filtered)
