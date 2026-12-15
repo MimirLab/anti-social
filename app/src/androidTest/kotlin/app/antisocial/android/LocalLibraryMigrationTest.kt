@@ -160,6 +160,13 @@ class LocalLibraryMigrationTest {
             assertEquals(setOf("literal"),owners(LocalSearch.query("\"rocket launch\"")!!))
             assertEquals(setOf("pastry","pastries"),owners(LocalSearch.query("pastry")!!)+dao.searchDocumentPaths(librarySearchPaths(LocalSearch.expandedQueries("pastry"))).first().map {it.ownerKey}.toSet())
             assertTrue(LocalSearch.expandedQueries("\"rocket launch\"").isEmpty())
+            suspend fun expanded(q:String)=dao.searchDocumentPaths(librarySearchPaths(LocalSearch.expandedQueries(q))).first().map {it.ownerKey}.toSet()
+            assertTrue("literal" in expanded("rocketlaunch"))
+            assertTrue("related" in expanded("rocketlaunch"))
+            assertTrue(LocalSearch.expandedQueries("\"rocketlaunch\"").isEmpty())
+            dao.putBookmark(BookmarkRow("joined","twitter","root",100))
+            dao.putDocument(document(owner="joined",body="Cloudmeadow"))
+            assertEquals(setOf("joined"),expanded("cloud meadow"))
             val excluded=dao.searchDocumentPaths(librarySearchPaths(LocalSearch.literalQueries("rocket -unrelated"),excluded=LocalSearch.excludedQueries("rocket -unrelated"))).first().map {it.ownerKey}.toSet()
             assertEquals(setOf("literal"),excluded)
         }finally {db.close()}

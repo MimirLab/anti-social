@@ -1,10 +1,37 @@
 import java.io.File
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import groovy.json.JsonSlurper
+import java.text.Normalizer
 
 plugins { kotlin("jvm") }
 kotlin { jvmToolchain(21) }
 sourceSets.test { resources.srcDir("../app/src/main/assets") }
+// Keep spelling hints independent of brand ownership and geographic matching.
+// Project the pinned NSI catalog at build time so an ordinary text search
+// never loads thousands of geographic records. See place-brands-LICENSE.txt.
+val placeSpellings by tasks.registering {
+    val catalog = layout.projectDirectory.file("src/main/resources/place-brands.json")
+    val output = layout.buildDirectory.file("generated/search/place-spellings.txt")
+    inputs.file(catalog)
+    outputs.file(output)
+    doLast {
+        val root = JsonSlurper().parse(catalog.asFile, "UTF-8") as Map<*, *>
+        val marks = Regex("\\p{M}+")
+        val simple = Regex("[a-z]+(?: [a-z]+){0,3}")
+        val names = sortedMapOf<String, String>()
+        for (row in root["brands"] as List<*>) {
+            val name = Normalizer.normalize((row as List<*>)[1] as String, Normalizer.Form.NFKD)
+                .replace(marks, "").lowercase()
+            val key = name.replace(" ", "")
+            if (key.length !in 5..32 || !simple.matches(name)) continue
+            // Different boundaries for the same spelling are ambiguous.
+            names.merge(key, name) { a, b -> if (a == b) a else "" }
+        }
+        output.get().asFile.writeText(names.values.filter { ' ' in it }.joinToString("\n", postfix = "\n"))
+    }
+}
+tasks.processResources { from(placeSpellings) }
 tasks.processTestResources {
     from("../app/src/main/context-media-catalog/catalog.json") { into("bundled-catalogs/context-media") }
     from("../app/src/main/translation-catalog/catalog.json") { into("bundled-catalogs/translation") }

@@ -50,8 +50,9 @@ object LocalBusinessRouting {
     fun relevance(plan:PlaceSearch,business:LocalBusiness,savedDetails:(()->String)?=null):Int {
         if(plan.original.isBlank())return 0
         val literal=plan.literal
-        val named=plan.terms.none {it.excluded}&&literal.positive.isNotEmpty()&&literal.matches(business.name)
-        if(!named&&!plan.matches(business,savedDetails))return 9
+        val name=if(plan.terms.none {it.excluded}&&literal.positive.isNotEmpty())SearchDocument(business.name)else null
+        val named=name!=null&&(literal.matches(name)||plan.spacedName(name.words))
+        if(!named&&!plan.matches(business,savedDetails,name?.words))return 9
         return when {
             named->0
             literal.matches(business.category+" "+business.keywords.joinToString(" "))->1

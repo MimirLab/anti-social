@@ -7,7 +7,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 object SearchText {
-    const val VERSION=1
+    const val VERSION=2
     private val word=Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}]*")
     private val combiningMarks=Regex("\\p{M}+")
     fun words(value:String,foldAccents:Boolean=true,maxWords:Int=256,maxWordLength:Int=64):List<String> {

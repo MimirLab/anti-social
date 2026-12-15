@@ -24,7 +24,11 @@ object LocalSearch {
     }
     fun expandedQueries(value:String):List<String> {
         val intent=SearchMeaning.literal(SearchIntent.parse(value.take(MAX_INPUT)));val originals=literalQueries(value).toSet()
-        return (SearchMeaning.variants(intent).drop(1).flatMap {variant->(0..1).mapNotNull {compile(variant,it)}}+listOfNotNull(compile(intent,2)))
+        // A single exact FTS token also covers a remembered space inside a
+        // name. Do not run a substring scan over saved records.
+        val joined=if(intent.positive.size in 2..4&&intent.positive.none {it.quoted||it.protected}&&SearchMeaning.mayInterpret(value))
+            SearchSpacing.key(intent.positive.flatMap {it.words})?.let {"\"$it\""}else null
+        return (SearchMeaning.variants(intent).drop(1).flatMap {variant->(0..1).mapNotNull {compile(variant,it)}}+listOfNotNull(compile(intent,2),joined))
             .filterNot {it in originals}.distinct().take(8)
     }
     fun excludedQueries(value:String):List<String> = SearchIntent.parse(value.take(MAX_INPUT)).excluded.flatMap {clause->

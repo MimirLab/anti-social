@@ -46,14 +46,37 @@ object LocalPlaceSources {
         val interest=if(interpretation.terms.any {it.quoted})null else when {"organic" in words->"[organic~\"^(yes|only)$\"]";"coffee" in words||"cafe" in words->"[amenity=cafe]";"taco" in words->"[cuisine~\"mexican|tex.mex|taco\",i]";"burger" in words->"[cuisine~\"burger\",i]";"trampoline" in words->"[leisure=trampoline_park]";else->null}
         val shops=if(interest!=null)"nwr$interest[name]$around;"else if(hubs)""else "nwr[shop][name]$around;"
         val amenities=if(hubs)"library|community_centre|arts_centre|theatre|cinema|place_of_worship|marketplace|college|school|social_centre|townhall"else "cafe|restaurant|bar|pub|library|community_centre|arts_centre|theatre|cinema|place_of_worship|marketplace|college|school|social_centre"
-        val meaningful=interpretation.terms.filterNot {it.excluded}.flatMap {term->term.words.filterNot {!term.quoted&&it in setOf("near","me","in","at","the","and","for")}}.take(8)
+        fun nameWords(original:Boolean)=interpretation.terms.filterNot {it.excluded}.flatMap {term->
+            (if(original)term.spelling else term.words).filterNot {!term.quoted&&it in setOf("near","me","in","at","the","and","for")}
+        }.take(8)
+        val meaningful=nameWords(true)
         val category=if(hubs)emptyList()else interpretation.predicates()
         // Words contain only Unicode letters/numbers. No user punctuation or
         // Overpass syntax can enter this generated expression.
         // A recognized category already has typed predicates. Do not also
         // scan name dictionaries for category words. Quoted/unknown names
         // have no predicates and retain all three identity routes.
-        val named=if(hubs||meaningful.isEmpty()||category.isNotEmpty())""else listOf("name","brand","alt_name").joinToString("") {key->"nwr[$key~\"${meaningful.joinToString(".*")}\",i]$around;"}
+        val named=if(hubs||meaningful.isEmpty()||category.isNotEmpty())""else {
+            val literal=meaningful.joinToString(".*")
+            val hint=interpretation.nameHint
+            val flexible=when {
+                hint!=null->{
+                    val spaced=SearchText.words(hint).joinToString(".*")
+                    if(hint.replace(" ","")==literal)spaced else "$literal|$spaced"
+                }
+                // A local shop may be absent from the spelling catalog. Allow
+                // separators within one bounded word in the same radial scan.
+                meaningful.size==1&&literal.length in 5..24&&literal.all {it in 'a'..'z'}&&
+                    interpretation.terms.none {it.quoted||it.protected}&&SearchMeaning.mayInterpret(topic)->
+                    literal.toList().joinToString("[ ._'-]?")
+                else->literal
+            }
+            // Keep the pre-existing inflection path when a spelling changes
+            // the stem (e.g. berries / berry). Reuse the same three scans.
+            val stem=nameWords(false).joinToString(".*")
+            val pattern=if(stem.isNotEmpty()&&stem!=literal)"$flexible|$stem"else flexible
+            listOf("name","brand","alt_name").joinToString("") {key->"nwr[$key~\"$pattern\",i]$around;"}
+        }
         val others=if(!hubs&&interest!=null)""else if(!hubs&&meaningful.isNotEmpty())""else "nwr[amenity~\"^($amenities)$\"][name]$around;nwr[tourism~\"^(museum|gallery|information|attraction)$\"][name]$around;nwr[leisure~\"^(trampoline_park|sports_centre|fitness_centre|bowling_alley)$\"][name]$around;"
         // A typed predicate may already cover the legacy interest (e.g. cafe).
         // Keep genuinely broader legacy predicates, but do not evaluate an
@@ -67,7 +90,7 @@ object LocalPlaceSources {
     }
     fun photonName(query:LocalDiscoveryQuery):String {
         val plan=PlaceSearchVocabulary.parse(query.text)
-        return if(plan.terms.any {it.excluded||it.quoted})plan.positiveName()else LocalDiscoveryFilter.normalizedQuery(query.text)
+        return plan.nameHint ?: if(plan.terms.any {it.excluded||it.quoted})plan.positiveName()else LocalDiscoveryFilter.normalizedQuery(query.text)
     }
     /** One explicit, cached request. Photon supplies OSM name/address/coordinates;
      * it is an additional route, not an independent corroborating data set. */

@@ -498,6 +498,61 @@ class LocalDiscoveryTest {
         }
         override suspend fun account(url:String)=accessible(url)
     }
+    @Test fun spacingRepairsReachCardsWithoutLettingInSimilarOrDistantNames() {
+        fun row(id:String,name:String,offset:Double)=place.copy(
+            id="fixture-spacing-$id",name=name,category="studio",description="",address="$id Example Street",locality=firstDeckArea.name,
+            point=LocalPoint(firstDeckArea.point.latitude+offset,firstDeckArea.point.longitude),
+            phones=emptyList(),websites=emptyList(),socials=emptyList(),sourceIds=listOf("fixture-spacing-$id"),evidence=emptyList())
+        val found=row("11","Cloud Meadow Studios",.01)
+        val distant=row("12","Cloud Meadow Workshops",2.0)
+        val unrelated=row("13","Cloud Meadowbrook",.001)
+        val data=LocalExtraction(businesses=listOf(unrelated,distant,found))
+        ui.runOnIdle {
+            model.localSearch.backend=fixture(data)
+            model.localSearch.area(firstDeckArea)
+            model.localSearch.text("cloudmeadow")
+            model.localSearch.search(force=true)
+        }
+        show()
+        ui.waitUntil(15_000){model.localSearch.state.value.run {businesses.isNotEmpty()&&!enriching&&!loading}}
+        assertEquals(listOf(found.name),model.localSearch.state.value.businesses.map {it.name})
+        ui.onNodeWithTag("Local discovery results").performScrollToNode(hasText(found.name))
+        ui.onNodeWithText(found.name).assertIsDisplayed()
+        evidence("spacing-deck")
+        ui.runOnIdle {model.localSearch.text("\"cloudmeadow\"")}
+        ui.waitUntil(5000){model.localSearch.state.value.businesses.isEmpty()}
+        ui.runOnIdle {model.localSearch.text("cloudmeadowstudios")}
+        ui.waitUntil(5000){model.localSearch.state.value.businesses.map {it.name}==listOf(found.name)}
+        ui.onNodeWithText(found.name).assertIsDisplayed()
+    }
+
+    @Test fun joinedNameFindsAnUncachedCardWhenOnlyTheSpacedDirectoryQueryWorks() {
+        val target=place.copy(id="fixture-catalog-name",name="Whole Foods Market",category="supermarket",description="",
+            locality=firstDeckArea.name,address="45 Example Street",point=firstDeckArea.point,
+            phones=emptyList(),websites=emptyList(),socials=emptyList(),sourceIds=listOf("fixture-catalog-name"),evidence=emptyList())
+        val calls=java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+            override suspend fun places(query:LocalDiscoveryQuery):LocalExtraction {
+                val sent=LocalPlaceSources.photonName(query)
+                calls.add(sent)
+                return if(sent=="whole foods market")LocalExtraction(businesses=listOf(target))else LocalExtraction()
+            }
+        }
+        ui.runOnIdle {
+            model.localSearch.backend=backend
+            model.localSearch.area(firstDeckArea)
+            model.localSearch.text("wholefoodsmarket")
+            model.localSearch.search(force=true)
+        }
+        show()
+        ui.waitUntil(15_000){model.localSearch.state.value.run {calls.isNotEmpty()&&!enriching&&!loading}}
+        assertEquals(listOf("whole foods market"),calls.toList())
+        assertEquals(listOf(target.name),model.localSearch.state.value.businesses.map {it.name})
+        ui.onNodeWithTag("Local discovery results").performScrollToNode(hasText(target.name))
+        ui.onNodeWithText(target.name).assertIsDisplayed()
+        evidence("spacing-catalog")
+    }
+
     @Test fun coffeeSearchShowsCafesAndRetailersAndKeepsExplicitBypasses() {
         fun row(id:String,name:String,category:String,n:Int)=place.copy(id=id,name=name,category=category,address="$n Example Street",point=LocalPoint(area.point.latitude+n*.001,area.point.longitude),
             phones=emptyList(),websites=emptyList(),socials=emptyList(),sourceIds=listOf(id),evidence=emptyList())

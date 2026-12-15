@@ -99,6 +99,8 @@ class LocalDiscoveryStoreTest {
         assertEquals(setOf(cafe.id,retailer.id),store.savedDiscoveries("coffee").map {it.id}.toSet())
         assertEquals(setOf(retailer.id),store.savedDiscoveries("coffee -cafe").map {it.id}.toSet())
         assertTrue(store.savedDiscoveries("\"coffee\"").none {it.id==cafe.id})
+        assertEquals(listOf(cafe.id),store.savedDiscoveries("coppercup").map {it.id})
+        assertTrue(store.savedDiscoveries("\"coppercup\"").isEmpty())
         assertEquals(saved,payloads("copies"))
     }
     @Test fun businessFactsDoNotScanOrRewriteUnrelatedEventOccurrences() {

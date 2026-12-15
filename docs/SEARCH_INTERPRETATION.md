@@ -49,6 +49,35 @@ for areas such as transport, repairs, employment, research, weather and public
 announcements. Public search can use at most one additional concept query. Queries
 with quotes, handles or unsupported provider syntax retain the literal path.
 
+## Missing and misplaced spaces
+
+For business names, the reader compares complete runs of up to four adjacent
+words, preserving their letters before plural processing. For example,
+`cloudmeadow` can find “Cloud Meadow Studios” and `cloud meadow` can find
+“CloudMeadow”. “Cloud Meadowbrook” fails the end boundary. A name cannot borrow
+its last word from a category, address or description. Quotes keep the literal
+spelling, and the geographic and exclusion checks still apply.
+
+Before retrieval, the build projects unambiguous multiword display names from
+the pinned Name Suggestion Index into a small spelling dictionary. The original
+web query keeps its slot. A supported spelling can use the existing companion
+query and the name directory. An unresolved single business name of at least
+seven letters can also try one adjacent swap after its first letter if the
+dictionary gives just one answer. That correction requires a matching returned
+name. Search hints have no role in identity reconciliation or saved facts.
+
+For unfamiliar single words of 5–24 ASCII letters, the regional Overpass
+query permits optional separators in the same name, brand and alternate-name
+search. Other providers may still require a known spelling. Local name matching
+works independently of provider vocabulary. A result still needs to be present
+in a returned or retained record.
+
+Shared search paths can recover known phrases such as `livemusic`,
+`trampolinepark` and `rocketlaunch` before applying the existing concept
+rules. Library also tries a joined exact token for short multiword searches
+within its existing full-text query limit. No reindex or model download is
+required. Quoting a phrase suppresses these alternatives.
+
 ## Source compilers and limits
 
 | Surface | Behavior |

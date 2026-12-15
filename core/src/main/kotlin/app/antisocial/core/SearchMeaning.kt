@@ -26,6 +26,13 @@ object SearchMeaning {
         listOf("takeaway","takeout"),listOf("ice cream","gelato"),listOf("vegetarian","meat free")
     )
     private val index by lazy {buildMap<String,List<String>> {groups.forEach {group->group.forEach {put(SearchText.normalized(it),group)}}}}
+    private val boundaries by lazy {SearchSpacing.boundaries(groups.flatten())}
+    internal fun spacing(clause:SearchClause):SearchClause? {
+        if(clause.quoted||clause.protected||clause.words.size!=1)return null
+        val key=SearchSpacing.key(clause.words) ?: return null
+        val phrase=boundaries[key] ?: PlaceSearchVocabulary.split(key) ?: SearchSpacing.brand(key) ?: return null
+        return SearchClause(phrase.split(' '),excluded=clause.excluded)
+    }
     private val compounds=setOf("ice cream","hot dog","food bank","farm stand","farm shop","coffee shop","flea market","dry cleaning","car wash","gas station","urgent care","health care","public transport","public transit")
     fun literal(intent:SearchIntent):SearchIntent {
         val result=mutableListOf<SearchClause>();var i=0
@@ -41,8 +48,11 @@ object SearchMeaning {
     fun variants(intent:SearchIntent):List<SearchIntent> {
         val seed=literal(intent)
         val result=mutableListOf(seed)
-        val clauses=seed.clauses
-        if(!mayInterpret(intent.original)||clauses.none {!it.quoted&&!it.protected&&!it.excluded})return result
+        if(!mayInterpret(intent.original)||seed.clauses.none {!it.quoted&&!it.protected&&!it.excluded})return result
+        // Keep the literal path first. Require adjacency on a repaired path,
+        // then reuse the normal phrase rules without multiplying alternatives.
+        val clauses=seed.clauses.map {if(it.excluded)it else spacing(it) ?: it}
+        if(clauses!=seed.clauses)result+=seed.copy(clauses=clauses)
         val placeOnly=PlaceSearchVocabulary.parse(intent.original).onlyCategories
         var i=0
         while(i<clauses.size&&result.size<6) {
@@ -57,6 +67,9 @@ object SearchMeaning {
             if(found==null){i++;continue}
             val (size,alternatives)=found
             alternatives.take(5).forEach {alternative->
+                // A repaired compound must not be reintroduced as unrelated
+                // terms by its own entry in the synonym group.
+                if(size==1&&c.words.size>1&&SearchText.normalized(alternative)==SearchText.normalized(c.words.joinToString(" ")))return@forEach
                 if(result.size<6){val words=SearchText.words(alternative,foldAccents=false)
                     val replacement=if(words.joinToString(" ") in compounds)listOf(SearchClause(words))else words.map {SearchClause(listOf(it))}
                     val next=SearchIntent(intent.original,clauses.take(i)+replacement+clauses.drop(i+size))

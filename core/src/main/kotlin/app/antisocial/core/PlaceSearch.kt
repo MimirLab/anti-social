@@ -8,13 +8,41 @@ data class PlaceConcept(val id:String,val name:String,val aliases:List<String>,v
     val cuisine get()=id.startsWith("cuisine:")
     val normalizedAliases=aliases.map(SearchText::normalized)
 }
-data class PlaceTerm(val words:List<String>,val concepts:List<PlaceConcept> = emptyList(),val quoted:Boolean=false,val excluded:Boolean=false)
+data class PlaceTerm(val words:List<String>,val concepts:List<PlaceConcept> = emptyList(),val quoted:Boolean=false,val excluded:Boolean=false,val protected:Boolean=false,
+    val spelling:List<String> = words)
 data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
     val literal=SearchIntent.parse(original)
     val concepts get()=terms.filterNot {it.excluded}.flatMap {it.concepts}.distinctBy {it.id}
     val onlyCategories get()=terms.filterNot {it.excluded}.all {it.concepts.isNotEmpty()}
-    val fingerprint get()="place-v1:"+terms.joinToString("|"){"${it.quoted}:${it.excluded}:${it.words.joinToString(" ")}:${it.concepts.joinToString(","){c->c.id}}"}
-    fun matches(business:LocalBusiness,savedDetails:(()->String)?=null):Boolean {
+    val fingerprint get()="place-v2:"+terms.joinToString("|"){"${it.quoted}:${it.excluded}:${it.protected}:${it.spelling.joinToString(" ")}:${it.concepts.joinToString(","){c->c.id}}"}
+    private val positiveTerms=terms.filterNot {it.excluded}
+    private val flexible=SearchMeaning.mayInterpret(original)&&positiveTerms.none {it.quoted||it.protected}
+    private val nameKey=if(flexible)SearchSpacing.key(positiveTerms.flatMap {it.spelling})else null
+    private val nameKeys=if(flexible)terms.filterNot {it.quoted||it.protected}
+        .associateWith {SearchSpacing.key(it.spelling)}else emptyMap()
+    private val brandSpelling by lazy {
+        nameKey?.let {SearchSpacing.brand(it,transpose=positiveTerms.size==1&&concepts.isEmpty())}
+    }
+    private val correctedKey by lazy {brandSpelling?.replace(" ","")?.takeIf {it!=nameKey}}
+
+    // An alternate query can suggest a spelling, never a brand identity.
+    // Do not turn a category like "coffee" into an unrelated name.
+    val nameHint:String? by lazy {
+        if(!flexible||positiveTerms.isEmpty())null else {
+            val hint=brandSpelling ?: positiveTerms.joinToString(" ") {term->
+                val key=nameKeys[term]
+                key?.let {PlaceSearchVocabulary.split(it) ?: SearchSpacing.brand(it)} ?: term.words.joinToString(" ")
+            }
+            hint.takeIf {it!=positiveName()&&' ' in it}
+        }
+    }
+
+    internal fun spacedName(words:List<String>)=nameKey!=null&&SearchSpacing.contains(words,nameKey)
+
+    fun matches(business:LocalBusiness,savedDetails:(()->String)?=null):Boolean =
+        matches(business,savedDetails,null)
+
+    internal fun matches(business:LocalBusiness,savedDetails:(()->String)?,nameWords:List<String>?):Boolean {
         // A published category often settles a term without processing the
         // description/evidence. These projections live only for this call, so
         // later factual edits never depend on an old normalized document.
@@ -27,7 +55,9 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
         // literal matches out of the category and geography evidence.
         val fields by lazy(LazyThreadSafetyMode.NONE){requireNotNull(savedDetails).invoke()}
         val captured by lazy(LazyThreadSafetyMode.NONE){SearchDocument(fields)}
+        val name by lazy(LazyThreadSafetyMode.NONE){nameWords ?: SearchText.words(business.name)}
         fun inRecord(term:PlaceTerm):Boolean {
+            if(term.concepts.isEmpty()&&nameKeys[term]?.let {SearchSpacing.contains(name,it)}==true)return true
             if(term.quoted)return SearchIntent("",listOf(SearchClause(term.words,true))).matches(content)
             if(term.concepts.isEmpty())return contains(full,term.words)
             return term.concepts.any {c->
@@ -49,7 +79,13 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
             // item and the beginning of the next cannot form a phrase.
             return !term.quoted||term.words.size==1||fields.lineSequence().any {literal.matches(it)}
         }
-        return terms.all {match(it)!=it.excluded}
+        if(terms.any {it.excluded&&match(it)})return false
+        if(positiveTerms.all(::match))return true
+        if(nameKey==null)return false
+        if(nameWords==null&&spacedName(name))return true
+        // A transposed spelling must be backed by the catalog AND the
+        // returned business name. Never fuzzy-match a description or address.
+        return correctedKey?.let {SearchSpacing.contains(name,it)}==true
     }
     fun predicates():List<String> {
         if(!onlyCategories)return emptyList()
@@ -62,7 +98,7 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
     // indexes can, so keep operators on both of their bounded alternatives.
     fun positiveName()=terms.filterNot {it.excluded}.flatMap {it.words}.joinToString(" ")
     fun webQuery(expand:Boolean):String {
-        val positive=terms.filterNot {it.excluded}.joinToString(" "){term->
+        val positive=(if(expand)nameHint else null) ?: positiveTerms.joinToString(" "){term->
             val words=term.words.joinToString(" ")
             when {
                 term.quoted->"\"$words\""
@@ -75,9 +111,7 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
             if(it.quoted||it.words.size>1)" -\"$words\""else " -$words"
         }
     }
-    fun alternative():String?=if(concepts.isEmpty())null else terms.filterNot {it.excluded}.joinToString(" "){term->
-        term.concepts.firstOrNull()?.name ?: if(term.quoted)"\"${term.words.joinToString(" ")}\""else term.words.joinToString(" ")
-    }.let {positive->positive+terms.filter {it.excluded}.joinToString(""){" -\""+it.words.joinToString(" ")+"\""}}.take(256).takeIf {SearchText.normalized(it)!=SearchText.normalized(original)}
+    fun alternative():String?=webQuery(true).take(256).takeIf {(nameHint!=null||concepts.isNotEmpty())&&SearchText.normalized(it)!=SearchText.normalized(original)}
 }
 object PlaceSearchVocabulary {
     private val concepts:List<PlaceConcept> by lazy {
@@ -94,6 +128,8 @@ object PlaceSearchVocabulary {
         mapOf("food" to "amenity/restaurant","dining" to "amenity/restaurant","eatery" to "amenity/restaurant","coffee" to "amenity/cafe","coffee shop" to "amenity/cafe","grocery store" to "shop/supermarket","grocery" to "shop/supermarket","taqueria" to "cuisine:mexican","taco" to "cuisine:mexican","hamburger" to "cuisine:burger").forEach {(alias,id)->concepts.firstOrNull {it.id==id}?.let {getOrPut(alias){mutableListOf()}.add(it)}}
         listOf("amenity/cafe","shop/supermarket","shop/convenience","shop/greengrocer","amenity/marketplace").forEach {id->concepts.firstOrNull {it.id==id}?.let {getOrPut("food"){mutableListOf()}.add(it)}}
     }}
+    private val boundaries by lazy {SearchSpacing.boundaries(aliases.keys)}
+    internal fun split(key:String)=boundaries[key]
     // Keep each generated spelling tied to the actual vocabulary entry. The
     // conservative stemmer deliberately leaves forms such as "coffees" alone;
     // returning that generated form would then lose its category association.
@@ -128,13 +164,24 @@ object PlaceSearchVocabulary {
         val terms=mutableListOf<PlaceTerm>();var i=0
         while(i<clauses.size) {
             val clause=clauses[i]
-            if(clause.quoted||clause.protected){terms+=PlaceTerm(clause.words,quoted=clause.quoted,excluded=clause.excluded);i++;continue}
+            if(clause.quoted||clause.protected){terms+=PlaceTerm(clause.words,quoted=clause.quoted,excluded=clause.excluded,protected=clause.protected);i++;continue}
             val window=clauses.drop(i).takeWhile {!it.quoted&&!it.protected&&it.excluded==clause.excluded}.take(6)
-            val match=(window.size downTo 1).firstNotNullOfOrNull {size->val words=SearchText.words(window.take(size).flatMap {it.words}.joinToString(" ")).map(SearchText::plural)
-                aliases[words.joinToString(" ")]?.let {Triple(size,words,it.distinctBy {c->c.id})}}
-            if(match!=null){terms+=PlaceTerm(match.second,match.third,excluded=clause.excluded);i+=match.first}
-            else {val raw=SearchText.words(clause.words.joinToString(" ")).map(SearchText::plural);val corrected=raw.singleOrNull()?.let(::correction)
-                terms+=PlaceTerm(raw,corrected?.let {aliases[it]?.distinctBy {c->c.id}}.orEmpty(),excluded=clause.excluded);i++}
+            // A final s can be part of a name. Keep the unstemmed spelling
+            // beside the category tokens for lookup and cache identity.
+            for(size in window.size downTo 1) {
+                val spelling=SearchText.words(window.take(size).flatMap {it.words}.joinToString(" "))
+                val words=spelling.map(SearchText::plural)
+                var found=aliases[words.joinToString(" ")]
+                if(found==null&&size>1)continue
+                val single=words.singleOrNull()
+                if(found==null&&single!=null) {
+                    if(SearchMeaning.mayInterpret(value))found=split(single)?.let(aliases::get)
+                    if(found==null)found=correction(single)?.let(aliases::get)
+                }
+                terms+=PlaceTerm(words,found.orEmpty().distinctBy {it.id},excluded=clause.excluded,spelling=spelling)
+                i+=size
+                break
+            }
         }
         val conversational=setOf("near","best","good","great","some","something","place","places","spot","spots","eat","eating","get","want","would","like")
         val selected=if(terms.any {it.concepts.isNotEmpty()})terms.filterNot {!it.quoted&&!it.excluded&&it.concepts.isEmpty()&&it.words.singleOrNull() in conversational}else terms
