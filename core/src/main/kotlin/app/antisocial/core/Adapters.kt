@@ -321,7 +321,7 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
             gateway.prepare()
             // Use the reader's cold-start priorities and learned winners for playback too.
             // A metadata API on cooldown cannot resolve a stream for this target.
-            val paths=requestedOrder(sourcesFor(target,Capability.MEDIA,originalFallback).filter {
+            val paths=requestedOrder(sourcesFor(target,Capability.MEDIA,originalFallback && gateway.originalFallback).filter {
                 it.frontend in setOf("invidious","piped","original") &&
                     learning.eligible(it,Capability.MEDIA,mode.tor,target) &&
                     (it.role==SourceRole.ORIGINAL || learning.eligible(it,Capability.POST,mode.tor,target))
@@ -338,7 +338,7 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
                                 result=withTimeout(if(mode.tor)40_000L else 15_000L) {
                                     val stream=YouTubeAdapter(source,gateway,routes).playback(videoId,rejectedUrls,muxedOnly)
                                     require(stream.videoId==videoId&&stream.media.url !in rejectedUrls){"Video identity changed"}
-                                    YouTubeStreamProof.check(stream.media,stream.sourceUrl,gateway)
+                                    YouTubeStreamProof.check(stream.media,stream.sourceUrl,gateway,allowOriginal=originalFallback)
                                     stream
                                 }
                                 require(gateway.currentPolicy()==mode){"Network mode changed"}

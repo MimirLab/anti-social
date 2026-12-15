@@ -185,6 +185,7 @@ class NetworkGateway(private val cleaner: UrlCleaner, initialFilter: RequestFilt
         return url.encodedPath=="/__wb/videoinfo"&&url.queryParameterNames==setOf("vtype","vid")&&url.queryParameter("vtype")=="youtube"&&url.queryParameter("vid")?.matches(id)==true ||
             Regex("^/web/(?:0|[0-9]{14})(?:id_)?/https?://wayback-fakeurl\\.archive\\.org/yt/[A-Za-z0-9_-]{11}$").matches(url.encodedPath)&&url.query==null
     }
+    internal fun originalHost(host:String)=originalDomains.any {host==it || host.endsWith(".$it")}
     private fun searchHost(host: String)=searchDomains.any {host==it||host.endsWith(".$it")}
     private fun routeFor(request: Request)=if(searchHost(request.url.host))NetworkRoute.TOR else request.tag(NetworkRoute::class.java) ?: NetworkRoute.DEFAULT
     private fun validate(url: HttpUrl,request: Request?=null) {
@@ -198,7 +199,7 @@ class NetworkGateway(private val cleaner: UrlCleaner, initialFilter: RequestFilt
         if(allowHttpForTests)return
         if(url.username.isNotEmpty()||url.password.isNotEmpty())throw IOException("Source credentials are not supported")
         if(url.host=="localhost"||url.host.endsWith(".local")||url.host.endsWith(".localhost"))throw IOException("Private destinations are not public sources")
-        if(!originalFallback && originalDomains.any {url.host==it||url.host.endsWith(".$it")})throw IOException("Original-site access is disabled")
+        if(!originalFallback && originalHost(url.host))throw IOException("Original-site access is disabled")
         if(url.host.contains(':') || url.host.matches(Regex("[0-9.]+"))) {
             val address=InetAddress.getByName(url.host)
             if(privateAddress(address))throw IOException("Private destinations are not public sources")

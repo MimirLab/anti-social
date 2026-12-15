@@ -23,7 +23,10 @@ A second cold pass with the changes returned dated roots on 20 of the same
 21 targets. Truth Social still returned 403. Snapchat needed one request.
 Reddit used six request starts in 2.16 s compared with 17 in 6.00 s on the first
 run. The YouTube playback probe selected the new alternate in 1.90 s compared
-with an original in 9.30 s previously. Those timings include upstream variance.
+with an original in 9.30 s previously. This measured playlist acquisition,
+before the Android playback correction below. On the same 19 successful target
+pairs median acquisition went from 3.64 to 2.36 s while request starts rose
+from 105 to 116. Those timings include upstream variance.
 Tumblr took 16.59 s and Tieba took 14.62 s on the second run even though both
 succeeded. Tieba used its original client that time.
 
@@ -50,9 +53,15 @@ entries and correctly counted zero toward a fresh feed check.
   additional posts with no overlap. One early attempt on the second timed out.
   Its sampled feed lacked a cursor. Neither observation establishes exhaustion.
 * **YouTube.** `yt.chocolatemoo53.com` returned both requested IDs, passed stream
-  sampling on both, supplied 60 dated channel entries, 20 search results and
-  17 comments. Sampling identifies media bytes. It cannot prove uninterrupted
-  playback. The playback planner now shares the ordinary reader's source ordering
+  playlist recognition on both, supplied 60 dated channel entries, 20 search results and
+  17 comments. The first Android player test failed with original fallback off.
+  The master playlist sent both audio and video to the disabled original.
+  The reader now requests [Invidious-hosted renditions](https://github.com/iv-org/invidious/blob/master/src/invidious/routes/api/manifest.cr)
+  for plain same-origin HLS variant URLs. It leaves signed queries, other hosts
+  and Piped links intact. Two follow-up segment reads returned media bytes.
+  The existing short playlist sample can reject a visible original-site reference
+  before declaring a winner. Later requests still pass through the gateway.
+  The playback planner now shares the ordinary reader's source ordering
   and respects metadata cooldowns. Its limit remains five alternates, two at a
   time, before an allowed original. A fifth eligible source can cost a third
   batch during a total outage. The YouTube audit now loads the supplemental
@@ -86,9 +95,21 @@ on the same upstream service. Count working methods separately from hostnames.
   supplied the requested video on this connection. Keep TLS, redirect, identity
   and XML checks intact.
 
+In a separate six-target run, second reads used the learned route and existing
+connections, without a stored feed frontier. Reddit, TikTok, Snapchat and
+Pinterest each took one request start and 141–295 ms. Tumblr took two starts
+and 2.01 s. Tieba changed readers and took 14.62 s. Reusing a route helps most
+when the upstream stays healthy.
+
 ## Other routes
 
-The Android API 35 fixture got ten publisher links through the selected index
+The Android API 35 fixture returned both Snapchat snapshots, both Reddit
+communities, the exact YouTube post and its channel. For a single site-wide
+search control, TikTok delivered 27 posts. Instagram delivered 38 profiles
+and zero posts. X delivered zero posts. Those search results remain a gap even
+when direct profile reading works.
+
+The fixture got ten publisher links through the selected index
 using embedded Tor. These were discovery leads only. Two protected regional
 directory reads failed. An isolated diagnostic reproduced a 200 HTML response
 containing a database runtime error at Private.coffee and a 24-second timeout at
