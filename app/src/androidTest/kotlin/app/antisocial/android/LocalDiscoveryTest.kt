@@ -34,7 +34,14 @@ class LocalDiscoveryTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialIsolatedFixtureDevice")=="true")
         runBlocking {repo.awaitReady()};preferences=repo.prefs.export().toString();backend=model.localSearch.backend
         runBlocking(Dispatchers.IO){repo.localDiscovery.cleanup(clear=true)}
-        ui.runOnIdle {repo.prefs.intervalMinutes=0;model.section("discover");model.localSearch.stop();model.localSearch.mode(LocalSearchMode.BUSINESSES);model.localSearch.area(area);model.localSearch.text("");model.localSearch.saved(false)}
+        ui.runOnIdle {
+            repo.prefs.intervalMinutes=0
+            // Opening a cached shop can now resolve profiles even without a
+            // search. Never send fixture identities to a public route.
+            model.localSearch.backend=fixture(LocalExtraction())
+            model.section("discover");model.localSearch.stop();model.localSearch.mode(LocalSearchMode.BUSINESSES)
+            model.localSearch.area(area);model.localSearch.text("");model.localSearch.saved(false)
+        }
     }
     @After fun restore() {
         if(!::preferences.isInitialized)return
@@ -931,7 +938,18 @@ class LocalDiscoveryTest {
     }
 
     @Test fun detailEdgeDragsKeepTheBusinessAndEventReadingViewportFixed() {
-        val long=place.copy(description=(1..90).joinToString("\n"){"Useful visiting detail number $it for this location."})
+        val checkStarted=CompletableDeferred<Unit>()
+        val checkStopped=CompletableDeferred<Unit>()
+        ui.runOnIdle {
+            model.localSearch.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    require(source.kind==LocalSourceKind.SOCIAL)
+                    checkStarted.complete(Unit)
+                    try {awaitCancellation()} finally {checkStopped.complete(Unit)}
+                }
+            }
+        }
+        val long=place.copy(socials=place.socials.takeLast(1),description=(1..90).joinToString("\n"){"Useful visiting detail number $it for this location."})
         runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(long)),area)}
         show();ui.waitUntil {model.localSearch.state.value.businesses.any {it.id==long.id}}
         ui.onNodeWithTag("Business ${long.id}").performClick()
@@ -943,11 +961,14 @@ class LocalDiscoveryTest {
                 assertEquals("An edge drag must not also move the reading sheet",top,node.fetchSemanticsNode().boundsInRoot.top,2f)
             }finally {node.performTouchInput {up()}}
         }
+        ui.waitUntil(5000){checkStarted.isCompleted}
         edge("Business details",180f)
         ui.onNodeWithTag("Business details").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,100_000f)}
         edge("Business details",-180f);evidence("business-fixed-edge-scroll")
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        ui.waitForIdle()
         ui.waitUntil {ui.onAllNodesWithTag("Business details").fetchSemanticsNodes().isEmpty()}
+        ui.waitUntil {checkStopped.isCompleted}
         val event=LocalEvent("fixture-fixed-event","A long public workshop",LocalEventTime(area.today().plusDays(1).toString(),allDay=true),description=long.description,locality=area.name,point=area.point)
         runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(events=listOf(event)),area)}
         ui.runOnIdle {model.localSearch.mode(LocalSearchMode.EVENTS)}
