@@ -7,6 +7,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * announcement. Exact complete destinations supply the relationship; a shared
  * headline, domain or picture does not. Both different pictures are preserved. */
 internal object SharedArticlePreviews {
+    private const val WINDOW = 10 * 60_000L
     private val cardPath=Regex("/card_img/[0-9]{1,40}/[A-Za-z0-9_-]{1,100}")
     private fun eligible(post:Post)=!post.preview&&post.parentId==null&&post.recoveredArchive==null&&
         post.body.length.toLong()+post.title.length<=16_384&&post.publishedAt?.let {it>0}==true&&post.media.isNotEmpty()&&
@@ -41,7 +42,7 @@ internal object SharedArticlePreviews {
     fun accepts(posts:List<Post>):Boolean=CrossPostFusion.withPrepared {
         if(posts.size !in 2..CrossPosts.MAX_EDITIONS||posts.map(CrossPosts::originalKey).distinct().size!=posts.size||posts.any {!eligible(it)})return@withPrepared false
         val times=posts.map {requireNotNull(it.publishedAt)}
-        if(times.max()-times.min()>10*60_000)return@withPrepared false
+        if(times.max()-times.min()>WINDOW)return@withPrepared false
         val previews=posts.filter {key(it)!=null}
         val resource=previews.map(::key).distinct().singleOrNull() ?: return@withPrepared false
         val announcements=posts.filter {it !in previews}
@@ -60,25 +61,57 @@ internal object SharedArticlePreviews {
         }}
     }
     fun previewKeys(posts:List<Post>):Set<String> = if(accepts(posts))posts.filter {key(it)!=null}.mapTo(linkedSetOf(),CrossPosts::originalKey)else emptySet()
-    fun collect(groups:List<PostGroup>,owners:Map<String,String?>,checkpoint:()->Unit):List<PostGroup> {
-        if(groups.size<2)return groups
-        val candidates=linkedMapOf<Pair<String,String>,MutableSet<Int>>()
-        groups.forEachIndexed {index,group->
+    fun collect(groups: List<PostGroup>, owners: Map<String, String?>, checkpoint: () -> Unit): List<PostGroup> {
+        if (groups.size < 2) return groups
+        val previews = mutableMapOf<Pair<String, String>, MutableList<Int>>()
+        val publishers = groups.mapIndexed { i, group ->
             checkpoint()
-            val owner=group.posts.map {owners[CrossPosts.originalKey(it)]}.distinct().singleOrNull() ?: return@forEachIndexed
-            group.posts.mapNotNull(::key).distinct().forEach {candidates.getOrPut(owner to it){linkedSetOf()}.add(index)}
+            val owner = group.posts.map { owners[CrossPosts.originalKey(it)] }.distinct().singleOrNull()
+            if (owner != null) group.posts.mapNotNull(::key).distinct().singleOrNull()?.let { url ->
+                previews.getOrPut(owner to url) { mutableListOf() }.add(i)
+            }
+            owner
         }
-        val replacements=hashMapOf<Int,PostGroup>();val removed=hashSetOf<Int>()
-        for((scope,previews)in candidates) {
-            checkpoint();val (owner,url)=scope
-            val other=groups.indices.filter {i->i !in removed&&i !in previews&&groups[i].posts.all {owners[CrossPosts.originalKey(it)]==owner}&&groups[i].posts.any {carries(it,url)}}
-            val indexes=(previews+other).filter {it !in removed}
-            if(indexes.size !in 2..32)continue
-            val originals=indexes.flatMap {groups[it].posts}
-            if(!accepts(originals))continue
-            val ordered=originals.sortedWith(compareBy<Post>{it.publishedAt}.thenBy(CrossPosts::originalKey))
-            replacements[indexes.first()]=PostGroup(ordered);removed+=indexes.drop(1)
+        if (previews.isEmpty()) return groups
+
+        // Index only requested exact URLs, once. A publication can reuse the
+        // same article days later. Scope the budget to each preview's clock.
+        val announcements = mutableMapOf<Pair<String, String>, MutableSet<Int>>()
+        val previewIndexes = previews.values.flatten().toHashSet()
+        for ((i, group) in groups.withIndex()) {
+            checkpoint()
+            val owner = publishers[i] ?: continue
+            if (i in previewIndexes) continue
+            for (post in group.posts) if (eligible(post)) {
+                for (url in PostLinks.urls(post)) {
+                    val scope = owner to url
+                    if (scope in previews) announcements.getOrPut(scope) { linkedSetOf() }.add(i)
+                }
+            }
         }
-        return groups.indices.filter {it !in removed}.map {replacements[it] ?: groups[it]}
+        val assignments = mutableMapOf<Int, MutableList<Int>>()
+        for ((scope, cards) in previews) {
+            val candidates = announcements[scope] ?: continue
+            val timeline = CrossPosts.TimeCandidates(candidates.toList()) { groups[it].primary.publishedAt }
+            for (card in cards) {
+                checkpoint()
+                // A shared URL must never join two different authored stories.
+                // The candidate is an already formed group, with all editions.
+                val nearby = timeline.around(groups[card].primary.publishedAt, WINDOW, limit = 1) ?: continue
+                val target = nearby.singleOrNull() ?: continue
+                assignments.getOrPut(target) { mutableListOf() }.add(card)
+            }
+        }
+        val replacements = mutableMapOf<Int, PostGroup>()
+        val removed = hashSetOf<Int>()
+        for ((target, cards) in assignments) {
+            checkpoint()
+            if (cards.size >= 32) continue
+            val originals = groups[target].posts + cards.flatMap { groups[it].posts }
+            if (!accepts(originals)) continue
+            replacements[target] = PostGroup(originals.sortedWith(compareBy<Post> { it.publishedAt }.thenBy(CrossPosts::originalKey)))
+            removed += cards
+        }
+        return groups.indices.filterNot { it in removed }.map { replacements[it] ?: groups[it] }
     }
 }

@@ -33,28 +33,10 @@ internal object CarriedRecording {
         val durations=posts.mapNotNull {it.media.single().durationMs}
         return durations.isEmpty()||durations.max()-durations.min()<=maxOf(750L,durations.max()/100)
     }
-    fun collect(groups:List<PostGroup>,owners:Map<String,String?>,checkpoint:()->Unit):List<PostGroup> {
-        if(groups.size<2)return groups
-        val buckets=linkedMapOf<Pair<String,String>,MutableList<Int>>()
-        groups.forEachIndexed {index,group->
-            checkpoint()
-            val owner=group.posts.map {owners[CrossPosts.originalKey(it)]}.distinct().singleOrNull() ?: return@forEachIndexed
-            val keys=group.posts.map {key(it) ?: return@forEachIndexed}.distinct()
-            keys.singleOrNull()?.let {buckets.getOrPut(owner to it){mutableListOf()}.add(index)}
+    fun collect(groups:List<PostGroup>,owners:Map<String,String?>,checkpoint:()->Unit):List<PostGroup> =
+        MediaFamilies.collect(groups, 128, checkpoint, ::accepts) identify@{ posts ->
+            val owner = posts.map { owners[CrossPosts.originalKey(it)] }.distinct().singleOrNull() ?: return@identify null
+            val recording = posts.map { key(it) ?: return@identify null }.distinct().singleOrNull() ?: return@identify null
+            owner to recording
         }
-        val replacements=hashMapOf<Int,PostGroup>();val removed=hashSetOf<Int>()
-        for(bucket in buckets.values.filter {it.size in 2..128}) {
-            val families=mutableListOf<MutableList<Int>>()
-            for(index in bucket.sortedWith(compareBy<Int>{groups[it].posts.minOf {p->requireNotNull(p.publishedAt)}}.thenBy {CrossPosts.originalKey(groups[it].primary)})) {
-                checkpoint()
-                val target=families.filter {accepts((it+index).flatMap {i->groups[i].posts})}.singleOrNull()
-                if(target==null)families+=mutableListOf(index)else target+=index
-            }
-            for(family in families.filter {it.size>1}) {
-                val posts=family.flatMap {groups[it].posts}.sortedWith(compareBy<Post>{it.publishedAt}.thenBy(CrossPosts::originalKey))
-                replacements[family.first()]=PostGroup(posts);removed+=family.drop(1)
-            }
-        }
-        return groups.indices.filter {it !in removed}.map {replacements[it] ?: groups[it]}
-    }
 }

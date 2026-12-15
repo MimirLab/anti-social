@@ -45,6 +45,23 @@ class CarriedRecordingTest {
             clip.replace("video.twimg.com","user:pass@video.twimg.com"),clip.replace("video.twimg.com","video.twimg.com:444"),clip+"#other",
             clip.replace("/vid/","/pl/"),clip.replace(".mp4",".m3u8")))assertNull(CarriedRecording.key(posts.first().copy(media=listOf(Media(url,"video")))),url)
     }
+    @Test fun aCompleteRecordingFamilyDoesNotDependOnWhichPlatformPostedFirst() {
+        val first = posts[2]
+        val second = first.copy(id = "734009", canonicalUrl = "https://www.instagram.com/p/Workshop734009/",
+            body = "Watch our complete rebuild.", publishedAt = at + 180_000)
+        for (time in listOf(at, at + 150_000, at + 240_000)) {
+            val rows = listOf(first, second, posts.last().copy(publishedAt = time))
+            assertTrue(CrossPosts.carriedRecordingCollection(rows))
+            for (input in listOf(rows, rows.reversed())) {
+                val group = groups(input).single()
+                assertEquals(rows.toSet(), group.posts.toSet())
+                assertEquals(time.coerceAtMost(first.publishedAt!!), group.primary.publishedAt)
+            }
+        }
+        // Same-platform reuse still needs its own proof with no outside carrier.
+        assertEquals(2, groups(listOf(first, second)).size)
+    }
+
     @Test fun repeatedReuseCannotBridgeBeyondTheWholeFamilyWindow() {
         val rows=listOf(posts[0],posts[1].copy(publishedAt=at+5*60*60_000),posts[2].copy(publishedAt=at+10*60*60_000))
         assertFalse(CrossPosts.carriedRecordingCollection(rows));assertEquals(2,groups(rows).size)

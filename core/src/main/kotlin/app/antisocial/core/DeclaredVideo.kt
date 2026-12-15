@@ -80,32 +80,6 @@ object DeclaredVideo {
      * an original before its existing cross-platform counterparts can join.
      * Revalidate the whole union; a reused middle clip cannot bridge families.
      * Overflow is unexamined, not evidence of difference. */
-    internal fun collect(groups:List<PostGroup>,proof:(List<Post>)->Boolean,checkpoint:()->Unit):List<PostGroup> {
-        if(groups.size<2)return groups
-        val buckets=linkedMapOf<String,MutableList<Int>>()
-        groups.forEachIndexed {index,group->
-            checkpoint()
-            val clips=group.posts.mapNotNull(::recording).distinct()
-            clips.singleOrNull()?.let {buckets.getOrPut(it){mutableListOf()}.add(index)}
-        }
-        val replacements=hashMapOf<Int,PostGroup>();val removed=hashSetOf<Int>()
-        for(bucket in buckets.values.filter {it.size in 2..128}) {
-            val families=mutableListOf<MutableList<Int>>()
-            val order=bucket.sortedWith(compareBy<Int>{groups[it].posts.minOf {p->p.publishedAt ?: Long.MAX_VALUE}}.thenBy {CrossPosts.originalKey(groups[it].primary)})
-            for(index in order) {
-                checkpoint()
-                val options=families.filter {family->
-                    val originals=(family+index).flatMap {groups[it].posts}
-                    originals.size<=CrossPosts.MAX_EDITIONS&&proof(originals)
-                }
-                val target=options.singleOrNull()
-                if(target==null)families+=mutableListOf(index)else target+=index
-            }
-            for(family in families.filter {it.size>1}) {
-                val originals=family.flatMap {groups[it].posts}.sortedWith(compareBy<Post>{it.publishedAt ?: Long.MAX_VALUE}.thenBy(CrossPosts::originalKey))
-                replacements[family.first()]=PostGroup(originals);removed+=family.drop(1)
-            }
-        }
-        return groups.indices.filter {it !in removed}.map {replacements[it] ?: groups[it]}
-    }
+    internal fun collect(groups:List<PostGroup>,proof:(List<Post>)->Boolean,checkpoint:()->Unit):List<PostGroup> =
+        MediaFamilies.collect(groups, 128, checkpoint, proof) { posts -> posts.mapNotNull(::recording).distinct().singleOrNull() }
 }

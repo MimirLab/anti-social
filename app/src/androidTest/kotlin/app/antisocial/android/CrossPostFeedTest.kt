@@ -294,6 +294,74 @@ class CrossPostFeedTest {
         ui.onNodeWithContentDescription("Bluesky original actions").performScrollTo().assertIsDisplayed()
         evidence("all-one-card-two-platforms-native")
     }
+    @Test fun twoAcquisitionsKeepOneNativeCaptionAndAllFourSavedEditions() {
+        val originalPolicy = repo.gateway.currentPolicy()
+        repo.gateway.configure(NetworkPolicy(tor = true))
+        val files = mutableListOf<Pair<String, File>>()
+        try {
+            val text = "Tonight we unveil the restored clock."
+            val fb = follow(Platform.FACEBOOK)
+            val link = "https://www.facebook.com/$handle"
+            val bridge = "https://public.example"
+            val direct = Source(Platform.FACEBOOK, "original", "https://www.facebook.com", role = SourceRole.ORIGINAL)
+            val relayed = Source(Platform.FACEBOOK, "rss-bridge", bridge)
+            val x = post(Platform.X, 71, body = text, title = "", time = now - 90_000)
+            val blue = post(Platform.BLUESKY, 72, body = text, time = now - 80_000)
+            val numeric = Post("12345$suffix", Platform.FACEBOOK, "https://www.facebook.com/100011122233344/posts/12345$suffix",
+                "Workshop", text, publishedAt = now - 60_000, provenance = Provenance(direct, now, link))
+            val other = numeric.copy(id = "pfbidPublicClock$suffix", canonicalUrl = "$link/posts/pfbidPublicClock$suffix",
+                provenance = Provenance(relayed, now, "$bridge/feed"))
+            val originals = listOf(x, blue, numeric, other).mapIndexed { i, post ->
+                val url = "https://pictures.example.org/$suffix/clock-$i.jpg"
+                val file = File(ui.activity.cacheDir, "workshop-$suffix-$i.png")
+                val bitmap = android.graphics.Bitmap.createBitmap(320, 160, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                canvas.drawColor(listOf(0xff162e36, 0xff733957, 0xff327463, 0xff92560f)[i].toInt())
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                paint.color = android.graphics.Color.rgb(143, 230, 185)
+                canvas.drawCircle(160f, 80f, 65f, paint)
+                paint.strokeWidth = 6f
+                paint.color = android.graphics.Color.BLACK
+                canvas.drawLine(160f, 80f, 160f, 28f, paint)
+                canvas.drawLine(160f, 80f, if (i % 2 == 0) 196f else 124f, if (i < 2) 60f else 100f, paint)
+                file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+                val key = Repository.hash(url)
+                files += key to file
+                runBlocking { repo.dao.putMedia(MediaRow(key, file.path, file.length(), now)) }
+                post.copy(media = listOf(Media(url)))
+            }
+            records += originals
+            val primary = originals.first()
+            store(primary, follow(Platform.X))
+            store(originals[1], follow(Platform.BLUESKY))
+            store(originals[2], fb)
+            store(originals[3], fb)
+            seed("all", originals)
+            val vm = model()
+            show(vm, all = true)
+            waitRow(primary)
+            rowCount(originals, 1)
+            ui.onAllNodesWithText(text).assertCountEquals(1)
+            val id = repo.key(primary)
+            val row = hasAnyAncestor(hasTestTag("Feed row $id"))
+            for (platform in listOf("X", "Facebook", "Bluesky")) {
+                revealCombinedControl(hasContentDescription("$platform original actions") and row)
+            }
+            evidence("one-announcement-two-acquisitions")
+            runBlocking {
+                repo.library.save(primary, emptyList(), fusionRoots = originals)
+                val saved = repo.library.details(id)!!.fusionRoots.orEmpty()
+                assertEquals(originals.map(repo::key).toSet(), repo.library.normalizedFusionRoots(primary, saved).map(repo::key).toSet())
+                assertEquals(4, collectedAttachments(saved).size)
+            }
+        } finally {
+            repo.gateway.configure(originalPolicy)
+            runBlocking { files.forEach { (key, file) -> repo.dao.removeMedia(listOf(key)); file.delete() } }
+            repo.images.clear()
+        }
+    }
+
     @Test fun shortConcurrentEditionsShowOneCaptionWithEveryAttachmentAndDiscussion() {
         val text="NEXT STOP: KANSAS 🇺🇸"
         val x=post(Platform.X,body=text).copy(media=listOf(Media("https://fixture.invalid/one.jpg")))

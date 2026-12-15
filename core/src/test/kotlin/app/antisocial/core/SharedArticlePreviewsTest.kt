@@ -65,6 +65,26 @@ class SharedArticlePreviewsTest {
         }
         assertEquals(2,groups(listOf(facebook,preview,instagram.copy(body="A different concert has been cancelled."))).size)
     }
+    @Test fun earlierReportingOnTheSameArticleCannotVetoALaterPreview() {
+        val history = (1..40).map { i ->
+            facebook.copy(id = "91$i", canonicalUrl = "https://www.facebook.com/asworkshop/posts/91$i",
+                body = "Workshop bulletin $i. Earlier reporting about different equipment.", publishedAt = at - i * 3_600_000L)
+        }
+        val current = listOf(facebook, instagram, preview)
+        for (input in listOf(history + current, current.reversed() + history.reversed())) {
+            val grouped = groups(input)
+            assertEquals(current.toSet(), grouped.single { preview in it.posts }.posts.toSet())
+            assertEquals(input.size, grouped.sumOf { it.posts.size })
+        }
+    }
+    @Test fun onePreviewCannotTurnTwoDifferentStoriesIntoCopies() {
+        val correction = facebook.copy(id = "846001", canonicalUrl = "https://www.facebook.com/asworkshop/posts/846001",
+            body = "The repair session is cancelled. Do not bring your equipment.", publishedAt = at + 30_000)
+        val rows = listOf(facebook, preview, correction)
+        assertEquals(3, groups(rows).size)
+        assertEquals(3, groups(rows.reversed()).size)
+    }
+
     @Test fun articleWitnessMustBePresentInTheSourceNotGuessedFromThePreview() {
         val without=facebook.copy(body=caption,links=emptyList())
         assertFalse(CrossPosts.articlePreviewCollection(listOf(without,preview)));assertEquals(2,groups(listOf(without,preview)).size)

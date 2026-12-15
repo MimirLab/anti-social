@@ -64,7 +64,7 @@ object CrossPosts {
     private const val MAX_CANDIDATES=128
     /** One invocation's immutable time index. Overflow is unexamined, never a
      * truncated list that could manufacture a unique matching destination. */
-    private class TimeCandidates<T>(values:List<T>,time:(T)->Long?) {
+    internal class TimeCandidates<T>(values:List<T>,time:(T)->Long?) {
         private val rows=values.mapNotNull {value->time(value)?.takeIf {it>0}?.let {it to value}}.sortedBy {it.first}
         private fun boundary(at:Long,after:Boolean):Int {
             var low=0;var high=rows.size
@@ -74,19 +74,19 @@ object CrossPosts {
             }
             return low
         }
-        fun between(first:Long,last:Long):List<T>? {
+        fun between(first:Long,last:Long,limit:Int=MAX_CANDIDATES):List<T>? {
             if(first>last)return emptyList()
             val start=boundary(first,false);val end=boundary(last,true)
             if(start==end)return emptyList()
-            return if(end-start>MAX_CANDIDATES)null else rows.subList(start,end).map {it.second}
+            return if(end-start>limit)null else rows.subList(start,end).map {it.second}
         }
-        fun around(at:Long?):List<T>? {
-            if(at==null||at<=0)return emptyList()
-            return between(timeLower(at),timeUpper(at))
+        fun around(at: Long?, window: Long = UNLINKED_WINDOW, limit: Int = MAX_CANDIDATES): List<T>? {
+            if (at == null || at <= 0) return emptyList()
+            return between(timeLower(at, window), timeUpper(at, window), limit)
         }
     }
-    private fun timeLower(at:Long)=maxOf(1L,at-UNLINKED_WINDOW)
-    private fun timeUpper(at:Long)=if(at>Long.MAX_VALUE-UNLINKED_WINDOW)Long.MAX_VALUE else at+UNLINKED_WINDOW
+    private fun timeLower(at:Long,window:Long=UNLINKED_WINDOW)=maxOf(1L,at-window)
+    private fun timeUpper(at:Long,window:Long=UNLINKED_WINDOW)=if(at>Long.MAX_VALUE-window)Long.MAX_VALUE else at+window
     private val meaningfulSymbols=Regex("[\\p{So}\\p{Sm}\\p{Sc}\\p{Sk}]")
     private val urlPattern=Regex("https://[^\\s<>\"']+",RegexOption.IGNORE_CASE)
     private val invisible=Regex("[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
@@ -1469,6 +1469,77 @@ object CrossPosts {
         if(minOf(first.tokens.size,second.tokens.size)<12)return match.exact&&distance<=30*60*1000L&&corroborated
         return corroborated||match.exact&&minOf(first.tokens.size,second.tokens.size)>=24&&minOf(first.text.length,second.text.length)>=160
     }
+    /** Resolve a complete caption family before greedily selecting any pair.
+     * A partial photo observation can otherwise pair a peer with just one of
+     * two repeats and make the other unreachable. Inspect only the direct
+     * neighbours of a single-platform witness, never a transitive closure. */
+    private fun unanimousCaptionFamilies(
+        rows: List<Features>, edges: Array<out Set<Int>>, repeats: Array<out Set<Int>>, checkpoint: () -> Unit
+    ): MutableList<MutableList<Int>> {
+        val result = mutableListOf<MutableList<Int>>()
+        val visited = BooleanArray(rows.size)
+        for (seed in rows.indices) {
+            if (visited[seed] || edges[seed].size !in 2 until MAX_EDITIONS) continue
+            val owner = rows[seed].owner ?: continue
+            checkpoint()
+            val family = edges[seed] + seed
+            val byPlatform = family.groupBy { rows[it].post.platform }
+            if (byPlatform.size != family.size - 1) continue
+            val (a, b) = byPlatform.values.single { it.size == 2 }
+            // No cross-platform edge can join two posts on the same platform.
+            // Degree and closure therefore prove that *all* cross-platform
+            // pairs matched, with no competing or outside copy in this pass.
+            if (family.any { i ->
+                    val expected = family.size - byPlatform.getValue(rows[i].post.platform).size
+                    rows[i].owner != owner || edges[i].size != expected ||
+                        edges[i].any { it !in family } || repeats[i].any { it !in family }
+                }) continue
+            family.forEach { visited[it] = true }
+            val posts = family.map { rows[it].post }
+            if (b in repeats[a]) {
+                // A direct repeat already passed its ordinary detector.
+                if (!sameLiteralCaption(posts) || CrossPostFusion.compose(posts) == null) continue
+            } else {
+                // Different acquisition IDs require corroboration by at least
+                // two other platforms AND the same actual supplying feed.
+                if (rows[a].suppliedBy.intersect(rows[b].suppliedBy).size != 1 || !corroboratedEditions(posts)) continue
+            }
+            // Rows are newest first. Use the same oldest-first order and ID
+            // tie-breaker as the ordinary copy cohorts.
+            result += family.sortedWith(compareBy<Int> { rows[it].post.publishedAt ?: Long.MAX_VALUE }
+                .thenBy { originalKey(rows[it].post) }).toMutableList()
+        }
+        return result
+    }
+
+    private fun sameLiteralCaption(posts: List<Post>): Boolean {
+        fun literal(post: Post) = TextWhitespace.collapse(PostPresentation.content(post)).trim()
+        val caption = literal(posts.first())
+        return caption.isNotEmpty() && posts.all { literal(it) == caption }
+    }
+
+    /** Portable evidence for reading/saving an already admitted announcement.
+     * The live matcher also requires the same supplying subscription and the
+     * complete reciprocal graph. Neither proof makes the two URLs aliases. */
+    fun corroboratedEditions(posts: List<Post>): Boolean {
+        if (posts.size !in 4..MAX_EDITIONS) return false
+        val platforms = posts.groupBy { it.platform }
+        if (platforms.size != posts.size - 1) return false
+        val (a, b) = platforms.values.single { it.size == 2 }
+        if (a.publishedAt != b.publishedAt || a.author.isBlank() || a.author != b.author) return false
+        val roles = listOf(a, b).map { p ->
+            p.provenance?.source?.takeIf { it.platform == p.platform }?.role ?: return false
+        }
+        if (SourceRole.ORIGINAL !in roles || SourceRole.ALTERNATE !in roles) return false
+        if (posts.any { it.preview || it.parentId != null || it.recoveredArchive != null || it.media.isEmpty() ||
+                it.title.length.toLong() + it.body.length > MAX_TEXT || !realOriginal(it) }) return false
+        val times = posts.map { it.publishedAt?.takeIf { t -> t > 0 } ?: return false }
+        if (times.max() - times.min() > 600_000L || posts.map(::originalKey).distinct().size != posts.size) return false
+        if (!sameLiteralCaption(posts) || posts.any { editorialLinks(it).isNotEmpty() }) return false
+        val caption = PostPresentation.content(a).trim()
+        return !caption.endsWith("...") && !caption.endsWith('…') && CrossPostFusion.compose(posts) != null
+    }
+
     private fun candidateKeys(row: Features): Set<String> = buildSet {
         if(row.text.isNotBlank()){add("text:"+row.text);add("base:"+row.base)}
         normalizedUrl(row.post.canonicalUrl)?.let {add("url:"+it)}
@@ -1576,31 +1647,32 @@ object CrossPosts {
                 row.copy(decoration=if(old?.decorationKnown==true)old.decoration?.copy(post=row.post)else DecoratedPostCopies.prepare(row.post))
             }else row
         }
-        fun nominate(keys:List<Set<String>>,exactKeys:List<String>):List<Set<Int>?> {
-        val index=mutableMapOf<String,MutableList<Int>>()
-        keys.forEachIndexed {i,names->names.forEach {index.getOrPut(it){mutableListOf()}.add(i)}}
-        return keys.mapIndexed {i,names->
-            checkpoint()
-            val textKey=exactKeys[i]
-            val exactBucket=index[textKey].orEmpty()
-            if(exactBucket.size>MAX_CANDIDATES+1)null else {
-                val exact=exactBucket.filter {it!=i}.toCollection(LinkedHashSet())
-                val extra=LinkedHashSet<Int>()
-                // Keep precise, complete buckets before broad shared links.
-                // A crowded route must not erase comparisons admitted by a
-                // more selective route. The total budget remains unchanged;
-                // skipped buckets mean unexamined, never a negative match.
-                for(name in names.filter {it!=textKey}.sortedWith(compareBy<String>{index[it].orEmpty().size}.thenBy {it})) {
-                    val bucket=index[name].orEmpty()
-                    // Repeated article/home/media links do not defeat a precise
-                    // text bucket. Ignore whole broad buckets, never their first N.
-                    if(bucket.size>MAX_CANDIDATES+1)continue
-                    val additions=bucket.filter {it!=i&&it !in exact&&it !in extra}
-                    if(exact.size+extra.size+additions.size<=MAX_CANDIDATES)extra+=additions
+        fun nominate(keys: List<Set<String>>, exactKeys: List<String>): List<Set<Int>?> {
+            val index = mutableMapOf<String, MutableList<Int>>()
+            keys.forEachIndexed { i, names -> names.forEach { index.getOrPut(it) { mutableListOf() }.add(i) } }
+            val history = mutableMapOf<String, TimeCandidates<Int>>()
+            return keys.mapIndexed { i, names ->
+                checkpoint()
+                val textKey = exactKeys[i]
+                val bucket = index[textKey].orEmpty()
+                // Apply the limit to the entire relevant interval, never to a prefix of history.
+                // Older explicit references and asset matches can still nominate via their own keys.
+                val exact = if (bucket.size <= MAX_CANDIDATES + 1) bucket else {
+                    val at = ordered[i].post.publishedAt?.takeIf { it > 0 } ?: return@mapIndexed null
+                    val timeline = history.getOrPut(textKey) { TimeCandidates(bucket) { ordered[it].post.publishedAt } }
+                    timeline.around(at, MAX_COPY_WINDOW, MAX_CANDIDATES + 1) ?: return@mapIndexed null
                 }
-                LinkedHashSet(exact).apply {addAll(extra)}
+                val selected = exact.filterTo(linkedSetOf()) { it != i }
+                // Reserve precise complete buckets before common links. Never sample a
+                // crowded bucket into an apparently unique candidate.
+                for (name in names.filter { it != textKey }.sortedWith(compareBy<String> { index.getValue(it).size }.thenBy { it })) {
+                    val others = index.getValue(name)
+                    if (others.size > MAX_CANDIDATES + 1) continue
+                    val additions = others.filter { it != i && it !in selected }
+                    if (selected.size + additions.size <= MAX_CANDIDATES) selected += additions
+                }
+                selected
             }
-        }
         }
         val nominationKeys=ordered.mapIndexed {i,row->checkpoint();retained[i]?.candidates ?: candidateKeys(row)}
         if(preparation!=null)ordered.forEachIndexed {i,row->
@@ -1650,11 +1722,13 @@ object CrossPosts {
         // First collapse verified repetitions/copies into complete-link cohorts.
         // The earliest original anchors a cohort; a chain of near dates or
         // partial matches cannot transitively swallow a different post.
-        val cohorts=mutableListOf<MutableList<Int>>()
+        val cohorts=unanimousCaptionFamilies(ordered,edges,repeatEdges,checkpoint)
         val cohortOf=IntArray(ordered.size){-1}
+        cohorts.forEachIndexed { id, family -> family.forEach { cohortOf[it] = id } }
         val oldest=ordered.indices.sortedWith(compareBy<Int> {ordered[it].post.publishedAt ?: Long.MAX_VALUE}.thenBy {originalKey(ordered[it].post)})
         oldest.forEach {i->
             checkpoint()
+            if (cohortOf[i] >= 0) return@forEach
             val matching=repeatEdges[i].mapNotNull {cohortOf[it].takeIf {id->id>=0}}.distinct().filter {id->
                 val members=cohorts[id]+i
                 if(members.size>MAX_EDITIONS||cohorts[id].any {it !in repeatEdges[i]})false else {

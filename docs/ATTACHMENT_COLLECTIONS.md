@@ -1,5 +1,36 @@
 # Attachment collections
 
+## Debugging a split or an incorrect merge
+
+Start with the entire feed window. A successful comparison of two posts proves
+very little about what happens in a feed with a third competing edition.
+
+1. Check which originals survived acquisition and which subscription actually
+   supplied each. Display names alone cannot establish a shared publisher.
+2. Check mutual nomination in `CrossPosts`. If an exact caption fills its
+   budget, try the complete existing 30-day window on either side. If that
+   still overflows, leave that comparison unresolved. Taking the first 128
+   could make a competing edition disappear.
+3. Compare the pair decisions with the group. For a repeated platform, check
+   every cross-platform pair and look for outside competitors before choosing
+   a smaller group. Two different retrieval IDs can belong on one card while
+   remaining distinct originals. See `CrossPostFamilyTest` for the required
+   corroboration and the counterexamples.
+4. Replay with no media observations, partial observations and complete
+   observations. `MediaFamilies` tests the entire candidate set against each
+   detector's evidence rules before partitioning. Two early copies can lack
+   a third platform's recording evidence. An article preview can attach only
+   to a single nearby announcement from the linked publisher at that exact URL.
+5. Check the rendered caption, attachments, source controls and saved editions
+   separately. Grouping never establishes that two files are interchangeable.
+   The Android regression in `CrossPostFeedTest` keeps four distinct pictures
+   and four source records behind one caption.
+
+For a new report, vary the publisher, platform roles, arrival order and
+unrelated history. Include a close negative example such as a correction
+with the same URL. Count each original exactly once across the output.
+Fewer cards alone cannot establish better grouping.
+
 ## Linked recording captions and illustrated articles (0.38.118)
 
 Recording announcements from linked publishers can share a card when the same

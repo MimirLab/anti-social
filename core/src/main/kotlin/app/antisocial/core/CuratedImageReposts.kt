@@ -57,30 +57,6 @@ internal object CuratedImageReposts {
     /** Frozen source families keep their cross-platform editions. A whole
      * union needs portable direct proof; accepted leaves cannot bridge assets
      * or curators. Broad buckets remain unexamined, never negative evidence. */
-    fun collect(groups:List<PostGroup>,proof:(List<Post>)->Boolean,checkpoint:()->Unit):List<PostGroup> {
-        if(groups.size<2)return groups
-        val buckets=linkedMapOf<String,MutableList<Int>>()
-        groups.forEachIndexed {index,group->
-            checkpoint();group.posts.mapNotNull(::key).distinct().singleOrNull()?.let {buckets.getOrPut(it){mutableListOf()}.add(index)}
-        }
-        val replacements=hashMapOf<Int,PostGroup>();val removed=hashSetOf<Int>()
-        for(bucket in buckets.values.filter {it.size in 2..64}) {
-            val families=mutableListOf<MutableList<Int>>()
-            val ordered=bucket.sortedWith(compareBy<Int>{groups[it].posts.minOf {p->p.publishedAt ?: Long.MAX_VALUE}}.thenBy {CrossPosts.originalKey(groups[it].primary)})
-            for(index in ordered) {
-                checkpoint()
-                val choices=families.filter {family->
-                    val originals=(family+index).flatMap {groups[it].posts}
-                    originals.size<=CrossPosts.MAX_EDITIONS&&proof(originals)
-                }
-                val destination=choices.singleOrNull()
-                if(destination==null)families+=mutableListOf(index)else destination+=index
-            }
-            for(family in families.filter {it.size>1}) {
-                val originals=family.flatMap {groups[it].posts}.sortedWith(compareBy<Post>{it.publishedAt ?: Long.MAX_VALUE}.thenBy(CrossPosts::originalKey))
-                replacements[family.first()]=PostGroup(originals);removed+=family.drop(1)
-            }
-        }
-        return groups.indices.filter {it !in removed}.map {replacements[it] ?: groups[it]}
-    }
+    fun collect(groups:List<PostGroup>,proof:(List<Post>)->Boolean,checkpoint:()->Unit):List<PostGroup> =
+        MediaFamilies.collect(groups, 64, checkpoint, proof) { posts -> posts.mapNotNull(::key).distinct().singleOrNull() }
 }
