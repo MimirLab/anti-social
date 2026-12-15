@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.antisocial.core.*
 
 internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
+
+/** A short landscape window barely fits the filters above the navigation bar.
+ * Keep the deck independently scrollable alongside the controls there. */
+@Composable internal fun DiscoveryLayout(controls: @Composable () -> Unit, results: @Composable ColumnScope.() -> Unit) {
+    val screen = LocalConfiguration.current
+    val modifier = Modifier.fillMaxSize().testTag("Discovery screen")
+    if (screen.screenWidthDp >= 840 || (screen.screenHeightDp < 500 && screen.screenWidthDp >= 560)) {
+        Row(modifier) {
+            Column(Modifier.width((screen.screenWidthDp * .51f).coerceAtMost(380f).dp).verticalScroll(rememberScrollState())) {
+                controls()
+            }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.weight(1f), content = results)
+        }
+    } else Column(modifier) {
+        controls()
+        results()
+    }
+}
 
 @Composable internal fun RowScope.DiscoveryHeading(controller: LocalDiscoveryController, open: (DiscoveryPanel) -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
@@ -162,7 +182,10 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
         ReaderStatusLabel(phase, Modifier.padding(start = 6.dp).widthIn(max = 162.dp)) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        if (busy) TextButton(onClick = stop) { Text("Stop") }
+        if (busy) {
+            if (count == 0) Spacer(Modifier.weight(1f))
+            TextButton(onClick = stop) { Text("Stop") }
+        }
     }
 }
 
@@ -171,13 +194,14 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
 ) {
     val events = state.mode == LocalSearchMode.EVENTS
     val scene = if (events) ReaderScene.EVENTS else ReaderScene.BUSINESSES
+    val artwork = LocalConfiguration.current.screenHeightDp >= 560 && LocalConfiguration.current.fontScale <= 1.25f
     val inset = Modifier.padding(top = if (events) 2.dp else 12.dp)
     when {
         state.area == null -> ReaderWelcome(
             if (events) "Introducing Outside™" else "Meet your local economy.",
             if (events) "Find things to do in an area you choose. We’ve outsourced location tracking to you."
             else "Pick an area to find shops and services. Our location algorithm is you.",
-            inset, scene = scene
+            inset, scene = scene, showArtwork = artwork
         ) {
             Button(onClick = onArea, modifier = Modifier.testTag("Discovery area").heightIn(min = 48.dp)) {
                 Icon(Icons.Rounded.LocationOn, null, Modifier.size(19.dp))
@@ -190,19 +214,26 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
             if (events) "Checking nearby calendars and announcements." else "Checking public listings and business websites."
         )
         state.phase == LocalSearchPhase.COMPLETE || state.phase == LocalSearchPhase.STOPPED -> {
-            if (state.message == null) ReaderWelcome(
-                if (state.phase == LocalSearchPhase.STOPPED) "Search stopped" else "No matches yet",
-                if (events) "Try a wider date range or a different area." else "Try a different category or a wider search radius.",
-                inset, scene = scene, showArtwork = false
-            )
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                OutlinedButton(onClick = onSearch) { Text("Search again") }
+            Column(inset.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (state.message == null) {
+                    if (artwork) PressSeal(Modifier.size(65.dp))
+                    ReaderWelcome(
+                        if (state.phase == LocalSearchPhase.STOPPED) "Ready when you are." else "No matches here.",
+                        if (events) "Try a wider date range or a different area." else "Try a different category or a wider search radius.",
+                        scene = scene, showArtwork = false
+                    )
+                }
+                Row(Modifier.padding(top = 12.dp).readerScroll(MaterialTheme.colorScheme.background),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSearch) { Text("Search again") }
+                    Button(onClick = onArea) { Text("Change area") }
+                }
             }
         }
         else -> ReaderWelcome(
             if (events) "Your next offline activity." else "Real places. Zero ad spend.",
             if (events) "Search by interest or leave it blank to see what’s on." else "Search for a place by name or try a category.",
-            inset, scene = scene
+            inset, scene = scene, showArtwork = artwork
         ) {
             if (state.text.isBlank()) Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

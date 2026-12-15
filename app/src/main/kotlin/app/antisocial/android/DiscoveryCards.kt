@@ -13,13 +13,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,31 +29,89 @@ import app.antisocial.core.*
 import java.time.*
 import java.time.format.TextStyle
 
-/** Miniature of the high street on the search landing page. No thumbnail requests. */
-@Composable internal fun ShopStamp() {
+private enum class PlaceArt { BOOKS, COFFEE, DINING, SHOP }
+
+/** Only the listing's own category chooses the art. Never infer a service from search text. */
+private fun placeArt(category: String): PlaceArt {
+    val words = SearchText.words(LocalBusinessContact.category(category))
+    return when {
+        "library" in words || "bookstore" in words || "books" in words -> PlaceArt.BOOKS
+        "cafe" in words || "coffeeshop" in words || "tearoom" in words || words == listOf("coffee", "shop") -> PlaceArt.COFFEE
+        "restaurant" in words || "diner" in words || "pizzeria" in words || words == listOf("fast", "food") -> PlaceArt.DINING
+        else -> PlaceArt.SHOP
+    }
+}
+
+private fun DrawScope.tile(
+    x: Float, y: Float, w: Float, h: Float, r: Float, color: Color
+) = drawRoundRect(color, Offset(x,y), Size(w,h), CornerRadius(r))
+
+/** Miniatures of the high street on the search landing page. No thumbnail requests. */
+@Composable internal fun ShopStamp(category: String) {
+    val art = remember(category) { placeArt(category) }
     Canvas(Modifier.size(50.dp)) {
         scale(size.width / 50f, pivot = Offset.Zero) {
             val cream = Color(0xFFFFF8E6)
             val coral = Color(0xFFFF886E)
-            fun panel(x: Float, y: Float, w: Float, h: Float, r: Float, color: Color) {
-                drawRoundRect(color, Offset(x,y), Size(w,h), CornerRadius(r))
+            when (art) {
+                PlaceArt.BOOKS -> {
+                    tile(0f,0f,50f,50f,16f, Color(0xFFB8ACFF))
+                    for (i in 0..2) {
+                        val x = if (i == 1) 8f else 12f
+                        val y = 11f + i * 9f
+                        tile(x,y,28f,11f,4f,BrandInk)
+                        tile(x+2f,y+2f,24f,7f,2f,if (i == 1) BrandMint else coral)
+                        tile(x+6f,y+2f,20f,7f,1f,cream)
+                        if (i == 0) tile(x+18f,y+2f,4f,10f,1f,BrandInk)
+                    }
+                }
+                PlaceArt.COFFEE -> {
+                    tile(0f,0f,50f,50f,16f, Color(0xFFFFC6AC))
+                    drawCircle(BrandInk, 7.5f, Offset(35f,24f))
+                    drawCircle(cream, 5.5f, Offset(35f,24f))
+                    drawCircle(BrandInk, 3f, Offset(35f,24f))
+                    tile(10f,16f,26f,22f,9f,BrandInk)
+                    tile(10f,16f,26f,10f,2f,BrandInk)
+                    tile(12f,18f,22f,18f,7f,cream)
+                    tile(12f,18f,22f,9f,1f,cream)
+                    tile(14f,21f,18f,11f,5f,BrandInk)
+                    for (x in listOf(19f,25f)) {
+                        tile(x,24f,2f,5f,1f,BrandMint)
+                        tile(x,8f,2f,6f,1f,BrandInk)
+                    }
+                    tile(8f,37f,31f,2f,1f,BrandInk)
+                }
+                PlaceArt.DINING -> {
+                    tile(0f,0f,50f,50f,16f,Color(0xFFFFDE86))
+                    drawCircle(BrandInk,14f,Offset(25f,25f))
+                    drawCircle(cream,12f,Offset(25f,25f))
+                    drawCircle(coral,8f,Offset(25f,25f))
+                    drawCircle(BrandInk,8f,Offset(25f,25f),style=Stroke(1.5f))
+                    for (x in listOf(5f,8f,11f)) tile(x,13f,2f,8f,1f,BrandInk)
+                    tile(5f,19f,8f,3f,1f,BrandInk)
+                    tile(8f,19f,2f,18f,1f,BrandInk)
+                    tile(41f,13f,2f,24f,1f,BrandInk)
+                    tile(39f,13f,5f,14f,2f,BrandInk)
+                }
+                PlaceArt.SHOP -> {
+                    tile(0f,0f,50f,50f,16f,Color(0xFFBDE5FF))
+                    tile(10f,17f,30f,23f,2f,BrandInk)
+                    tile(12f,19f,26f,19f,1f,cream)
+                    tile(15f,24f,9f,14f,1f,BrandInk)
+                    tile(17f,26f,5f,12f,0f,BrandMint)
+                    tile(26f,24f,9f,9f,1f,BrandInk)
+                    tile(28f,26f,5f,5f,0f,BrandMint)
+                    for (i in 0..4) {
+                        val x = 10f + i * 6f
+                        val color = if (i % 2 == 0) coral else cream
+                        drawCircle(BrandInk,4f,Offset(x+3f,18f))
+                        drawCircle(color,2.5f,Offset(x+3f,18f))
+                        drawRect(color,Offset(x,11f),Size(6f,7f))
+                    }
+                    drawLine(BrandInk,Offset(10f,11f),Offset(40f,11f),2f,StrokeCap.Round)
+                    for (x in listOf(10f,40f)) drawLine(BrandInk,Offset(x,11f),Offset(x,18f),2f)
+                }
             }
-            panel(0f,0f,50f,50f,16f,Color(0xFFBDE5FF))
-            panel(10f,17f,30f,23f,2f,BrandInk)
-            panel(12f,19f,26f,19f,1f,cream)
-            panel(15f,24f,9f,14f,1f,BrandInk)
-            panel(17f,26f,5f,12f,0f,BrandMint)
-            panel(26f,24f,9f,9f,1f,BrandInk)
-            panel(28f,26f,5f,5f,0f,BrandMint)
-            for (i in 0..4) {
-                val x = 10f + i * 6f
-                val color = if (i % 2 == 0) coral else cream
-                drawCircle(BrandInk,4f,Offset(x+3f,18f))
-                drawCircle(color,2.5f,Offset(x+3f,18f))
-                drawRect(color,Offset(x,11f),Size(6f,7f))
-            }
-            drawLine(BrandInk,Offset(10f,11f),Offset(40f,11f),2f,StrokeCap.Round)
-            for (x in listOf(10f,40f)) drawLine(BrandInk,Offset(x,11f),Offset(x,18f),2f)
         }
     }
 }
@@ -82,7 +141,7 @@ import java.time.format.TextStyle
         }
         if (day != null) {
             // Text inside this decorative stamp scales with the illustration. The time label scales with the reader.
-            with(androidx.compose.ui.platform.LocalDensity.current) {
+            with(LocalDensity.current) {
                 Text(day.month.getDisplayName(TextStyle.SHORT,locale).uppercase(locale).trimEnd('.'),
                     Modifier.align(Alignment.TopCenter).padding(top=8.dp), color=BrandInk,
                     fontWeight=FontWeight.ExtraBold, fontSize=11.dp.toSp(), lineHeight=15.dp.toSp(), maxLines=1)
@@ -118,7 +177,7 @@ import java.time.format.TextStyle
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.4).sp)
                 if (subtitle.isNotBlank()) Text(subtitle,
-                    Modifier.semantics { contentDescription = subtitleDescription }, style = MaterialTheme.typography.labelMedium,
+                    if (subtitle == subtitleDescription) Modifier else Modifier.clearAndSetSemantics { contentDescription = subtitleDescription }, style = MaterialTheme.typography.labelMedium,
                     color = colors.primary)
             }
             DiscoveryBookmark(saved, if (saved) "Remove saved $title" else "Save $title", onSave)
@@ -127,26 +186,37 @@ import java.time.format.TextStyle
     }
 }
 
+@Composable internal fun placeDistance(place: LocalBusiness, area: LocalArea?, unit: LocalDistanceUnit): String? {
+    val point = place.point ?: return null
+    val km = area?.point?.distanceKm(point) ?: return null
+    // The origin is the chosen search area, never a live device coordinate.
+    return if (unit.fromKm(km) < .05) "Near area center" else unit.away(km, LocalConfiguration.current.locales[0])
+}
+
 @Composable internal fun BusinessCard(
     place: LocalBusiness, area: LocalArea?, unit: LocalDistanceUnit, saved: Boolean, onOpen: () -> Unit,
     onSave: () -> Unit, onSocial: (String) -> Unit, activity: (@Composable () -> Unit)? = null,
     locations: Int = 1, label: String = place.name
 ) {
-    val locale = LocalConfiguration.current.locales[0]
     val colors = MaterialTheme.colorScheme
     val subtitle = listOfNotNull(LocalBusinessContact.category(place.category).takeIf { it.isNotBlank() },
-        area?.let { a -> place.point?.let { unit.away(a.point.distanceKm(it), locale) } }).joinToString(" · ")
-    ResultCard("Business ${place.id}", label, subtitle, saved, onOpen, onSave, stamp = { ShopStamp() }) {
+        placeDistance(place, area, unit)).joinToString(" · ")
+    ResultCard("Business ${place.id}", label, subtitle, saved, onOpen, onSave, stamp = { ShopStamp(place.category) }) {
         val address = if (locations > 1) "$locations nearby locations" else place.address
-        if (address.isNotBlank()) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = colors.primary)
-            Spacer(Modifier.width(6.dp))
-            Text(address, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (locations > 1) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(17.dp), tint = colors.primary)
+        val compact = place.socials.isEmpty() && activity != null && address.length <= 26 &&
+            LocalDensity.current.fontScale <= 1.15f
+        val addressLine: @Composable () -> Unit = {
+            if (address.isNotBlank()) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = colors.primary)
+                Spacer(Modifier.width(6.dp))
+                Text(address, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (locations > 1) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(17.dp), tint = colors.primary)
+            }
         }
+        if (!compact) addressLine()
         if (place.socials.isNotEmpty() || activity != null) {
-            CardFooter(activity) { SocialAccounts(place.socials, onSocial) }
+            CardFooter(activity) { if (compact) addressLine() else SocialAccounts(place.socials, onSocial) }
         } else Spacer(Modifier.height(12.dp))
     }
 }

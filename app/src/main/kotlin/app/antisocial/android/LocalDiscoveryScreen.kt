@@ -12,10 +12,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +24,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +54,7 @@ import java.time.format.DateTimeFormatter
             val text=state.text.trim();if(text.isNotBlank()){if(text.startsWith("https://",true)||text.startsWith("http://",true))vm.openLink(text)else vm.open(vm.repo.routes.search(selectedPlatform,text),true)}
         }else if(state.area==null&&!state.savedOnly)showPanel(DiscoveryPanel.SEARCH_IN_AREA) else controller.search()
     }
-    Column(Modifier.fillMaxSize().testTag("Discovery screen")) {
+    DiscoveryLayout(controls = {
         DiscoveryModes(state.mode) { mode -> focus.clearFocus(); controller.mode(mode) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,6 +84,7 @@ import java.time.format.DateTimeFormatter
             DiscoveryQuery(state.text, hint, controller::text, ::submit)
         }
         if (state.mode == LocalSearchMode.EVENTS && !state.savedOnly) LocalDateControls(state, controller)
+    }) {
         if (state.mode != LocalSearchMode.POSTS && state.area != null) LocalResultStatus(state, controller::stop)
         val resultList=key(state.mode,state.area?.id,state.text,state.window,state.freeOnly,state.savedOnly){rememberLazyListState()}
         when(state.mode) {
@@ -95,7 +92,7 @@ import java.time.format.DateTimeFormatter
                 "Search ${selectedPlatform.label}",
                 "We’ve personalized search by letting you type. Try a topic, an account or a public link.",
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),
-                scene=ReaderScene.SEARCH
+                scene=ReaderScene.SEARCH, showArtwork=LocalConfiguration.current.screenHeightDp>=500
             )
             else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=4.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 state.message?.let { message -> item {
@@ -191,10 +188,10 @@ import java.time.format.DateTimeFormatter
     }
     LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).testTag("Business details"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            ShopStamp()
+            ShopStamp(value.category)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(value.name,style=MaterialTheme.typography.titleLarge)
-                val subtitle=listOf(LocalBusinessContact.category(value.category).takeUnless {it in setOf("Local Business","Organization","Place")}.orEmpty(),area?.let {a->value.point?.let {unit.away(a.point.distanceKm(it))}}.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
+                val subtitle=listOf(LocalBusinessContact.category(value.category).takeUnless {it in setOf("Local Business","Organization","Place")}.orEmpty(),placeDistance(value, area, unit).orEmpty()).filter(String::isNotBlank).joinToString(" · ")
                 if(subtitle.isNotBlank())Text(subtitle,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DiscoveryBookmark(saved, if(saved) "Remove saved copy" else "Save local copy", onSave)
@@ -205,7 +202,7 @@ import java.time.format.DateTimeFormatter
                 locations.take(locationCount).forEach {location->OutlinedCard(onClick={onLocation(location);chooseLocation=false},modifier=Modifier.fillMaxWidth().testTag("Business location ${location.id}")) {Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(location.address.ifBlank {location.locality.ifBlank {location.name}},fontWeight=FontWeight.SemiBold)
                 if(location.name!=value.name)Text(location.name,fontSize=12.sp)
-                area?.let {a->location.point?.let {point->Text(unit.away(a.point.distanceKm(point)),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+                placeDistance(location, area, unit)?.let { Text(it, fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant) }
                 location.phones.map {LocalBusinessContact.displayPhone(it,area?.countryCode)}.distinct().take(2).forEach {Text(it,fontSize=12.sp)}
                 }}}
                 if(locationCount<locations.size)TextButton(onClick={locationCount=(locationCount+12).coerceAtMost(locations.size)}){Text("Show more locations")}
