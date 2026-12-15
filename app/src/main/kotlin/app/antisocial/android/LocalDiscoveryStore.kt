@@ -14,7 +14,10 @@ import java.security.MessageDigest
 internal data class SavedDiscoveryKey(val id:String,val savedAt:Long)
 internal data class LocalSavedDiscovery(val id:String,val savedAt:Long,val business:LocalBusiness?=null,val event:LocalEvent?=null)
 
-internal class LocalDiscoveryStore(context:Context,private val now:()->Long=System::currentTimeMillis,databaseName:String="local-discovery-v1.db"):SQLiteOpenHelper(context,databaseName,null,9) {
+// Android 8.0 provides close() but its SQLiteOpenHelper does not implement
+// AutoCloseable. Declare the contract here so scoped secondary connections
+// can use Kotlin's use {} safely on every supported Android version.
+internal class LocalDiscoveryStore(context:Context,private val now:()->Long=System::currentTimeMillis,databaseName:String="local-discovery-v1.db"):SQLiteOpenHelper(context,databaseName,null,9),java.io.Closeable {
     private val gson=Gson()
     private var reconciledEvents:ByteArray?=null
     private var reconciledBusinesses:Pair<LocalArea,ByteArray>?=null
