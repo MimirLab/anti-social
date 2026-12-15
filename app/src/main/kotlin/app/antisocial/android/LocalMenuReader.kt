@@ -41,7 +41,7 @@ internal class LocalMenuReader(private val repo:Repository) {
         if(content.contains("json",true)||raw.text.trimStart().startsWith("{")) {
             val menus=LocalMenus.structured(raw.text,raw.finalUrl,at,b,true,source.label,source.menuBranch==true,query.area).map {it.copy(sourceUrl=source.url)}
             if(menus.isEmpty())throw SourceFailure(HealthStatus.EMPTY,"No menu for this restaurant location was provided")
-            return LocalExtraction(businesses=listOf(b.copy(menus=LocalMenus.merge(b.menus.orEmpty()+menus),checkedAt=at)))
+            return LocalExtraction(businesses=listOf(b.copy(menus=menus,checkedAt=at)))
         }
         return html(Payload(raw.text,raw.finalUrl,content,raw.status),source,query,b,at)
     }
@@ -87,7 +87,7 @@ internal class LocalMenuReader(private val repo:Repository) {
                 LocalMenus.document(pages.joinToString("\n\n"),source.url,at,b,source.label,hash,partial||total>6,source.menuBranch==true)
                     ?: throw SourceFailure(HealthStatus.EMPTY,"This menu has no readable embedded text")
             }
-            return LocalExtraction(businesses=listOf(b.copy(menus=LocalMenus.merge(b.menus.orEmpty()+menu),checkedAt=at)))
+            return LocalExtraction(businesses=listOf(b.copy(menus=listOf(menu),checkedAt=at)))
         }finally {synchronized(activeFiles){file.delete();activeFiles-=file.path}}
     }
 }

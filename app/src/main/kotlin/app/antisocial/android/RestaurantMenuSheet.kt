@@ -1,8 +1,8 @@
 /* AntiSocial, GPL-3.0-or-later. Native menus; no ordering widget or browser execution. */
 package app.antisocial.android
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -16,16 +16,78 @@ import app.antisocial.core.*
 import java.time.Instant
 import java.time.ZoneId
 
+private fun editionLabels(menus:List<LocalMenu>):List<String> {
+    val base=menus.map {m->
+        val title=LocalMenuEditions.title(m)
+        when {
+            m.channel=="Published menu"->listOf(title,LocalMenuEditions.serviceLabel(m.sourceUrl))
+                .filter(String::isNotEmpty).distinct().joinToString(" · ").ifBlank {if(m.title=="Menu highlights")"Highlights"else "Menu"}
+            title.isNotEmpty()->"${m.channel} · $title"
+            m.title.equals("Menu",true)->"${m.channel} · Menu"
+            else->m.channel
+        }
+    }
+    val names=base.mapIndexed {i,name->
+        val url=menus[i].sourceUrl
+        if(base.count {it==name}==1)name else "$name · "+(LocalMenuRouting.provider(url) ?: IdentityDisplay.domain(url).removePrefix("www."))
+    }
+    return names.mapIndexed {i,name->if(names.count {it==name}==1)name else "$name · ${names.take(i+1).count {it==name}}"}
+}
+
+private data class MenuLink(val url:String,val label:String,val host:String,val pdf:Boolean,val kind:String)
+private fun menuLinks(urls:List<String>):List<MenuLink> {
+    val links=urls.distinctBy(LocalMenuEditions::linkKey).mapIndexed {i,url->
+        val pdf=url.substringBefore('?').endsWith(".pdf",true)
+        val host=IdentityDisplay.domain(url).removePrefix("www.")
+        val meal=LocalMenuEditions.mealLabel(url)
+        val service=LocalMenuEditions.serviceLabel(url)
+        val kind=listOf(meal,service).filter(String::isNotEmpty).joinToString(" · ")
+        val label=when {
+            kind.isNotBlank()->"$kind menu"
+            pdf->"Menu document ${i+1}"
+            else->LocalMenuRouting.provider(url)?.let {"$it menu"} ?: "View menu"
+        }
+        MenuLink(url,label,host,pdf,kind)
+    }
+    return links.mapIndexed {i,link->
+        if(links.count {it.host==link.host&&it.label==link.label}==1)link
+        else link.copy(label=link.label+" · "+links.take(i+1).count {it.host==link.host&&it.label==link.label})
+    }
+}
+
+@Composable private fun MenuLinks(links:List<MenuLink>,onRead:(String)->Unit) {
+    DetailGroup {
+        links.forEachIndexed {index,link->
+            if(index!=0)HorizontalDivider(Modifier.padding(horizontal=15.dp))
+            DetailRow(if(link.pdf)Icons.Rounded.PictureAsPdf else Icons.Rounded.RestaurantMenu,
+                link.host+(if(link.pdf)" · PDF"else ""),link.label,onClick={onRead(link.url)})
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun RestaurantMenuSheet(business:LocalBusiness,loading:Boolean,onRefresh:(()->Unit)?,onDismiss:()->Unit,onRead:(String)->Unit) {
-    val menus=business.menus.orEmpty()
-    var chosen by remember(business.id){mutableStateOf<String?>(null)}
-    fun key(menu:LocalMenu)=menu.sourceUrl+"|"+menu.title+"|"+menu.channel
-    val menu=menus.firstOrNull {key(it)==chosen} ?: menus.firstOrNull()
+    val menus=remember(business.menus){LocalMenuEditions.collect(business.menus.orEmpty())}
+    val labels=remember(menus){editionLabels(menus)}
+    var chosen by remember(business.id){mutableStateOf<LocalMenu?>(null)}
+    val menu=chosen?.let {selected->menus.firstOrNull {it==selected} ?: menus.firstOrNull {
+        it.channel==selected.channel&&it.location==selected.location&&
+            (it.sourceUrl==selected.sourceUrl&&it.title==selected.title||selected.sourceUrl in it.otherSources.orEmpty())
+    }} ?: menus.firstOrNull()
     var query by remember(business.id){mutableStateOf("")}
     var otherMenus by remember(business.id){mutableStateOf(false)}
-    val otherSources=LocalMenuRouting.known(business).filter {source->menus.none {it.sourceUrl==source.url}}
-    val dishes=remember(menu,query){menu?.items.orEmpty().filter {query.isBlank()||LocalDiscoveryFilter.matches(query,it.name+" "+it.section+" "+it.description)}}
+    val offered=remember(business,menus){
+        val displayed=menus.flatMap {listOf(it.sourceUrl)+it.otherSources.orEmpty()}.map(LocalMenuEditions::linkKey).toSet()
+        menuLinks(LocalMenuRouting.offered(business).map {it.url}.filterNot {LocalMenuEditions.linkKey(it) in displayed})
+    }
+    // A link alone tells us nothing about dish equivalence. Lead with the
+    // best offered link per meal or service and leave the others available.
+    val leading=remember(offered){offered.distinctBy {it.kind}.take(4)}
+    val copies=remember(menu){menu?.let {m->menuLinks(m.otherSources.orEmpty().filterNot {
+        LocalMenuEditions.linkKey(it)==LocalMenuEditions.linkKey(m.sourceUrl)
+    })}.orEmpty()}
+    val filter=remember(query){query.takeIf(String::isNotBlank)?.let(LocalDiscoveryFilter::prepare)}
+    val dishes=remember(menu,filter){menu?.items.orEmpty().filter {filter==null||filter.matches(it.name+" "+it.section+" "+it.description)}}
     LocalDetailSheet(onDismiss) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("Restaurant menu"),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             item {Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -34,16 +96,25 @@ import java.time.ZoneId
                 if(business.address.isNotBlank())Text(business.address,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }}
             if(loading)item {ReaderWorking("Reading the published menu…")}
-            if(menus.size>1)item {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                menus.forEach {m->FilterChip(selected=m==menu,onClick={chosen=key(m)},label={Text(listOf(m.channel.takeUnless {it=="Published menu"}.orEmpty(),m.title.takeUnless {it==m.channel}.orEmpty()).filter(String::isNotBlank).joinToString(" · ").ifBlank {"Menu"})})}
-            }}
+            if(menus.size>1)item {
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    menus.forEachIndexed {i,m->FilterChip(selected=m==menu,onClick={chosen=m},
+                        label={Text(labels[i])},shape=RoundedCornerShape(14.dp))}
+                }
+            }
             if(menu!=null) {
                 item {Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Text(listOf(menu.channel,menu.title.takeUnless {it.equals("menu",true)||it==menu.channel}.orEmpty()).filter(String::isNotBlank).joinToString(" · "),style=MaterialTheme.typography.titleSmall)
-                    Text("Checked "+Instant.ofEpochMilli(menu.checkedAt).atZone(ZoneId.systemDefault()).toLocalDate()+(if(menu.partial)" · Published excerpt"else ""),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    val count=menu.items.size
+                    val date=Instant.ofEpochMilli(menu.checkedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+                    if(menus.size==1&&labels.single()!="Menu")Text(labels.single(),style=MaterialTheme.typography.titleSmall)
+                    Text(listOfNotNull(when(count){0->null;1->"1 dish";else->"$count dishes"},
+                        "Checked $date",if(menu.partial)"Published excerpt"else null).joinToString(" · "),
+                        style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(menu.location=="Location prices unconfirmed")Text(menu.location,style=MaterialTheme.typography.bodySmall)
                 }}
-                if(menu.items.isNotEmpty())item {OutlinedTextField(query,{query=it.take(120)},singleLine=true,label={Text("Find a dish")},leadingIcon={Icon(Icons.Rounded.Search,null)},modifier=Modifier.fillMaxWidth().testTag("Find menu dish"))}
+                if(menu.items.isNotEmpty())item {OutlinedTextField(query,{query=it.take(120)},singleLine=true,label={Text("Find a dish")},
+                    leadingIcon={Icon(Icons.Rounded.Search,null)},shape=RoundedCornerShape(18.dp),
+                    modifier=Modifier.fillMaxWidth().testTag("Find menu dish"))}
                 dishes.forEachIndexed {index,dish->
                     if(dish.section.isNotBlank()&&(index==0||dishes[index-1].section!=dish.section))item {Text(dish.section,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(top=10.dp))}
                     item {
@@ -61,18 +132,29 @@ import java.time.ZoneId
                 }
                 if(query.isNotBlank()&&dishes.isEmpty())item {Text("No matching dishes in this published menu.",style=MaterialTheme.typography.bodyMedium)}
                 if(menu.text.isNotBlank())item {Text(menu.text,style=MaterialTheme.typography.bodyMedium)}
-                item {TextButton(onClick={onRead(menu.sourceUrl)}){Text("Original menu")}}
-            }else if(!loading)item {Text("A readable menu has not been found yet.",style=MaterialTheme.typography.bodyMedium)}
-            if(menu==null)items(LocalMenuRouting.known(business).take(4)){source->TextButton(onClick={onRead(source.url)}){Text("Read original menu")}}
-            if(menu!=null&&otherSources.isNotEmpty())item {
-                Column {
-                    TextButton(onClick={otherMenus=!otherMenus}){Text(if(otherMenus)"Hide other menus"else "Other published menus")}
-                    if(otherMenus)otherSources.take(6).forEachIndexed {index,source->
-                        val label=LocalMenuRouting.provider(source.url)?.let {"$it menu"} ?: if(source.url.substringBefore('?').endsWith(".pdf",true))"Menu document ${index+1}"else "Published menu ${index+1}"
-                        TextButton(onClick={onRead(source.url)}){Icon(Icons.Rounded.Description,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(label)}
+                item {
+                    Column {
+                        TextButton(onClick={onRead(menu.sourceUrl)}){Text("Original menu")}
+                        if(copies.isNotEmpty()||offered.isNotEmpty()) {
+                            TextButton(onClick={otherMenus=!otherMenus}) {
+                                Icon(if(otherMenus)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)
+                                Text(if(otherMenus)"Hide other menus"else if(offered.isEmpty())"Other sources (${copies.size})"else "Other published menus")
+                            }
+                        }
                     }
                 }
-            }
+                if(otherMenus&&offered.isNotEmpty())item {MenuLinks(offered,onRead)}
+                if(otherMenus&&copies.isNotEmpty())item {MenuLinks(copies,onRead)}
+            }else if(offered.isNotEmpty()) {
+                item {MenuLinks(leading,onRead)}
+                if(leading.size<offered.size) {
+                    item {TextButton(onClick={otherMenus=!otherMenus}) {
+                        Icon(if(otherMenus)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)
+                        Text(if(otherMenus)"Hide other menus"else "Other published menus")
+                    }}
+                    if(otherMenus)item {MenuLinks(offered-leading.toSet(),onRead)}
+                }
+            }else if(!loading)item {Text("A readable menu has not been found yet.",style=MaterialTheme.typography.bodyMedium)}
             item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick=onDismiss){Text("Back to business")}
                 if(onRefresh!=null)TextButton(onClick=onRefresh,enabled=!loading){Text("Refresh menu")}

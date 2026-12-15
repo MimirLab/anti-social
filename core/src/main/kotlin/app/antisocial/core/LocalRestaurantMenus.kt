@@ -13,13 +13,15 @@ data class LocalMenuItem(val name:String,val section:String="",val description:S
     val allergens:List<String> = emptyList(),val availability:String="",val options:List<String> = emptyList())
 data class LocalMenu(val sourceUrl:String,val title:String,val channel:String="Published menu",val location:String="",
     val checkedAt:Long,val items:List<LocalMenuItem> = emptyList(),val text:String="",val partial:Boolean=false,
-    val modifiedAt:String="",val fingerprint:String="",val sourceHash:String="")
+    val modifiedAt:String="",val fingerprint:String="",val sourceHash:String="",
+    val otherSources:List<String>?=null)
 
 object LocalMenus {
     const val MAX_ITEMS=160
     const val MAX_TEXT=20000
     fun valid(menu:LocalMenu):Boolean = LocalDiscoveryIdentity.url(menu.sourceUrl)!=null&&menu.title.length in 1..100&&
         menu.channel in setOf("Published menu","Dine-in","Pickup","Delivery","Catering","Specials")&&menu.location.length<=2000&&menu.checkedAt>=0&&menu.modifiedAt.length<=64&&
+        menu.otherSources.orEmpty().let {urls->urls.size<=6&&urls.sumOf {it.length}<=8192&&urls.all {LocalDiscoveryIdentity.url(it)!=null}}&&
         menu.text.length<=MAX_TEXT&&menu.fingerprint.matches(Regex("[a-f0-9]{64}"))&&(menu.sourceHash.isBlank()||menu.sourceHash.matches(Regex("[a-f0-9]{64}")))&&
         menu.items.size<=MAX_ITEMS&&menu.items.all {item->item.name.length in 1..180&&item.section.length<=100&&item.description.length<=500&&item.prices.size<=8&&
             item.prices.all {p->amount(p.amount)!=null&&p.currency==currency(p.currency)&&p.label.length<=80}&&item.dietary.size<=12&&item.dietary.all {it.length<=300}&&
@@ -39,17 +41,18 @@ object LocalMenus {
         Regex("\\b(?:dine.in|in.store)\\b",RegexOption.IGNORE_CASE).containsMatchIn(value)->"Dine-in"
         else->"Published menu"
     }
-    fun fingerprint(menu:LocalMenu)=LocalDiscoveryIdentity.hash(menu.copy(checkedAt=0,fingerprint="",sourceHash="").toString())
+    fun fingerprint(menu:LocalMenu)=LocalDiscoveryIdentity.hash(menu.copy(checkedAt=0,fingerprint="",sourceHash="",otherSources=null).toString())
     /** Refresh replaces a source edition, including removed dishes. Other channels remain separate. */
     fun merge(values:List<LocalMenu>):List<LocalMenu> {
         var budget=40000;var items=MAX_ITEMS
+        // Resolve revisions before comparing publishers. A page may offer
+        // several different menus with the same generic heading at one time.
         val editions=values.filter {LocalDiscoveryIdentity.url(it.sourceUrl)!=null&&(it.items.isNotEmpty()||it.text.isNotBlank())}
-            .groupBy {it.sourceUrl+"|"+it.channel}.values.flatMap {editions->val latest=editions.maxOf {it.checkedAt};editions.filter {it.checkedAt==latest}.distinctBy {it.title}}
-        return editions.filterNot {highlights->highlights.title=="Menu highlights"&&highlights.items.isNotEmpty()&&editions.any {full->
-            full.channel==highlights.channel&&full.sourceUrl.toHttpUrlOrNull()?.host==highlights.sourceUrl.toHttpUrlOrNull()?.host&&full.items.size>highlights.items.size&&
-                highlights.items.all {item->full.items.any {it.name.equals(item.name,true)&&it.prices==item.prices}}
-        }}
-            .sortedWith(compareBy<LocalMenu>{it.items.isEmpty()}.thenBy {it.partial}.thenByDescending {it.checkedAt}).take(4).mapNotNull {menu->
+            .groupBy {LocalMenuEditions.linkKey(it.sourceUrl) to it.channel}.values.flatMap {versions->
+                val latest=versions.maxOf {it.checkedAt}
+                versions.filter {it.checkedAt==latest}
+            }
+        return LocalMenuEditions.collect(editions).mapNotNull {menu->
                 val selected=menu.items.take(items).takeWhile {item->
                     val cost=item.toString().length
                     if(budget<cost)false else {budget-=cost;true}
@@ -253,9 +256,10 @@ object LocalMenuRouting {
         }.takeIf {it.matches(Regex("[a-zA-Z0-9_-]{1,100}"))} ?: return url
         return if(u.host.removePrefix("www.")=="menumigo.com")"https://menumigo.com/api/public/restaurants/$slug"else "https://getmymenuonline.com/api/v1/restaurants/$slug/menu"
     }
-    fun known(b:LocalBusiness):List<LocalPublisherSource> = b.evidence.filter {it.field in setOf("menu","branch menu","ordering")&&admissible(it,b)}.sortedBy {if(it.field=="branch menu")-2 else if(it.kind==LocalEvidenceKind.DIRECTORY)-1 else 0}.mapNotNull {e->
+    fun known(b:LocalBusiness):List<LocalPublisherSource> = offered(b).take(6)
+    fun offered(b:LocalBusiness):List<LocalPublisherSource> = b.evidence.filter {it.field in setOf("menu","branch menu","ordering")&&admissible(it,b)}.sortedBy {if(it.field=="branch menu")-2 else if(it.kind==LocalEvidenceKind.DIRECTORY)-1 else 0}.mapNotNull {e->
         LocalDiscoveryIdentity.url(e.value)?.takeIf(::usable)?.let {LocalPublisherSource(it,LocalSourceKind.MENU,b.id,if(e.field=="ordering")"Online menu"else "Menu",discoveredFrom=e.sourceUrl,menuBranch=e.field=="branch menu"||e.kind==LocalEvidenceKind.DIRECTORY)}
-    }.distinctBy {it.url}.sortedBy {priority(it,b)}.take(6)
+    }.sortedBy {priority(it,b)}.distinctBy {LocalMenuEditions.linkKey(it.url)}
     fun priority(source:LocalPublisherSource,b:LocalBusiness):Int {
         val url=source.url.toHttpUrlOrNull() ?: return 99
         return (if(directory(source.url))25 else if(b.websites.any {it.toHttpUrlOrNull()?.host==url.host})0 else if(provider(source.url)!=null)2 else 6)+
@@ -333,7 +337,10 @@ object LocalMenuRouting {
             if(selected.size==1)offer(locationUrl!!.newBuilder().encodedPath("/${parts[0]}/menu/").query(null).addQueryParameter("lid",selected.single()).build().toString(),"Menu")
         }
         val menus=LocalMenus.html(body,url,at,b,owned||matching||linked,if(menuPage)page.selectFirst("h1")?.text()?.takeIf {it.length in 1..100} ?: "Menu"else "Menu highlights",branchKnown,area)
-        val updated=b.copy(evidence=b.evidence+evidence.distinctBy {it.value}.take(8),menus=LocalMenus.merge(b.menus.orEmpty()+menus),checkedAt=at)
-        return LocalExtraction(businesses=if(menus.isNotEmpty()||evidence.isNotEmpty())listOf(updated)else emptyList(),sources=sources.distinctBy {it.url}.sortedBy {priority(it,b)}.take(if(linked)2 else 4))
+        // A direct read reports only what this page supplied. The store joins
+        // it to existing menus after the route's success check.
+        val updated=b.copy(evidence=b.evidence+evidence.distinctBy {LocalMenuEditions.linkKey(it.value)}.take(8),
+            menus=if(linked)menus else LocalMenus.merge(b.menus.orEmpty()+menus),checkedAt=at)
+        return LocalExtraction(businesses=if(menus.isNotEmpty()||evidence.isNotEmpty())listOf(updated)else emptyList(),sources=sources.sortedBy {priority(it,b)}.distinctBy {LocalMenuEditions.linkKey(it.url)}.take(if(linked)2 else 4))
     }
 }

@@ -774,15 +774,26 @@ menus say “Location prices unconfirmed.” Brand IDs never become location IDs
 | Other ordering, hosted-menu and directory pages | Recognize offered Toast, ChowNow, Popmenu, BentoBox, iMenuPro, Menutech, GoTab, Clover, BeerMenus, StreetFoodFinder, Allmenus, MenuPix and Restaurantji links; use supported passive HTML/structured data. Recognition does not imply that a provider's JavaScript-only, unavailable or account-gated menus are extractable. |
 | Offered PDFs | Download at most 4 MiB through NetworkGateway. A separate local media process reads embedded text with PdfBox-Android, without enabling AI or downloading a model. Limit reading to six pages and 20,000 characters; scratch streams are bounded to 8 MiB. Ambiguous columns remain readable document text rather than invented dish-price pairs. Scanned image-only menus remain available as original documents; automatic OCR is not part of this menu lane. |
 
-Pickup, delivery, dine-in, catering and specials remain separate menu editions.
-Unspecified sales channels stay “Published menu.” A newer edition replaces older
-dishes and titles for the same source/channel; it does not union removed dishes
-back into the menu. Redundant same-site “Menu highlights” disappear when a larger
-menu contains those exact dish prices. No price, currency, allergen, availability
-or dietary property is inferred. The native sheet offers local dish search,
-section headings, check date, partial-coverage labels and the original menu.
-An expandable “Other published menus” also retains offered documents that could
-not be converted to text, including the restaurant's newer scanned sheets.
+One Menu action opens the restaurant's editions and offered documents. While
+only links are available, the first view prioritizes different meals and
+services. The other links stay available under “Other published menus”.
+Tracking variations share a routing slot. The reader opens the original URL
+and preserves branch and service parameters.
+
+For each location, `LocalMenus.merge` first retires older snapshots from the
+same source and sales channel. `LocalMenuEditions` then compares the current
+editions before applying the storage limits. Mirrors can list the dishes in
+different orders or use different capitalization, spacing and decimal precision.
+The comparison retains the section, size, currency, description, options,
+availability, dietary and allergen details. A highlights shelf or partial menu
+can fold into another only when that edition covers all its published details.
+Document comparisons preserve line boundaries. Distinct meal names, location
+scopes and sales channels stay separate. No prices or ingredients are inferred.
+
+The reader shows the retained edition's own wording and check date. It can
+hold up to six additional source links per edition within 8,192 characters.
+Links alone never establish that two menus have the same dishes. Saved menus
+use the same comparison for display without changing the captured record.
 
 Unchanged useful reads increase their rest from six hours to at most one day for
 menu data. Failures use the existing 15-minute-to-one-day backoff. There are no

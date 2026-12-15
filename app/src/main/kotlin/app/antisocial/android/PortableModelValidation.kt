@@ -34,7 +34,7 @@ internal fun capturedPortableDetails(details: SavedCopyDetails): SavedCopyDetail
 private object PortableModelValidation {
     private val nullableFields: Map<Class<*>, Set<String>> = mapOf(
         LocalBusiness::class.java to setOf("point","emails","related","menus"),
-        LocalMenu::class.java to emptySet(),
+        LocalMenu::class.java to setOf("otherSources"),
         LocalMenuItem::class.java to emptySet(),
         LocalMenuPrice::class.java to emptySet(),
         LocalRelatedEntity::class.java to emptySet(),

@@ -245,9 +245,16 @@ import java.time.format.DateTimeFormatter
                 if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
                 else if (value.locality.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Area", value.locality)
                 PlaceHours(value, facts.firstOrNull { it.field == "special hours" }?.value)
-                val hasMenu = !value.menus.isNullOrEmpty() || menuLoading
+                // All editions and offered documents live behind one stable
+                // action, including before extraction and after a failed read.
+                val menuLinks=remember(facts) { facts.filter {it.field=="menu"||it.field=="branch menu"}
+                    .map {LocalMenuEditions.linkKey(it.value)}.toSet() }
+                val orders=remember(facts) { facts.filter {it.field=="ordering"&&LocalMenuEditions.linkKey(it.value) !in menuLinks}
+                    .distinctBy {LocalMenuEditions.linkKey(it.value)} }
+                val hasMenu = !value.menus.isNullOrEmpty() || menuLoading || menuLinks.isNotEmpty() || orders.size>1
                 val links = facts.filter { it.field in LocalBusinessDetails.links && LocalDiscoveryIdentity.url(it.value)!=null }
-                    .filterNot { hasMenu && it.field in setOf("menu","branch menu") }.distinctBy { it.value }.take(8)
+                    .filterNot { it.field=="menu" || it.field=="branch menu" || it.field=="ordering"&&it!=orders.firstOrNull() }
+                    .distinctBy { it.value }.take(8)
                 if (hasMenu || links.isNotEmpty()) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=6.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {

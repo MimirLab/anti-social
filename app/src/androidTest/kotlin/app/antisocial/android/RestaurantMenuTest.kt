@@ -47,6 +47,59 @@ class RestaurantMenuTest {
         val root=File(ui.activity.getExternalFilesDir("validation"),"restaurant-menus").apply {mkdirs()}
         File(root,"$name.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
+    @Test fun oneMenuActionOpensTheOfferedMealsEvenBeforeExtraction() {
+        val lunch="https://fixture.invalid/lunch.pdf"
+        val dinner="https://fixture.invalid/dinner.pdf"
+        val secondary="https://second.fixture.invalid/lunch.pdf"
+        val links=listOf(lunch,lunch+"?utm_source=board",dinner,secondary)
+        val value=place.copy(name="Crescent Cafe",address="17 Example Lane",websites=emptyList(),
+            evidence=links.map {LocalDiscoveryIdentity.evidence("menu",it,"https://fixture.invalid/",at,LocalEvidenceKind.PUBLISHER)})
+        val opened=java.util.concurrent.atomic.AtomicReference<String>()
+        ui.runOnIdle {ui.activity.setContent {MaterialTheme {
+            BusinessDetails(value,null,LocalDistanceUnit.KILOMETRES,false,false,null,{},{},{},{opened.set(it)})
+        }}}
+        ui.onAllNodesWithText("Menu").assertCountEquals(1)
+        ui.onNodeWithTag("Read restaurant menu").performScrollTo().assertIsDisplayed()
+        screenshot("single-action")
+        ui.onNodeWithTag("Read restaurant menu").performClick()
+        ui.onNodeWithTag("Restaurant menu").performScrollToNode(hasText("Dinner menu"))
+        ui.onNodeWithText("Lunch menu").assertIsDisplayed()
+        ui.onNodeWithText("Dinner menu").assertIsDisplayed()
+        ui.onNodeWithText("second.fixture.invalid · PDF").assertDoesNotExist()
+        screenshot("offered-meals")
+        ui.onNodeWithText("Dinner menu").performClick()
+        assertEquals(dinner,opened.get())
+        ui.onNodeWithText("Lunch menu").performClick()
+        assertEquals(lunch,opened.get())
+        val list=ui.onNodeWithTag("Restaurant menu")
+        list.performScrollToNode(hasText("Other published menus"))
+        ui.onNodeWithText("Other published menus").performClick()
+        list.performScrollToNode(hasText("second.fixture.invalid · PDF"))
+        ui.onNodeWithText("second.fixture.invalid · PDF").performClick()
+        assertEquals(secondary,opened.get())
+    }
+
+    @Test fun oldCopiesAreReadableOnceAndRetainTheirOriginalLinks() {
+        val original=menu().copy(title="Lunch",channel="Dine-in",location="17 Example Lane")
+        val copy=original.copy(sourceUrl="https://publisher.fixture.invalid/lunch",items=original.items.reversed(),checkedAt=at-10)
+        val value=place.copy(name="Crescent Cafe",address=original.location,menus=listOf(original,copy))
+        val opened=java.util.concurrent.atomic.AtomicReference<String>()
+        ui.runOnIdle {ui.activity.setContent {MaterialTheme {RestaurantMenuSheet(value,false,null,{}, {opened.set(it)})}}}
+        val list=ui.onNodeWithTag("Restaurant menu")
+        list.performScrollToNode(hasText("Mushroom sandwich"))
+        ui.onAllNodesWithText("Dine-in · Lunch").assertCountEquals(1)
+        screenshot("one-edition")
+        list.performScrollToNode(hasText("Other sources (1)"))
+        ui.onNodeWithText("Other sources (1)").performClick()
+        list.performScrollToNode(hasText("Lunch menu"))
+        screenshot("originals")
+        ui.onNodeWithText("Lunch menu").performClick()
+        assertEquals(copy.sourceUrl,opened.get())
+        ui.onNodeWithText("Original menu").performClick()
+        assertEquals(original.sourceUrl,opened.get())
+        assertEquals(2,value.menus!!.size)
+    }
+
     @Test fun nativeMenuSearchKeepsChannelsDistinctAndReadsSavedTextOffline() {
         val value=place.copy(menus=listOf(menu(),menu("Delivery").copy(title="Delivery",items=listOf(LocalMenuItem("Mushroom sandwich","Lunch",prices=listOf(LocalMenuPrice("15.00","USD")))))))
         runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(value)),area);repo.localDiscovery.save(value)}
@@ -62,12 +115,19 @@ class RestaurantMenuTest {
     @Test fun savedMenuSurvivesOrdinaryExpiryAndPortableRoundTripRejectsAnUnsafeSource()=runBlocking {
         var now=at;val name="menu-fixture-${System.nanoTime()}.db";val store=LocalDiscoveryStore(ui.activity,{now},name)
         try {withContext(Dispatchers.IO) {
-            val value=place.copy(menus=listOf(menu()))
+            val mirror="https://mirror.fixture.invalid/menu"
+            val value=place.copy(menus=listOf(menu().copy(otherSources=listOf(mirror))))
             store.ingest(LocalExtraction(businesses=listOf(value)),area);store.save(value)
             now+=100L*86400000;store.trim();assertTrue(store.businesses(area).isEmpty())
             val exported=LocalDiscoveryPortability.encode(store);val imported=LocalDiscoveryPortability.decode(exported)
             assertEquals("Mushroom sandwich",imported.businesses.single().menus!!.single().items.first().name)
-            exported["businesses"].asJsonArray[0].asJsonObject["menus"].asJsonArray[0].asJsonObject.addProperty("sourceUrl","javascript:alert(1)")
+            assertEquals(listOf(mirror),imported.businesses.single().menus!!.single().otherSources)
+            val exportedMenu=exported["businesses"].asJsonArray[0].asJsonObject["menus"].asJsonArray[0].asJsonObject
+            exportedMenu["otherSources"].asJsonArray.add("javascript:alert(1)")
+            try {LocalDiscoveryPortability.decode(exported);fail("Unsafe alternate menu link accepted")}catch(_:IllegalArgumentException){}
+            exportedMenu.remove("otherSources")
+            assertNull(LocalDiscoveryPortability.decode(exported).businesses.single().menus!!.single().otherSources)
+            exportedMenu.addProperty("sourceUrl","javascript:alert(1)")
             try {LocalDiscoveryPortability.decode(exported);fail("Executable menu source accepted")}catch(_:IllegalArgumentException){}
         }}finally {store.close();ui.activity.deleteDatabase(name)}
     }
