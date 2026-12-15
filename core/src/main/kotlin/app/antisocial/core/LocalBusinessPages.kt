@@ -42,8 +42,7 @@ object LocalBusinessPages {
         if(phones.size>3)return LocalExtraction(sources=leads)
         val emails=page.select("a[href^=mailto:]").take(16).mapNotNull {LocalBusinessContact.email(it.attr("href"))}.distinct().take(8)
         val description=page.selectFirst("meta[name=description],meta[property=og:description]")?.attr("content").orEmpty().take(2000)
-        val declared=page.select("footer a[href],header a[href],[id=footer] a[href],[class*=footer] a[href],a[rel~=me],a[class*=social][href]").take(128)
-            .mapNotNull {LocalDiscoveryIdentity.url(it.absUrl("href"),url)}.filter(LocalStructuredData::accountLink).distinct().take(24)
+        val declared=LocalAccountDeclarations.links(page,url)
         val siteNames=listOfNotNull(page.selectFirst("meta[property=og:site_name]")?.attr("content")?.takeIf(String::isNotBlank))+
             page.select("img.logo[alt],header img[alt],[id=logo]").take(8).map {if(it.hasAttr("alt"))it.attr("alt").replace(Regex("\\blogo\\b",RegexOption.IGNORE_CASE),"").trim()else it.text()}.filter(String::isNotBlank)
         val firstParty=LocalBusinessOwnership.firstParty(label,url,siteNames)

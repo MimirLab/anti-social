@@ -14,14 +14,16 @@ object LocalStructuredData {
     private val businesses=setOf("LocalBusiness","Organization","Store","Restaurant","CafeOrCoffeeShop","FoodEstablishment","GroceryStore","Library","PerformingArtsTheater","CivicStructure","TouristAttraction","SportsActivityLocation","CommunityCenter","Place","HealthAndBeautyBusiness","ProfessionalService","MedicalBusiness","LodgingBusiness","ShoppingCenter","Church","School","ChildCare","FoodEvent",
         "AmusementPark","EntertainmentBusiness","BowlingAlley","MovieTheater","NightClub","Casino","ComedyClub","ArtGallery","Museum","Zoo","Aquarium","Park","SportsClub","SportsComplex","ExerciseGym","HealthClub","GolfCourse","TennisComplex","StadiumOrArena","SwimmingPool","SkiResort","TouristInformationCenter","TravelAgency","AutomotiveBusiness","AutoRepair","AutoDealer","AutoPartsStore","GasStation","CarWash","BikeStore","BookStore","ClothingStore","ComputerStore","ConvenienceStore","DepartmentStore","ElectronicsStore","Florist","FurnitureStore","GardenStore","HardwareStore","HomeGoodsStore","JewelryStore","LiquorStore","PetStore","Pharmacy","ShoeStore","SportingGoodsStore","ToyStore","WholesaleStore","Bakery","BarOrPub","Brewery","FastFoodRestaurant","IceCreamShop","Winery","FoodTruck","Deli","Dentist","Physician","Hospital","VeterinaryCare","Optician","BeautySalon","HairSalon","NailSalon","DaySpa","TattooParlor","RealEstateAgent","FinancialService","BankOrCreditUnion","InsuranceAgency","LegalService","Attorney","AccountingService","EmploymentAgency","HomeAndConstructionBusiness","Electrician","GeneralContractor","Plumber","RoofingContractor","HVACBusiness","Locksmith","MovingCompany","DryCleaningOrLaundry","Hotel","Motel","BedAndBreakfast","Resort","Campground")
     private val eventTypes=setOf("Event","BusinessEvent","ChildrensEvent","ComedyEvent","DanceEvent","EducationEvent","Festival","FoodEvent","LiteraryEvent","MusicEvent","SaleEvent","ScreeningEvent","SocialEvent","SportsEvent","TheaterEvent","VisualArtsEvent","ExhibitionEvent","CourseInstance")
+    private val nonProfiles=setOf("sharer.php","share.php","share","intent","login","dialog","status","statuses","posts","reel","reels","p","watch","embed","shorts","video","videos","events","search","explore","hashtag","sharer","photo","photo.php","permalink.php","story.php","stories","story","photos","post","accounts","signup","oauth","plugins","home.php","groups.php","redirect","sharing","compose","pin","hashtag.php")
     internal fun accountLink(url:String):Boolean {
-        if(SocialLinkHosts.platform(url)==null)return false
+        if(SocialLinkHosts.platform(url)==null||SocialLinkHosts.needsExpansion(url))return false
         val parts=url.toHttpUrlOrNull()?.pathSegments.orEmpty().filter(String::isNotBlank)
         if(parts.isEmpty())return false
-        return parts.none {it.lowercase() in setOf("sharer.php","share.php","share","intent","login","dialog","status","statuses","posts","reel","reels","p","watch","embed","shorts","video","videos","events","search","explore","hashtag","sharer")}
+        return parts.none {it.lowercase() in nonProfiles}
     }
     private fun str(value:JsonElement?):String=when {value==null||value.isJsonNull->"";value.isJsonPrimitive->value.asString;else->""}
     private fun arr(value:JsonElement?):List<JsonElement> = when {value==null||value.isJsonNull->emptyList();value.isJsonArray->value.asJsonArray.take(128);else->listOf(value)}
+    private fun reference(item:JsonElement)=if(item.isJsonObject)str(item.asJsonObject["@id"]).ifBlank {str(item.asJsonObject["url"])}else str(item)
     private fun text(value:JsonElement?,limit:Int=8000)=LocalDocumentWashing.text(str(value),limit)
     private fun types(value:JsonObject)=arr(value["@type"]).map {str(it).substringAfterLast('/').substringAfterLast('#')}.toSet()
     private fun address(value:JsonElement?):Pair<String,String> {
@@ -114,7 +116,7 @@ object LocalStructuredData {
             }
             val firstParty=LocalBusinessOwnership.firstParty(name,url,listOf(siteName).filter(String::isNotBlank))
             val evidenceKind=if(firstParty)LocalEvidenceKind.PUBLISHER else LocalEvidenceKind.DIRECTORY
-            val urls=(arr(o["url"])+arr(o["sameAs"])).flatMap {LocalDiscoveryIdentity.urls(str(it),url)}.distinct().ifEmpty {if(address.isNotBlank()||geo!=null)listOf(url)else emptyList()}
+            val urls=(arr(o["url"])+arr(o["sameAs"])).flatMap {LocalDiscoveryIdentity.urls(reference(it),url)}.distinct().ifEmpty {if(address.isNotBlank()||geo!=null)listOf(url)else emptyList()}
             val hasSite=urls.isNotEmpty()
             if(address.isBlank()&&geo==null&&!hasSite)return null
             val sourceId=recordId(o) ?: url+"#"+LocalDiscoveryIdentity.hash(name+address)
@@ -127,7 +129,7 @@ object LocalStructuredData {
             val emails=arr(o["email"]).mapNotNull {LocalBusinessContact.email(str(it))}.distinct().take(8)
             val related=listOf("owner","operator","founder","brand").flatMap {role->arr(o[role]).mapNotNull {value->
                 val entity=resolve(value);val entityName=if(entity==null)text(value,300)else text(entity["name"],300)
-                if(entityName.isBlank())null else LocalRelatedEntity(entityName,role,if(entity==null)emptyList()else (arr(entity["url"])+arr(entity["sameAs"])).mapNotNull {LocalDiscoveryIdentity.url(str(it),url)}.filter(::accountLink).distinct().take(8),url)
+                if(entityName.isBlank())null else LocalRelatedEntity(entityName,role,if(entity==null)emptyList()else (arr(entity["url"])+arr(entity["sameAs"])).mapNotNull {LocalDiscoveryIdentity.url(reference(it),url)}.filter(::accountLink).distinct().take(8),url)
             }}.take(16)
             val fields=mapOf("name" to name,"category" to types(o).firstOrNull().orEmpty(),"address" to address,"locality" to locality,"country" to declaredCountry,"region" to text(o["address"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("addressRegion"),200),"hours" to hours,"description" to text(o["description"]),"phones" to phones.joinToString(" · "),"emails" to emails.joinToString(" · "))
             return LocalBusiness("place:"+LocalDiscoveryIdentity.hash(sourceId),name,types(o).firstOrNull {it!="Organization"&&it!="Place"}.orEmpty().take(400),text(o["description"]),address,locality,geo,
@@ -172,6 +174,21 @@ object LocalStructuredData {
         val declaredSiteNames=records.filter {"WebSite" in types(it)}.map {text(it["name"],300)}.filter(String::isNotBlank)+listOfNotNull(page.selectFirst("meta[property=og:site_name]")?.attr("content")?.takeIf(String::isNotBlank))
         val owned=pageOwner?.let {LocalBusinessOwnership.firstParty(it.name,url,declaredSiteNames)}==true
         val owner=pageOwner?.id?.takeIf {owned}
+        // A site-wide Organization often lacks an address. Its sameAs links
+        // still belong to the known shop, provided both site and entity match.
+        val host=url.toHttpUrlOrNull()?.host?.removePrefix("www.")
+        val identities=if(pageOwner==null||owner==null||host==null)emptyList()else records.asSequence()
+            .filter {it.has("sameAs")&&!it.has("address")&&!it.has("geo")&&
+                types(it).any {type->type=="WebSite"||type=="Organization"||type in businesses}&&
+                LocalBusinessOwnership.sameBrand(pageOwner.name,text(it["name"],300))}
+            .filter {record->listOf("url","@id").all {field->arr(record[field]).all {ref->
+                val raw=reference(ref)
+                raw.startsWith("#")||LocalDiscoveryIdentity.url(raw,url)?.toHttpUrlOrNull()?.host?.removePrefix("www.")==host
+            }}}
+            .take(8).flatMap {arr(it["sameAs"])}.mapNotNull {LocalDiscoveryIdentity.url(reference(it),url)}
+            .filter(::accountLink).distinct().take(24).toList()
+        val offered=if(pageOwner!=null)(identities+LocalAccountDeclarations.links(page,url)).distinct().take(24)else emptyList()
+        identities.forEach {hints+=LocalPublisherSource(it,LocalSourceKind.SOCIAL,owner,pageOwner?.name.orEmpty())}
         hints+=LocalCalendarPlatforms.sources(body,url,owner)
         page.select("a[href],link[href]").take(1500).forEach {element->
             val link=LocalDiscoveryIdentity.url(element.absUrl("href"),url) ?: return@forEach
@@ -180,7 +197,7 @@ object LocalStructuredData {
             val dataFeed=type in setOf("application/rss+xml","application/atom+xml","application/ld+json")
             val social=accountLink(link)
             val sameOrigin=link.toHttpUrlOrNull()?.host==url.toHttpUrlOrNull()?.host
-            val linkedBusinessAccount=social&&(link in pageOwner?.socials.orEmpty()||owned&&element.parents().any {it.tagName() in setOf("header","footer")||it.id()=="footer"||it.className().contains("footer")})
+            val linkedBusinessAccount=social&&(link in pageOwner?.socials.orEmpty()||owned&&link in offered)
             if(calendar||dataFeed||linkedBusinessAccount||sameOrigin&&Regex("calendar|events|what.?s.on|contact",RegexOption.IGNORE_CASE).containsMatchIn(element.attr("href")+" "+label))
                 hints+=LocalPublisherSource(link,if(calendar)LocalSourceKind.CALENDAR else if(social)LocalSourceKind.SOCIAL else LocalSourceKind.WEB,owner,label)
         }
@@ -202,9 +219,7 @@ object LocalStructuredData {
             val siteNames=listOfNotNull(site?.let {text(it["name"],300)}?.takeIf(String::isNotBlank),page.selectFirst("meta[property=og:site_name]")?.attr("content")?.takeIf(String::isNotBlank))
             val firstParty=LocalBusinessOwnership.firstParty(ownerBusiness.name,url,siteNames)
             val emails=page.select("a[href^=mailto:]").take(16).mapNotNull {LocalBusinessContact.email(it.attr("href"))}.distinct().take(8)
-            val declared=page.select("footer a[href],header a[href],[id=footer] a[href],[class*=footer] a[href],a[rel~=me],[itemprop=sameAs][href],a[class*=social-icon][href]").take(128)
-                .filterNot {node->node.parents().any {Regex("(?:^|[-_ ])(?:share|sharing|social-share)(?:$|[-_ ])",RegexOption.IGNORE_CASE).containsMatchIn(it.className())}}
-                .mapNotNull {LocalDiscoveryIdentity.url(it.absUrl("href"),url)}.filter(::accountLink).distinct().take(24)
+            val declared=offered
             if(declared.isNotEmpty()||emails.isNotEmpty()) {
                 places.removeAll {it.id==ownerBusiness.id}
                 val publisher=site?.get("publisher")?.let(::resolve)?.let {text(it["name"],300)}.orEmpty().ifBlank {siteNames.firstOrNull().orEmpty()}.ifBlank {url.toHttpUrlOrNull()?.host.orEmpty()}

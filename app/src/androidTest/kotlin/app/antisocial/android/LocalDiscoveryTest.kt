@@ -460,6 +460,90 @@ class LocalDiscoveryTest {
         assertThrows(IllegalArgumentException::class.java){repo.prefs.validate(JSONObject().put("localDistanceUnit","furlongs"))}
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     }
+    @Test fun openingAnIndependentShopBeyondTheSearchLimitChecksOnlyItsAccount() {
+        val names=listOf("Copper","Cedar","Willow","Harbor","Juniper","Aspen","Iris","Willowby","Compass","Birch","Lens")
+        val shops=names.mapIndexed {i,name->
+            val id="fixture-$name"
+            place.copy(id=id,name="$name Books",sourceIds=listOf(id),category="bookstore",
+                point=LocalPoint(area.point.latitude+.001*i,area.point.longitude),address="${100+i} Sample Street",
+                websites=emptyList(),phones=emptyList(),socials=listOf("https://www.instagram.com/fixture_${name.lowercase()}"))
+        }
+        val reads=java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger>()
+        ui.runOnIdle {
+            model.localSearch.backend=fixture(LocalExtraction(businesses=shops)){url->
+                reads.computeIfAbsent(url){java.util.concurrent.atomic.AtomicInteger()}.incrementAndGet()
+                true
+            }
+            model.localSearch.search(force=true)
+        }
+        show()
+        val controller=model.localSearch
+        ui.waitUntil(15_000){controller.state.value.let {!it.loading&&!it.enriching&&it.businesses.size==shops.size}}
+        assertEquals(8,reads.size)
+        val last=shops.last()
+        assertFalse(reads.containsKey(last.socials.single()))
+        assertTrue(controller.state.value.businesses.single {it.id==last.id}.socials.isEmpty())
+        val card="Business ${last.id}"
+        ui.onNodeWithTag("Local discovery results").performScrollToNode(hasTestTag(card))
+        ui.onNodeWithTag(card).performClick()
+        ui.waitUntil(8000){controller.state.value.businesses.single {it.id==last.id}.socials==last.socials}
+        ui.onNode(hasContentDescription("Open Instagram account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).performScrollTo().assertIsDisplayed()
+        evidence("shop-outside-search-budget")
+        ui.onNodeWithContentDescription("Close details").performClick()
+        ui.onNodeWithTag(card).performClick()
+        ui.onNode(hasContentDescription("Open Instagram account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).performScrollTo().assertIsDisplayed()
+        assertEquals(9,reads.size)
+        assertTrue(reads.values.all {it.get()==1})
+    }
+
+    @Test fun openingALateShopUsesItsWebsiteThenChecksTheDeclaredProfile() {
+        val shop=place.copy(id="fixture-late",name="Harbor Books",category="bookstore",phones=emptyList(),
+            sourceIds=listOf("fixture-late"),websites=listOf("https://harborbooks.test/"),socials=emptyList())
+        val account="https://www.instagram.com/fixture_harborbooks"
+        val calls=java.util.Collections.synchronizedList(mutableListOf<String>())
+        val controller=model.localSearch
+        ui.runOnIdle {
+            controller.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction(validEmpty=true)) {
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    calls+=source.url
+                    return when(source.url) {
+                        shop.websites.single()->LocalStructuredData.html("""<p>Follow us on:</p><p><a href="$account">Instagram</a></p>""",
+                            source.url,System.currentTimeMillis(),area,business)
+                        account->LocalExtraction(businesses=listOf(business!!))
+                        else->LocalExtraction()
+                    }
+                }
+            }
+            controller.search(force=true)
+        }
+        show();ui.waitUntil(10_000){controller.state.value.let {!it.loading&&!it.enriching}}
+        runBlocking(Dispatchers.IO) {repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(shop)),area)}
+        ui.waitUntil(8000){controller.state.value.businesses.any {it.id==shop.id}}
+        assertTrue(calls.isEmpty())
+        ui.onNodeWithTag("Business ${shop.id}").performClick()
+        ui.waitUntil(8000){controller.state.value.businesses.any {it.id==shop.id&&account in it.socials}}
+        ui.onNode(hasContentDescription("Open Instagram account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(shop.websites.single(),account),calls)
+        evidence("shop-site-to-profile")
+    }
+
+    @Test fun profileEnrichmentFailureDoesNotEraseAStillReadableAccount() {
+        val shop=place.copy(id="fixture-positive",websites=emptyList(),socials=listOf("https://www.instagram.com/fixture_readable"))
+        val controller=model.localSearch
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        runBlocking(Dispatchers.IO){repo.localDiscovery.cache(controller.accountKey(shop.socials.single()),"usable",3600000)}
+        ui.runOnIdle {
+            controller.backend=fixture(LocalExtraction(businesses=listOf(shop))){calls.incrementAndGet();false}
+            controller.search(force=true)
+        }
+        show();ui.waitUntil(10_000){controller.state.value.let {!it.loading&&!it.enriching&&it.businesses.isNotEmpty()}}
+        assertEquals(1,calls.get())
+        assertEquals(shop.socials,controller.state.value.businesses.single().socials)
+        ui.onNodeWithTag("Business ${shop.id}").performClick()
+        ui.onNode(hasContentDescription("Open Instagram account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).performScrollTo().assertIsDisplayed()
+        assertEquals(1,calls.get())
+    }
+
     @Test fun unavailableAccountsStayOutOfCardsAndContactActionsUseDialAndEmail() {
         val value=place.copy(id="fixture-contact",phones=listOf("+1 (202) 555-0100"),emails=listOf("hello@library.fixture.invalid"),socials=listOf("https://www.facebook.com/fixtureLiveBusiness","https://www.facebook.com/fixtureDeadBusiness"))
         ui.runOnIdle {model.localSearch.backend=fixture(LocalExtraction(businesses=listOf(value))){!it.contains("Dead")};model.localSearch.search(force=true)}
@@ -467,6 +551,11 @@ class LocalDiscoveryTest {
         assertEquals(listOf(value.socials.first()),model.localSearch.state.value.businesses.first {it.id==value.id}.socials)
         ui.onAllNodesWithContentDescription("Open Facebook account").assertCountEquals(1)
         ui.onNodeWithTag("Business ${value.id}").performClick();evidence("contact-after-open");ui.onNodeWithText("Phone").assertIsDisplayed();ui.onNodeWithText("Email").assertIsDisplayed();evidence("contact-details")
+        ui.onNodeWithText("Published links").performScrollTo().performClick()
+        ui.onNodeWithText("Copy Facebook link").performScrollTo().assertIsDisplayed()
+        ui.onAllNodes(hasContentDescription("Open Facebook account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).assertCountEquals(1)
+        evidence("shop-unconfirmed-link")
+        ui.onNodeWithText("Phone").performScrollTo()
         val instrumentation=InstrumentationRegistry.getInstrumentation();val intent=java.util.concurrent.atomic.AtomicReference<android.content.Intent>()
         val monitor=object:android.app.Instrumentation.ActivityMonitor(){override fun onStartActivity(value:android.content.Intent):android.app.Instrumentation.ActivityResult? {
             if(value.action in setOf(android.content.Intent.ACTION_DIAL,android.content.Intent.ACTION_SENDTO)){intent.set(value);return android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED,null)};return null

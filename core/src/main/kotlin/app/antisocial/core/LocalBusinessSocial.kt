@@ -87,13 +87,30 @@ object LocalBusinessSocial {
         if(streets.size>1||units.size>1||street!=null&&streets.any {it!=street}||unit!=null&&units.any {it!=unit})return false
         return phoneMatches||location&&street!=null&&streets.singleOrNull()==street&&(unit==null||units.singleOrNull()==unit)
     }
+    /** A search can reach a profile before the business website. Require a
+     * single matching branch in the area and reject contested accounts. */
+    fun discovered(target:Target,profile:Profile,subjects:List<LocalBusiness>,routes:DarwinRoutes,at:Long):LocalExtraction? {
+        if(!profile.displayNameSupplied||profile.description.isBlank()||target.kind!=TargetKind.PROFILE||
+            !AccountLinkage.valid(target)||!AccountLinkage.same(target,profile.target,routes))return null
+        val name=LocalBusinessOwnership.brandWords(profile.name)
+        val peers=subjects.asSequence().filter {LocalBusinessOwnership.sameBrand(LocalBusinessOwnership.brandWords(it.name),name)}.take(17).toList()
+        if(peers.size>16)return null
+        val owner=peers.filter {branch(it,profile)}.singleOrNull() ?: return null
+        if(subjects.any {peer->peer.id!=owner.id&&peer.socials.any {url->
+            SocialLinkHosts.platform(url)==target.platform&&routes.recognize(url)?.let {AccountLinkage.same(target,it,routes)}==true
+        }})return null
+        return project(owner,profile,routes,at,shared=false,discovered=true)
+    }
     /** Only an already attached, identity-matched profile may contribute. A
      * shared brand account cannot supply branch-specific phones/hours/menus. */
-    fun profile(b:LocalBusiness,profile:Profile,routes:DarwinRoutes,at:Long,shared:Boolean=false):LocalExtraction {
+    fun profile(b:LocalBusiness,profile:Profile,routes:DarwinRoutes,at:Long,shared:Boolean=false):LocalExtraction =
+        project(b,profile,routes,at,shared,discovered=false)
+
+    private fun project(b:LocalBusiness,profile:Profile,routes:DarwinRoutes,at:Long,shared:Boolean,discovered:Boolean):LocalExtraction {
         fun matches(url:String)=routes.recognize(url)?.let {AccountLinkage.same(it,profile.target,routes)}==true
         val attached=b.socials.any(::matches)
         val candidate=b.related.orEmpty().any {it.role=="linked account"&&it.accounts.any(::matches)}
-        if(!attached&&!candidate)return LocalExtraction()
+        if(!attached&&!candidate&&!discovered)return LocalExtraction()
         val body=LocalDocumentWashing.lines(profile.description,8000)
         val phones=phone.findAll(body).mapNotNull {LocalBusinessContact.phone(it.value)}.distinctBy(LocalBusinessContact::phoneKey).take(4).toList()
         val nameMatches=LocalBusinessOwnership.sameBrand(b.name,profile.name)

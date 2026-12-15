@@ -129,12 +129,22 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
         if(source.kind==LocalSourceKind.LINKED_EVENTS)protected()
         if(source.kind==LocalSourceKind.MENU)return LocalMenuReader(repo).read(source,query,business ?: throw SourceFailure(HealthStatus.EMPTY,"This menu has no matching restaurant location"))
         val target=repo.routes.recognize(source.url)
+        if(source.kind==LocalSourceKind.SOCIAL&&(target==null||target.platform==Platform.RSS))
+            throw SourceFailure(HealthStatus.UNSUPPORTED,"Unrecognized account")
         if(target!=null&&target.platform!=Platform.RSS) {
-            if(!ReaderScope.isFeedSource(target.platform))return LocalExtraction()
+            if(!ReaderScope.isFeedSource(target.platform))throw SourceFailure(HealthStatus.UNSUPPORTED,"This platform has no public reader")
             val page=repo.pool.load(target,originalFallback=repo.prefs.originalFallback,requestedCapability=if(target.kind==TargetKind.PROFILE){if(query.mode==LocalSearchMode.EVENTS)Capability.TIMELINE else Capability.PROFILE}else null,background=true)
             val profile=page.profile
             if(!LocalAccountAvailability.usable(target,page))throw SourceFailure(HealthStatus.EMPTY,"This public social page did not provide readable business material")
-            val known=business ?: return LocalExtraction(sources=profile?.links.orEmpty().mapNotNull {LocalDiscoveryIdentity.url(it)}.take(4).map {LocalPublisherSource(it,label=profile?.name.orEmpty())})
+            if(business==null) {
+                val leads=profile?.links.orEmpty().mapNotNull {LocalDiscoveryIdentity.url(it)}.take(4)
+                    .map {LocalPublisherSource(it,label=profile?.name.orEmpty(),discoveredFrom=source.url)}
+                val match=profile?.takeIf {target.kind==TargetKind.PROFILE&&it.displayNameSupplied&&it.description.isNotBlank()}?.let {
+                    LocalBusinessSocial.discovered(target,it,repo.localDiscovery.businesses(query.area),repo.routes,System.currentTimeMillis())
+                }
+                return match?.copy(sources=(match.sources+leads).distinctBy {it.url}.take(16)) ?: LocalExtraction(sources=leads)
+            }
+            val known=business
             if((known.socials+known.related.orEmpty().filter {it.role=="linked account"}.flatMap {it.accounts}).none {url->repo.routes.recognize(url)?.let {it.platform==target.platform&&ContentIdentity.key(it.platform,it.canonicalUrl)==ContentIdentity.key(target.platform,target.canonicalUrl)}==true})throw SourceFailure(HealthStatus.UNSUPPORTED,"This account is not identified as the business account")
             val at=System.currentTimeMillis()
             val posts=if(query.mode==LocalSearchMode.EVENTS)page.posts.take(20).filter(LocalAnnouncements::likely)else emptyList()
@@ -188,7 +198,8 @@ internal enum class LocalSearchPhase { IDLE, FINDING, ENRICHING, COMPLETE, STOPP
 internal data class LocalDiscoveryState(val mode:LocalSearchMode=LocalSearchMode.POSTS,val text:String="",val area:LocalArea?=null,val areas:List<LocalArea> = emptyList(),val unit:LocalDistanceUnit=LocalDistanceUnit.KILOMETRES,
     val window:LocalEventWindow=LocalEventWindow.WEEK,val freeOnly:Boolean=false,val savedOnly:Boolean=false,val businesses:List<LocalBusiness> = emptyList(),val events:List<LocalEvent> = emptyList(),
     val saved:Set<String> = emptySet(),val loading:Boolean=false,val enriching:Boolean=false,val lookingUpArea:Boolean=false,val areaMessage:String?=null,val choices:List<LocalArea> = emptyList(),val message:String?=null,val coverage:List<String> = emptyList(),val checked:Int=0,val more:Boolean=false,val menuLoading:String?=null,
-    val announcements:List<LocalAnnouncementCandidate> = emptyList(),val groups:List<LocalBusinessGroup> = emptyList(),val phase:LocalSearchPhase=LocalSearchPhase.IDLE,val cleared:Boolean=false,val eventUnknowns:Map<String,List<String>> = emptyMap())
+    val announcements:List<LocalAnnouncementCandidate> = emptyList(),val groups:List<LocalBusinessGroup> = emptyList(),val phase:LocalSearchPhase=LocalSearchPhase.IDLE,val cleared:Boolean=false,val eventUnknowns:Map<String,List<String>> = emptyMap(),
+    val publishedLinks:Map<String,List<String>> = emptyMap())
 internal class LocalDiscoveryController(private val repo:Repository,private val scope:CoroutineScope,internal var backend:LocalDiscoveryBackend=PublicLocalDiscoveryBackend(repo)) {
     private val store=repo.localDiscovery
     private val gson=Gson()
@@ -199,6 +210,8 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     @Volatile private var menuGeneration=0
     private val readAdmission=LocalDiscoveryReadAdmission()
     private val accountPermits=Semaphore(2)
+    private val accountLocks=Array(32){Mutex()}
+    private var accountRequest:Job?=null
     private val enrichmentPermits=Semaphore(1)
     private val detailSearchPermits=Semaphore(1)
     private val publication=Mutex()
@@ -222,7 +235,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         state.update {
             it.copy(text="", cleared=true, phase=LocalSearchPhase.IDLE, checked=0, more=false,
                 message=null, coverage=emptyList(), businesses=emptyList(), groups=emptyList(),
-                events=emptyList(), announcements=emptyList(), eventUnknowns=emptyMap())
+                events=emptyList(), announcements=emptyList(), eventUnknowns=emptyMap(), publishedLinks=emptyMap())
         }
         published=null
     }
@@ -271,7 +284,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     fun free(value:Boolean){state.update {it.copy(freeOnly=value)};scope.launch {publish()}}
     fun saved(value:Boolean){stop();state.update {it.copy(savedOnly=value)};scope.launch {publish()}}
     fun stopMenu(){menuGeneration++;menuRequest?.cancel();state.update {it.copy(menuLoading=null)}}
-    fun stop(){val running=request?.isActive==true;request?.cancel();stopMenu();generation++;state.update {it.copy(loading=false,enriching=false,phase=if(running)LocalSearchPhase.STOPPED else it.phase)}}
+    fun stop(){val running=request?.isActive==true;request?.cancel();stopMenu();stopAccounts();generation++;state.update {it.copy(loading=false,enriching=false,phase=if(running)LocalSearchPhase.STOPPED else it.phase)}}
     /** Opening a restaurant can fill its menu without starting another index
      * search. Reuse known location routes and their successful/failure rests. */
     fun menu(value:LocalBusiness,force:Boolean=false) {
@@ -315,7 +328,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         }
     }
     fun close(){stopAreaObserver();stop();lookup?.cancel();repo.localSearchConnection(false)}
-    private data class Projection(val businesses:List<LocalBusiness>,val groups:List<LocalBusinessGroup>,val events:List<LocalEvent>,val saved:Set<String>,val eventUnknowns:Map<String,List<String>>,val announcements:List<LocalAnnouncementCandidate>)
+    private data class Projection(val businesses:List<LocalBusiness>,val groups:List<LocalBusinessGroup>,val events:List<LocalEvent>,val saved:Set<String>,val eventUnknowns:Map<String,List<String>>,val announcements:List<LocalAnnouncementCandidate>,val publishedLinks:Map<String,List<String>>)
     suspend fun publish()=publication.withLock {
         // Page/account completions and the store observer can arrive together.
         // Serialize projections so an older read cannot replace a newer deck.
@@ -332,8 +345,11 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
             // Limit cards after grouping: one large chain must not crowd every
             // independent business out. Identity preparation stays off the UI thread.
             val accounts=mutableMapOf<String,Boolean>()
+            val publishedLinks=mutableMapOf<String,List<String>>()
             fun usable(url:String)=accounts.getOrPut(url){store.cache(accountKey(url))=="usable"}
             val groups=LocalBusinessDeck.groupsForArea(candidates,area?.point,area?.countryCode).take(160).map {group->group.copy(locations=group.locations.map {business->
+                val unchecked=business.socials.filterNot(::usable).distinctBy(::accountKey)
+                if(unchecked.isNotEmpty())publishedLinks[business.id]=unchecked
                 business.copy(socials=business.socials.filter(::usable),related=business.related?.map {it.copy(accounts=it.accounts.filter(::usable))})
             })}
             val businesses=groups.flatMap {it.locations}
@@ -348,7 +364,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                 match.matches
             }
                 .sortedBy {it.start.instant()?.toEpochMilli() ?: it.start.date()?.atStartOfDay(java.time.ZoneId.of(area?.zoneId ?: "UTC"))?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE}.take(160)
-            Projection(businesses,groups,events,store.savedIds(),unknowns,if(snapshot.mode!=LocalSearchMode.EVENTS||saved||area==null)emptyList()else store.announcements(area).filter {candidate->(candidate.date?.let {runCatching {java.time.LocalDate.parse(it)}.getOrNull()}?.let {date->val range=query!!.dates();date>=range.first&&date<=range.second} ?: true)&&eventIntent.matchText(candidate.title+" "+candidate.text,linkOnly=true).matches&&announcementAdmission.matchText(candidate.title+" "+candidate.text).matches})
+            Projection(businesses,groups,events,store.savedIds(),unknowns,if(snapshot.mode!=LocalSearchMode.EVENTS||saved||area==null)emptyList()else store.announcements(area).filter {candidate->(candidate.date?.let {runCatching {java.time.LocalDate.parse(it)}.getOrNull()}?.let {date->val range=query!!.dates();date>=range.first&&date<=range.second} ?: true)&&eventIntent.matchText(candidate.title+" "+candidate.text,linkOnly=true).matches&&announcementAdmission.matchText(candidate.title+" "+candidate.text).matches},publishedLinks)
         }
         var accepted=false
         state.update {current->if(current.cleared==snapshot.cleared&&current.mode==snapshot.mode&&current.area==snapshot.area&&current.text==snapshot.text&&current.savedOnly==saved&&current.window==snapshot.window&&current.freeOnly==snapshot.freeOnly) {
@@ -367,13 +383,140 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     ?: group.id.takeUnless {it in assigned} ?: group.id+":"+group.primary.id
                 assigned+=key;group.copy(id=key)
             }.withIndex().sortedBy {(index,group)->oldPositions[group.id] ?: (oldPositions.size+index)}.map {it.value}
-            current.copy(businesses=stable,groups=groups,events=result.events,eventUnknowns=result.eventUnknowns,saved=result.saved,announcements=result.announcements)
+            current.copy(businesses=stable,groups=groups,events=result.events,eventUnknowns=result.eventUnknowns,saved=result.saved,announcements=result.announcements,publishedLinks=result.publishedLinks)
         }else {accepted=false;current}}
         if(accepted)published=fingerprint
     }
+    private fun readableProfile(url:String)=repo.routes.recognize(url)?.let {
+        it.kind==TargetKind.PROFILE&&AccountLinkage.valid(it)
+    }==true
+
+    private fun needsAccount(key:String,owner:LocalBusiness?)=when(store.cache(key)) {
+        null->true
+        "usable"->owner!=null&&store.cache("$key:business-facts:v1")==null
+        else->false
+    }
+
+    // A sheet and the search can meet at the same account. Wait outside the
+    // two network slots, then recheck the receipt before requesting anything.
+    private suspend fun checkAccount(url:String,owner:LocalBusiness?,query:LocalDiscoveryQuery,keys:List<String>,
+        admit:()->Boolean,ingest:suspend (LocalExtraction)->Unit) {
+        val policy=accountPolicy()
+        val key=accountKey(url)
+        val job=currentCoroutineContext().job
+        fun current()=job.isActive&&admit()&&policy==accountPolicy()
+        val projection="$key:business-facts:v1"
+        val source=owner?.let {LocalPublisherSource(url,LocalSourceKind.SOCIAL,it.id,it.name)}
+        fun failed(ttl:Long) {
+            // An optional fact refresh failing does not invalidate an existing
+            // positive receipt. Back off without extending that receipt.
+            if(store.cache(key)=="usable")store.cache(projection,"retry",ttl,::current)
+            else store.cache(key,"unavailable",ttl,::current)
+            source?.let {store.sourceResult(query.area,it.copy(nextCheckAt=System.currentTimeMillis()+ttl,failures=1),admit=::current)}
+        }
+        repo.cardWork.track(keys,"Social accounts") {
+            accountLocks[(key.hashCode() and Int.MAX_VALUE)%accountLocks.size].withLock {
+                if(!current()||!needsAccount(key,owner))return@withLock
+                accountPermits.withPermit {
+                    if(!current()||!needsAccount(key,owner))return@withPermit
+                    try {
+                        val usable=withTimeout(16_000) {
+                            if(source==null)backend.account(url)else {
+                                val data=backend.read(source,query,owner)
+                                currentCoroutineContext().ensureActive()
+                                if(!current())return@withTimeout false
+                                if(data.businesses.isEmpty()&&data.events.isEmpty())return@withTimeout false
+                                ingest(data)
+                                val at=System.currentTimeMillis()
+                                store.sourceResult(query.area,source.copy(checkedAt=at,nextCheckAt=at+6*3600000),projectionKey=projection,admit=::current)
+                                true
+                            }
+                        }
+                        if(!current())return@withPermit
+                        if(usable)store.cache(key,"usable",6*3600000,::current)else failed(30*60000L)
+                    }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();failed(2L*60000)}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){failed(10L*60000)}
+                    availabilityRevision.incrementAndGet()
+                }
+            }
+        }
+        if(current())publish()
+    }
+
+    fun stopAccounts(){accountRequest?.cancel();accountRequest=null}
+
+    // For a shop outside the first-pass website budget, use its listed site
+    // once the current search settles. Restaurant menu discovery already reads
+    // that page when there is no dedicated menu. Never probe a guessed URL.
+    private suspend fun selectedWebsite(id:String,area:LocalArea,current:()->Boolean) {
+        state.first {!it.loading&&!it.enriching}
+        if(!current())return
+        val owner=store.business(id)?.let(LocalBusinessOwnership::repairLegacy) ?: return
+        if(owner.socials.any(::readableProfile)||LocalMenuRouting.restaurant(owner))return
+        val url=owner.websites.sortedBy {LocalBusinessDetails.websitePriority(owner,it)}.firstOrNull {
+            !LocalBusinessDetails.directorySite(owner,it)&&!LocalBusinessOwnership.directoryLink(owner,it)&&
+                SocialLinkHosts.platform(it)==null&&LocalDiscoveryIdentity.url(it)==it
+        } ?: return
+        val query=LocalDiscoveryQuery(area)
+        val source=LocalPublisherSource(url,businessId=owner.id,label=owner.name)
+        if(!LocalOpportunityRouting.allowed(source,query))return
+        val old=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
+        if((old?.nextAt ?: 0L)>System.currentTimeMillis())return
+        repo.cardWork.track(listOf(businessWorkKey(id)),"Website") {
+            repo.gateway.deferredRead {readAdmission.read({false}) {
+                if(!current())return@read
+                val start=System.currentTimeMillis()
+                val observed=try {
+                    val data=withTimeout(14_000){backend.read(source,query,owner)}
+                    currentCoroutineContext().ensureActive()
+                    if(!current())return@read
+                    if(data.businesses.isNotEmpty())store.ingest(data,area,current)
+                    LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-start,System.currentTimeMillis())
+                }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
+                store.sourceResult(area,source.copy(checkedAt=observed.checkedAt,nextCheckAt=observed.nextAt),observed,saveHint=false,admit=current)
+            }}
+        }
+    }
+
+    /** Prioritize the shop the reader opened, including links arriving from
+     * the website while it is open. Saved snapshots never start live checks. */
+    fun inspectAccounts(id:String) {
+        stopAccounts()
+        val area=state.value.area ?: return
+        if(state.value.savedOnly)return
+        val bound=generation
+        accountRequest=scope.launch(Dispatchers.IO) {
+            val job=currentCoroutineContext().job
+            fun current()=job.isActive&&generation==bound&&!state.value.savedOnly&&state.value.area==area
+            launch {selectedWebsite(id,area,::current)}
+            val tried=mutableSetOf<String>()
+            store.revision.collect {
+                if(!current()||tried.size>=4)return@collect
+                val owner=store.business(id)?.let(LocalBusinessOwnership::repairLegacy) ?: return@collect
+                val pending=owner.socials.asSequence().filter(::readableProfile).filter {url->
+                    val key=accountKey(url)
+                    key !in tried&&needsAccount(key,owner)&&tried.add(key)
+                }.take(4-tried.size).toList()
+                if(pending.isNotEmpty())repo.gateway.deferredRead {
+                    coroutineScope {
+                        pending.forEach {url->launch {
+                            checkAccount(url,owner,LocalDiscoveryQuery(area),listOf(businessWorkKey(id)),::current) {data->
+                                store.ingest(data,area,::current)
+                            }
+                        }}
+                    }
+                }
+            }
+        }
+    }
+
+    private fun accountPolicy()="${repo.prefs.tor}:${repo.prefs.originalFallback}:${repo.prefs.archiveRecovery}"
     internal fun accountKey(url:String):String {
         val identity=repo.routes.recognize(url)?.let {ContentIdentity.key(it.platform,it.canonicalUrl)} ?: url.trimEnd('/')
-        return "local-account:v2:${repo.prefs.tor}:${repo.prefs.originalFallback}:${repo.prefs.archiveRecovery}:"+LocalDiscoveryIdentity.hash(identity)
+        return "local-account:v2:${accountPolicy()}:"+LocalDiscoveryIdentity.hash(identity)
     }
     fun save(business:LocalBusiness){scope.launch {try {withContext(Dispatchers.IO){if(business.id in store.savedIds())store.removeSaved(business.id)else store.save(business)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
     fun save(group:LocalBusinessGroup){scope.launch {try {withContext(Dispatchers.IO){store.toggle(group)}}catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
@@ -443,46 +586,28 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     suspend fun checkAccounts()=coroutineScope {
                         val accountOwners=relevant().take(12)
                         val perBusiness=accountOwners.map {owner->(owner.socials+owner.related.orEmpty().filter {it.role!="source publisher"}.flatMap {it.accounts})
-                            .distinctBy(::accountKey).sortedBy {url->if(url.toHttpUrlOrNull()?.pathSegments?.firstOrNull()?.all(Char::isDigit)==true)1 else 0}}
+                            .filter(::readableProfile).distinctBy(::accountKey).sortedBy {url->if(url.toHttpUrlOrNull()?.pathSegments?.firstOrNull()?.all(Char::isDigit)==true)1 else 0}}
                         // Check one account per business before spending the
                         // entire budget on one business's platform/ID aliases.
                         val urls=(0 until (perBusiness.maxOfOrNull {it.size} ?: 0)).flatMap {i->perBusiness.mapNotNull {it.getOrNull(i)}}.distinctBy(::accountKey)
-                        urls.map {url->launch {
-                            val key=accountKey(url)
-                            val owners=accountOwners.filter {owner->url in owner.socials||owner.related.orEmpty().any {url in it.accounts}}
-                            val needsProjection=query.mode==LocalSearchMode.BUSINESSES&&owners.any {url in it.socials||it.related.orEmpty().any {e->e.role=="linked account"&&url in e.accounts}}
-                            val available=store.cache(key)
-                            val projectionKey="$key:business-facts:v1"
-                            if(url in visited||available!=null&&(available!="usable"||!needsProjection||store.cache(projectionKey)!=null)||!accountChecks.add(key)||accountAttempts.incrementAndGet()>8)return@launch
-                            repo.cardWork.track(owners.map {businessWorkKey(it.id)},"Social accounts") {accountPermits.withPermit {
-                                val owner=owners.firstOrNull {url in it.socials||it.related.orEmpty().any {e->e.role=="linked account"&&url in e.accounts}}.takeIf {query.mode==LocalSearchMode.BUSINESSES}
-                                val social=owner?.let {LocalPublisherSource(url,LocalSourceKind.SOCIAL,it.id,it.name)}
-                                if(social!=null&&!visited.add(url))return@withPermit
-                                fun unavailable(ttl:Long) {
-                                    store.cache(key,"unavailable",ttl)
-                                    social?.let {store.sourceResult(area,it.copy(nextCheckAt=System.currentTimeMillis()+ttl,failures=1),admit=::current)}
+                        // Queue at most two automatic reads at a time. A card
+                        // opened mid-search can take the next available slot.
+                        val queue=java.util.concurrent.ConcurrentLinkedQueue(urls)
+                        repeat(minOf(2,urls.size)){launch {
+                            while(current()&&accountAttempts.get()<8) {
+                                val url=queue.poll() ?: break
+                                val key=accountKey(url)
+                                val owners=accountOwners.filter {owner->url in owner.socials||owner.related.orEmpty().any {url in it.accounts}}
+                                val owner=owners.firstOrNull {url in it.socials||it.related.orEmpty().any {e->e.role=="linked account"&&url in e.accounts}}
+                                    .takeIf {query.mode==LocalSearchMode.BUSINESSES}
+                                if(url in visited||!needsAccount(key,owner)||!accountChecks.add(key)||!claim(accountAttempts,8))continue
+                                if(owner!=null&&!visited.add(url))continue
+                                checkAccount(url,owner,query,owners.map {businessWorkKey(it.id)},::current) {data->
+                                    ingest(data);data.sources.forEach {currentSources.add(it.url)}
                                 }
-                                try {
-                                    val usable=withTimeout(16_000) {
-                                        if(owner==null)backend.account(url)else {
-                                            val source=social!!
-                                            val data=backend.read(source,query,owner)
-                                            ingest(data);data.sources.forEach {currentSources.add(it.url)}
-                                            val at=System.currentTimeMillis()
-                                            store.sourceResult(area,source.copy(checkedAt=at,nextCheckAt=at+6*3600000),projectionKey=projectionKey,admit=::current)
-                                            true
-                                        }
-                                    }
-                                    store.cache(key,if(usable)"usable"else "unavailable",if(usable)6*3600000 else 30*60000)
-                                }
-                                catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();unavailable(2L*60000)}
-                                catch(e:CancellationException){throw e}
-                                catch(_:Exception){unavailable(10L*60000)}
-                                availabilityRevision.incrementAndGet()
-                                if(store.cache(key)=="unavailable")note("Some published social accounts are unavailable from the current public routes. Their source records are retained for a later retry.")
-                                if(current())publish()
-                            }}
-                        }}.joinAll()
+                                if(current()&&store.cache(key)=="unavailable")note("Some published social accounts are unavailable from the current public routes. Their source records are retained for a later retry.")
+                            }
+                        }}
                     }
                     fun history(source:LocalPublisherSource)=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
                     suspend fun readSources(limit:Int,deep:Boolean=false) {
@@ -503,7 +628,14 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                                 try {
                                     val data=withTimeout(18_000){backend.read(source,query,owners[source.businessId])}
                                     if(data.businesses.isEmpty()&&data.events.isEmpty()&&data.sources.isEmpty()&&!data.validEmpty)throw SourceFailure(HealthStatus.EMPTY,"No readable business or calendar data")
-                                    if(source.kind==LocalSourceKind.SOCIAL&&source.businessId!=null)store.cache(accountKey(source.url),"usable",6*3600000)
+                                    if(source.kind==LocalSourceKind.SOCIAL&&readableProfile(source.url)) {
+                                        val key=accountKey(source.url)
+                                        if(source.businessId!=null||data.businesses.any {b->b.socials.any {accountKey(it)==key}}) {
+                                            store.cache(key,"usable",6*3600000,::current)
+                                            if(query.mode==LocalSearchMode.BUSINESSES)store.cache("$key:business-facts:v1","read",6*3600000,::current)
+                                            availabilityRevision.incrementAndGet()
+                                        }
+                                    }
                                     if(current())data.events.filter {LocalDiscoveryFilter.event(query,it)}.take(24).forEach {repo.localLinks.rememberReadable(source.url,source.label,it)}
                                     ingest(data)
                                     if(query.mode==LocalSearchMode.EVENTS) {

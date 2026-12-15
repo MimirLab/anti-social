@@ -148,8 +148,17 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(business?.id){business?.let {controller.menu(it)} ?: controller.stopMenu()}
     business?.let {selected->
         val value=state.businesses.firstOrNull {it.id==selected.id} ?: state.businesses.firstOrNull {LocalDiscoveryMerge.sameBusiness(selected,it)} ?: selected
+        DisposableEffect(value.id,state.savedOnly) {
+            controller.inspectAccounts(value.id)
+            onDispose {controller.stopAccounts()}
+        }
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
-        BusinessDetails(value,state.area,state.unit,value.id in state.saved,menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
+        val published=remember(value.id,state.publishedLinks) {
+            state.publishedLinks[value.id].orEmpty().mapNotNull {url->
+                vm.repo.routes.recognize(url)?.takeIf {it.kind==TargetKind.PROFILE&&AccountLinkage.validIdentity(it)}
+            }.distinctBy {AccountLinkage.key(it,vm.repo.routes)}
+        }
+        BusinessDetails(value,state.area,state.unit,value.id in state.saved,published=published,menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
             onSocial={business=null;vm.openLink(it)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
             activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
@@ -177,7 +186,7 @@ import java.time.format.DateTimeFormatter
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun BusinessDetails(value:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,menuLoading:Boolean,onMenuRefresh:(()->Unit)?,onDismiss:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,onRead:(String)->Unit,
-    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},activity:(@Composable ()->Unit)?=null) {
+    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},published:List<app.antisocial.core.Target> = emptyList(),activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
     var menuOpen by remember(value.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
@@ -225,7 +234,7 @@ import java.time.format.DateTimeFormatter
             val emails = value.emails.orEmpty().mapNotNull(LocalBusinessContact::email).distinct().take(3)
             val sites = value.websites.sortedBy { LocalBusinessDetails.websitePriority(value,it) }
                 .distinctBy { runCatching { java.net.URI(it).host.removePrefix("www.") }.getOrDefault(it) }.take(3)
-            if (phones.isNotEmpty() || emails.isNotEmpty() || sites.isNotEmpty() || value.socials.isNotEmpty()) {
+            if (phones.isNotEmpty() || emails.isNotEmpty() || sites.isNotEmpty() || value.socials.isNotEmpty() || published.isNotEmpty()) {
                 DetailGroup("Get in touch") {
                     phones.forEach { phone ->
                         val dial = LocalBusinessContact.phone(phone)
@@ -247,6 +256,21 @@ import java.time.format.DateTimeFormatter
                     if (value.socials.isNotEmpty()) Column(Modifier.padding(horizontal=15.dp, vertical=6.dp)) {
                         Text("Public accounts",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         SocialAccounts(value.socials,onSocial)
+                    }
+                    if(published.isNotEmpty()) {
+                        var expanded by remember(value.id) {mutableStateOf(false)}
+                        DetailRow(Icons.Rounded.Link,"Published links",if(published.size==1)"1 profile unconfirmed" else "${published.size} profiles unconfirmed",
+                            onClick={expanded=!expanded},trailing=if(expanded)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore)
+                        if(expanded) {
+                            Text("Listed by the business or a directory. Copy a link to check it yourself.",
+                                Modifier.padding(horizontal=15.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            published.forEach {target->
+                                DetailRow(Icons.Rounded.ContentCopy,"Copy ${target.platform.label} link",
+                                    target.canonicalUrl.removePrefix("https://").removePrefix("www."),
+                                    onClick={ReaderClipboard.copy(context,"Account link",target.canonicalUrl)},trailing=Icons.Rounded.Link)
+                            }
+                        }
                     }
                 }
             }

@@ -23,6 +23,30 @@ Ordinary JSON-LD/microdata `sameAs` and first-party website extraction remain in
 place. These declarations are read before inert Markdown washing; downloaded page
 scripts and embedded frames are never executed.
 
+### Small businesses and accounts on demand
+
+A site can publish profiles in a social widget, a short block headed “Find us
+on”, or structured identity references on a matching organization. A contact
+block must belong to the business. Author, partner, sponsor and sharing
+controls are excluded. A profile found directly in a public search can supply
+an account when the published name and branch evidence identify one business
+in the area. A matching phone or a street with locality can qualify. Accounts
+claimed by another branch and conflicting addresses stay unresolved.
+
+The search checks up to eight accounts, with two active at a time. Opening a
+business makes room for up to four checks of that shop’s declared profiles,
+including links found while the sheet is open. These use the same two slots
+and cached results. If an independent shop has no readable profile route and
+its listed website was skipped, the sheet can try one eligible website after
+search enrichment settles. Restaurant pages keep their existing menu path.
+Closing or changing the sheet cancels its work. Saved snapshots stay offline.
+
+Readable profiles get account buttons. Other recognized declarations remain
+under **Published links** in the details, where readers can copy a profile
+link. A profile refresh failure backs off without shortening or extending
+the original successful availability check. Coverage still depends on what
+the business publishes and which public routes currently return content.
+
 ## Returning useful data
 
 Business searches now schedule bounded social-detail reads, rather than only

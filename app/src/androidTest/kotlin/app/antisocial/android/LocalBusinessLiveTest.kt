@@ -14,6 +14,41 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class LocalBusinessLiveTest {
+    /** Isolate the website-to-profile path from index availability. Keep the
+     * business and address in private instrumentation arguments. */
+    @Test fun suppliedSiteSeparatesDeclaredAccountsFromReadableProfiles()=runBlocking {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialSiteAccounts")=="true")
+        val shop=LocalLiveInput.business("antisocialLiveShop")
+        val area=LocalLiveInput.area()
+        require(shop.socials.isEmpty())
+        val url=shop.websites.single()
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val repo=(context.applicationContext as AntiSocialApplication).repo
+        repo.awaitReady()
+        val backend=PublicLocalDiscoveryBackend(repo)
+        val query=LocalDiscoveryQuery(area)
+        val data=withContext(Dispatchers.IO){withTimeout(20_000){
+            backend.read(LocalPublisherSource(url,businessId=shop.id,label=shop.name),query,shop)
+        }}
+        val owner=data.businesses.single {it.id==shop.id}
+        val accounts=owner.socials.mapNotNull {repo.routes.recognize(it)}.filter {AccountLinkage.valid(it)}
+            .distinctBy {AccountLinkage.key(it,repo.routes)}.take(4)
+        val statuses=JsonObject()
+        for(target in accounts) {
+            val status=try {
+                val result=withContext(Dispatchers.IO){withTimeout(16_000){
+                    backend.read(LocalPublisherSource(target.canonicalUrl,LocalSourceKind.SOCIAL,owner.id,owner.name),query,owner)
+                }}
+                if(result.businesses.any {it.id==owner.id})"readable"else "empty"
+            }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();"timeout"}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){e.javaClass.simpleName}
+            statuses.addProperty(target.platform.id,status)
+        }
+        println("Business social check: declared=${owner.socials.size} profileChecks=$statuses")
+        Assert.assertTrue("No account links on the supplied site reached a reader route",accounts.isNotEmpty())
+    }
+
     @Test fun suppliedBusinessesUseProductionDiscoveryAndWashing()=runBlocking {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialLocalBusinessLive")=="true")
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("antisocialIsolatedFixtureDevice")=="true")

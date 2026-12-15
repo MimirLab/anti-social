@@ -144,4 +144,62 @@ class LocalBusinessSocialTest {
         val b=data.businesses.single();assertTrue(b.hours.isEmpty());assertEquals(owner.socials,b.socials)
         assertTrue(b.evidence.none {it.field=="business accounts"})
     }
+
+    private fun site(html:String,domain:String="examplecoffee.test")=LocalStructuredData.html(
+        html,"https://$domain/",at,area,owner.copy(socials=emptyList())).businesses.single {it.id==owner.id}
+
+    @Test fun invitationCanPrecedeSeveralEditorParagraphsWithoutOwningTheRestOfThePage() {
+        val b=site("""<div><p><strong>Find us on:</strong></p>
+            <p><a href="https://instagram.com/examplecoffee">Instagram</a></p>
+            <p><a href="https://facebook.com/examplecoffee">Facebook</a></p>
+            <p><a href="https://x.com/examplecoffee">Twitter</a></p>
+            <p>Other spots around town</p><p><a href="https://x.com/other">Neighbour</a></p></div>""")
+        assertEquals(3,b.socials.size)
+        assertTrue(b.socials.all {it.endsWith("/examplecoffee")})
+        assertTrue(b.evidence.any {it.field=="business accounts"&&it.sourceUrl=="https://examplecoffee.test/"})
+    }
+
+    @Test fun smallSitesCanDeclareAccountsInWidgetsWithoutAdoptingAuthorsOrShareLinks() {
+        val page="""<head><link rel="me" href="https://x.com/owned"></head><body>
+            <nav class="social-icons"><a href="//instagram.com/owned">Photo feed</a>
+            <a href="https://facebook.com/opaque/photos">Photos</a></nav>
+            <a href="https://facebook.com/owned" aria-label="Follow us on Facebook"></a>
+            <footer><div class="partners"><a href="https://x.com/partner"></a></div>
+            <a class="share" href="https://x.com/intent/tweet"></a>
+            <a href="https://instagram.com/p/1234"></a></footer>
+            <article><a rel="me" href="https://x.com/author"></a></article></body>"""
+        val b=site(page)
+        assertEquals(3,b.socials.size)
+        assertTrue(b.socials.all {it.endsWith("/owned")})
+        assertTrue(site(page,"directory.test").socials.isEmpty())
+    }
+
+    @Test fun addresslessStructuredReferencesMustBeOnTheOwnedSiteAndAboutThisBusiness() {
+        val b=site("""<script type="application/ld+json">{"@graph":[
+            {"@type":"Organization","name":"Example Coffee","@id":"#store","sameAs":[{"@id":"https://x.com/owned"}]},
+            {"@type":"WebSite","name":"Example Coffee","sameAs":"https://www.instagram.com/owned"},
+            {"@type":"Organization","name":"Example Coffee","url":"https://other.test/","sameAs":"https://x.com/offsite"},
+            {"@type":"Organization","name":"Other","sameAs":"https://x.com/other"},
+            {"@type":"Person","name":"Example Coffee","sameAs":"https://x.com/author"}
+        ]}</script>""")
+        assertEquals(2,b.socials.size)
+        assertTrue(b.socials.all {it.endsWith("/owned")})
+    }
+
+    @Test fun aFoundProfileNeedsOneUncontestedBranchAndAPublishedName() {
+        val shop=owner.copy(socials=emptyList())
+        val local=profile("2112A Example Road, Sampleton\nHours: Monday 7am - 3pm")
+        fun match(p:Profile,peers:List<LocalBusiness> = listOf(shop))=LocalBusinessSocial.discovered(local.target,p,peers,routes,at)
+        val linked=assertNotNull(match(local)).businesses.single()
+        assertEquals(local.target.canonicalUrl,linked.socials.single())
+        assertTrue(linked.hours.contains("Monday"))
+        assertTrue(linked.evidence.any {it.field=="business accounts"&&it.sourceUrl==local.target.canonicalUrl})
+        assertNotNull(match(profile("Phone: 2025550101")))
+        assertNull(match(profile("Serving Sampleton")))
+        assertNull(match(local.copy(displayNameSupplied=false)))
+        assertNull(match(local.copy(name="Other Coffee")))
+        assertNull(match(local.copy(target=routes.recognize("https://www.facebook.com/someothername")!!)))
+        assertNull(match(local,listOf(shop,shop.copy(id="other"))))
+        assertNull(match(local,listOf(shop,owner.copy(id="elsewhere",address="888 Elsewhere Rd, Sampleton"))))
+    }
 }
