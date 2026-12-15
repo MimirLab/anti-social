@@ -155,7 +155,7 @@ import java.time.format.DateTimeFormatter
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
         val published=remember(value.id,state.publishedLinks) {
             state.publishedLinks[value.id].orEmpty().mapNotNull {url->
-                vm.repo.routes.recognize(url)?.takeIf {it.kind==TargetKind.PROFILE&&AccountLinkage.validIdentity(it)}
+                vm.repo.routes.recognize(url)?.takeIf {LocalBusinessSocial.declaredProfile(it)||it.platform==Platform.YOUTUBE&&AccountLinkage.validIdentity(it)}
             }.distinctBy {AccountLinkage.key(it,vm.repo.routes)}
         }
         BusinessDetails(value,state.area,state.unit,value.id in state.saved,published=published,menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},

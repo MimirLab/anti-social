@@ -174,6 +174,22 @@ class LocalBusinessSocialTest {
         assertTrue(site(page,"directory.test").socials.isEmpty())
     }
 
+    @Test fun staticContactArticleCanNameItsOwnAccountWithoutClaimingGuestLinks() {
+        val content="""<header><h2>Contact</h2></header><div>
+            <p>Instagram- <a href="http://instagram.com/examplecoffee/">Example Coffee</a></p>
+            <p>Facebook: <a href="https://www.facebook.com/other">Guest Artist</a></p>
+            <p>Meet the team <a href="https://x.com/team">Example Coffee</a></p>
+            </div>"""
+        val page="""<article class="page type-page">$content</article>"""
+        assertEquals(listOf("https://www.instagram.com/examplecoffee/"),site(page).socials)
+        for(other in listOf(page.replace("type-page","type-post"),page.replace("Contact","Guest of the week"))) {
+            val data=LocalStructuredData.html(other,"https://examplecoffee.test/",at,area,owner.copy(socials=emptyList()))
+            assertTrue(data.businesses.isEmpty())
+            assertTrue(data.sources.none {it.kind==LocalSourceKind.SOCIAL})
+        }
+        assertTrue(site(page,"directory.test").socials.isEmpty())
+    }
+
     @Test fun addresslessStructuredReferencesMustBeOnTheOwnedSiteAndAboutThisBusiness() {
         val b=site("""<script type="application/ld+json">{"@graph":[
             {"@type":"Organization","name":"Example Coffee","@id":"#store","sameAs":[{"@id":"https://x.com/owned"}]},
@@ -184,6 +200,16 @@ class LocalBusinessSocialTest {
         ]}</script>""")
         assertEquals(2,b.socials.size)
         assertTrue(b.socials.all {it.endsWith("/owned")})
+    }
+
+    @Test fun declaredLegacyPageSlugsAreReadableCandidatesButPostAndActionUrlsAreNot() {
+        fun accepts(path:String)=routes.recognize("https://www.facebook.com/$path")?.let(LocalBusinessSocial::declaredProfile)==true
+        assertTrue(accepts("example_coffee"))
+        assertTrue(accepts("Example-Coffee-12345678"))
+        assertFalse(accepts("example_coffee/posts/123456"))
+        assertFalse(accepts("sharer.php"))
+        assertFalse(accepts("login"))
+        assertFalse(accepts("groups"))
     }
 
     @Test fun aFoundProfileNeedsOneUncontestedBranchAndAPublishedName() {

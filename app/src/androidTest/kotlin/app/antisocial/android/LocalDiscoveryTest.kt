@@ -527,6 +527,37 @@ class LocalDiscoveryTest {
         evidence("shop-site-to-profile")
     }
 
+    @Test fun closingTheShopWhileAProfileIsInFlightDoesNotCacheOrPublishIt() {
+        val link="https://www.instagram.com/fixture_pending"
+        val shop=place.copy(id="fixture-pending",websites=emptyList(),phones=emptyList(),socials=listOf(link))
+        val controller=model.localSearch
+        val started=CompletableDeferred<Unit>()
+        val finish=CompletableDeferred<Unit>()
+        val stopped=CompletableDeferred<Unit>()
+        runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(shop)),area)}
+        ui.runOnIdle {
+            controller.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    currentCoroutineContext().job.invokeOnCompletion {stopped.complete(Unit)}
+                    started.complete(Unit)
+                    withContext(NonCancellable){finish.await()}
+                    return LocalExtraction(businesses=listOf(shop.copy(hours="Monday 8am to 4pm")))
+                }
+            }
+            controller.inspectAccounts(shop.id)
+        }
+        try {
+            ui.waitUntil(5000){started.isCompleted}
+            ui.runOnIdle {controller.stopAccounts()}
+        }finally {finish.complete(Unit)}
+        ui.waitUntil(5000){stopped.isCompleted}
+        runBlocking(Dispatchers.IO) {
+            assertNull(repo.localDiscovery.cache(controller.accountKey(link)))
+            assertEquals(shop.hours,repo.localDiscovery.business(shop.id)?.hours)
+        }
+        assertFalse(controller.state.value.businesses.any {it.id==shop.id&&it.socials.isNotEmpty()})
+    }
+
     @Test fun profileEnrichmentFailureDoesNotEraseAStillReadableAccount() {
         val shop=place.copy(id="fixture-positive",websites=emptyList(),socials=listOf("https://www.instagram.com/fixture_readable"))
         val controller=model.localSearch

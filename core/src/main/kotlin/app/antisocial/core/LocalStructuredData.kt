@@ -187,7 +187,7 @@ object LocalStructuredData {
             }}}
             .take(8).flatMap {arr(it["sameAs"])}.mapNotNull {LocalDiscoveryIdentity.url(reference(it),url)}
             .filter(::accountLink).distinct().take(24).toList()
-        val offered=if(pageOwner!=null)(identities+LocalAccountDeclarations.links(page,url)).distinct().take(24)else emptyList()
+        val offered=if(pageOwner!=null)(identities+LocalAccountDeclarations.links(page,url,pageOwner.name)).distinct().take(24)else emptyList()
         identities.forEach {hints+=LocalPublisherSource(it,LocalSourceKind.SOCIAL,owner,pageOwner?.name.orEmpty())}
         hints+=LocalCalendarPlatforms.sources(body,url,owner)
         page.select("a[href],link[href]").take(1500).forEach {element->

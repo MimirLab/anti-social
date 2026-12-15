@@ -344,13 +344,15 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                 .sortedWith(compareBy<Pair<LocalBusiness,Int>> {it.second}.thenBy {area?.point?.let {p->it.first.point?.let(p::distanceKm)} ?: Double.MAX_VALUE}.thenBy {it.first.name}).map {it.first}
             // Limit cards after grouping: one large chain must not crowd every
             // independent business out. Identity preparation stays off the UI thread.
+            val keys=mutableMapOf<String,String>()
+            fun key(url:String)=keys.getOrPut(url){accountKey(url)}
             val accounts=mutableMapOf<String,Boolean>()
             val publishedLinks=mutableMapOf<String,List<String>>()
-            fun usable(url:String)=accounts.getOrPut(url){store.cache(accountKey(url))=="usable"}
+            fun usable(url:String)=accounts.getOrPut(key(url)){store.cache(key(url))=="usable"}
             val groups=LocalBusinessDeck.groupsForArea(candidates,area?.point,area?.countryCode).take(160).map {group->group.copy(locations=group.locations.map {business->
-                val unchecked=business.socials.filterNot(::usable).distinctBy(::accountKey)
+                val (readable,unchecked)=business.socials.distinctBy(::key).partition(::usable)
                 if(unchecked.isNotEmpty())publishedLinks[business.id]=unchecked
-                business.copy(socials=business.socials.filter(::usable),related=business.related?.map {it.copy(accounts=it.accounts.filter(::usable))})
+                business.copy(socials=readable,related=business.related?.map {it.copy(accounts=it.accounts.filter(::usable))})
             })}
             val businesses=groups.flatMap {it.locations}
             val query=area?.let {LocalDiscoveryQuery(it,snapshot.text,snapshot.mode,snapshot.window,saved,snapshot.freeOnly)}
@@ -387,9 +389,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         }else {accepted=false;current}}
         if(accepted)published=fingerprint
     }
-    private fun readableProfile(url:String)=repo.routes.recognize(url)?.let {
-        it.kind==TargetKind.PROFILE&&AccountLinkage.valid(it)
-    }==true
+    private fun readableProfile(url:String)=repo.routes.recognize(url)?.let(LocalBusinessSocial::declaredProfile)==true
 
     private fun needsAccount(key:String,owner:LocalBusiness?)=when(store.cache(key)) {
         null->true

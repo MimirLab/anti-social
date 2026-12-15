@@ -14,7 +14,7 @@ internal object LocalAccountDeclarations {
     private val boundaries = setOf("body","html","main")
     private val thirdParties = setOf("author","sponsor","founder","employee","performer")
     private val blocks = setOf("address","footer","header")
-    private val excludedTags = setOf("article","template","noscript","blockquote")
+    private val excludedTags = setOf("template","noscript","blockquote")
 
     // WYSIWYG editors often put a short invitation in one paragraph and one
     // network per following paragraph. Never walk across unrelated prose.
@@ -39,7 +39,20 @@ internal object LocalAccountDeclarations {
         return false
     }
 
-    fun links(page: Document, url: String): List<String> {
+    // WordPress can render an entire static contact page as one article.
+    // Keep the article exclusion for posts, authors and ordinary mentions.
+    private fun contactLink(node: Element, link: Element, target: String, name: String): Boolean {
+        if(!node.hasClass("type-page") || node.selectFirst("h1,h2,h3")?.text()?.trim()?.lowercase()
+            !in setOf("contact","contact us","get in touch","connect with us"))return false
+        val row=link.parent() ?: return false
+        if(row.tagName() !in inlineRows || row.childrenSize()!=1)return false
+        val label=row.ownText().trim().trimEnd('-', '–', '—', ':').trim()
+        val platform=SocialLinkHosts.platform(target) ?: return false
+        if(!label.equals(platform.label,true) && !(platform==Platform.X && label.equals("Twitter",true)))return false
+        return LocalBusinessOwnership.sameBrand(name,link.text().take(200))
+    }
+
+    fun links(page: Document, url: String, name: String): List<String> {
         val found = linkedSetOf<String>()
         for (link in page.select("a[href],link[rel][href],[itemprop=sameAs][href]").take(1500)) {
             val raw = link.attr("href").trim()
@@ -58,6 +71,10 @@ internal object LocalAccountDeclarations {
                     node.attr("itemtype").substringAfterLast('/') == "Person") {
                     blocked = true
                     break
+                }
+                if (node.tagName()=="article") {
+                    if (!contactLink(node,link,target,name)) {blocked=true;break}
+                    declared=true
                 }
                 if (node.tagName() in blocks || node.attr("role")=="contentinfo" ||
                     node.id().equals("footer",true) || node.className().contains("footer",true) ||

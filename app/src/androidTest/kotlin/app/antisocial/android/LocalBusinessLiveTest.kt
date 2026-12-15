@@ -31,7 +31,7 @@ class LocalBusinessLiveTest {
             backend.read(LocalPublisherSource(url,businessId=shop.id,label=shop.name),query,shop)
         }}
         val owner=data.businesses.single {it.id==shop.id}
-        val accounts=owner.socials.mapNotNull {repo.routes.recognize(it)}.filter {AccountLinkage.valid(it)}
+        val accounts=owner.socials.mapNotNull {repo.routes.recognize(it)}.filter(LocalBusinessSocial::declaredProfile)
             .distinctBy {AccountLinkage.key(it,repo.routes)}.take(4)
         val statuses=JsonObject()
         for(target in accounts) {
@@ -42,6 +42,7 @@ class LocalBusinessLiveTest {
                 if(result.businesses.any {it.id==owner.id})"readable"else "empty"
             }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();"timeout"}
             catch(e:CancellationException){throw e}
+            catch(e:SourceFailure){e.status.name}
             catch(e:Exception){e.javaClass.simpleName}
             statuses.addProperty(target.platform.id,status)
         }

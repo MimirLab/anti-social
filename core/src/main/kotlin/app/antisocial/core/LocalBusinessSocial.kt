@@ -28,6 +28,18 @@ object LocalBusinessSocial {
     fun tagged(value:(String)->String)=listOf("facebook","instagram","twitter","x","youtube","tiktok","mastodon","threads","bluesky","linkedin","telegram")
         .flatMap {platform->listOf(value("contact:$platform"),value(platform)).flatMap {accounts(platform,it)}}.distinct().take(24)
 
+    // A directly published page URL can use a legacy slug that would be
+    // inappropriate to generate from a search term. Still require a profile
+    // route and successful reader response before displaying a shortcut.
+    private val legacyFacebook=Regex("[A-Za-z0-9][A-Za-z0-9._-]{1,98}[A-Za-z0-9]")
+    fun declaredProfile(target:Target):Boolean {
+        if(target.kind!=TargetKind.PROFILE)return false
+        if(AccountLinkage.valid(target))return true
+        return target.platform==Platform.FACEBOOK&&ReaderScope.isFeedSource(target.platform)&&
+            ('-' in target.identity||'_' in target.identity)&&legacyFacebook.matches(target.identity)&&
+            LocalStructuredData.accountLink(target.canonicalUrl)
+    }
+
     /** Older directory projections sometimes put Facebook in the website slot.
      * Reclassify the published URL; retain the original field evidence. */
     fun normalize(b:LocalBusiness):LocalBusiness {
