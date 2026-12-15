@@ -26,9 +26,10 @@ motion setting keeps the first line still. Feed options includes Stop refresh
 and the per-account check details.
 
 When a successful check finds nothing new and you’ve read the batch, a brief
-“Slop consumed!” bubble sees you out. Tap it to dismiss it early. If the end
-of the feed is already visible, the footer handles the goodbye instead.
-A finished batch keeps one stable exit line.
+“Slop consumed!” bubble sees you out. Tap it to dismiss it early. When you
+return to an already-read feed, the card above earlier posts shows the last
+check time. If you’re already looking at the end of a new batch, the footer
+keeps one stable exit line and handles the goodbye itself.
 Caught up means the relevant refresh succeeded. Fetched batch finished describes
 the loaded material, with unavailable sources still visibly pending. Skipped
 unread posts and incoming updates retain their own status.

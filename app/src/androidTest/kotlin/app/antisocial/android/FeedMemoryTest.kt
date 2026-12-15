@@ -656,7 +656,8 @@ class FeedMemoryTest {
             // Semantics lays centered text out at the paragraph's full available
             // width even for a narrower wrap-content node. Compare widths in the
             // same coordinates and check the node itself against the visible pill.
-            val fits= !result.didOverflowHeight && bounds.height+1>=result.size.height && bounds.width+1>=result.size.width &&
+            val fits= !result.didOverflowHeight && abs(bounds.center.y-pill.center.y)<=1f &&
+                bounds.height+1>=result.size.height && bounds.width+1>=result.size.width &&
                 bounds.left>=pill.left && bounds.right<=pill.right && bounds.top>=pill.top && bounds.bottom<=pill.bottom &&
                 (0 until result.lineCount).all { i->
                     !result.isLineEllipsized(i) && result.getLineRight(i)-result.getLineLeft(i)<=bounds.width+1
@@ -755,13 +756,19 @@ class FeedMemoryTest {
         val vm=model()
         ui.runOnUiThread {vm.subscription(person);ui.activity.setContent {AntiSocialApp(vm)}}
         waitForRow(rows.first())
+        // Restore puts earlier posts below the already-read boundary. First
+        // reach the refresh edge, exactly as on a return visit.
+        ui.onNodeWithTag("Combined feed").performScrollToIndex(0)
+        ui.onNodeWithTag("Feed pending subscriptions").assertIsDisplayed()
         val start=top(rows.first())
         val seen=mutableSetOf<String>()
         repeat(2) { index->
             ui.onNodeWithTag("Feed pull to refresh").performTouchInput {
                 swipeDown(startY=height*.12f,endY=height*.85f,durationMillis=650)
             }
+            ui.waitUntil(5_000){calls.get()>index}
             ui.waitUntil(10_000){ui.onAllNodesWithTag("Feed send-off").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText("Last checked ",substring=true).assertIsDisplayed()
             ui.onNodeWithText("Slop consumed!",useUnmergedTree=true).assertIsDisplayed()
             val message=ui.onNodeWithTag("Feed send-off line",useUnmergedTree=true).assertIsDisplayed()
                 .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text

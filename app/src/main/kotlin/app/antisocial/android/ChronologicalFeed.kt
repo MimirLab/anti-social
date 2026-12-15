@@ -206,6 +206,9 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     val rowByAlias=remember(frozen){frozen.flatMapIndexed {index,row->row.aliases.map {it to index}}.toMap()}
     val baselineRows=remember(frozen,baseline){frozen.filter {row->row.aliases.all {it in baseline}}.map {it.key}.toSet()}
     val boundary=remember(frozen,baselineRows){FeedReading.boundary(frozen.map {it.key},baselineRows) ?: frozen.size}
+    // Reopening an entirely read feed places the boundary ABOVE the first
+    // post. Keep it factual so a deliberate pull gets one fresh goodbye.
+    val checkedAtTop=boundary==0 && frozen.isNotEmpty()
     val pending=RefreshLedger.pending(accountIds,checks)
     val matchedAliases=remember(frozen,counterparts) {frozen.flatMap {row->row.aliases+row.aliases.flatMap {key->counterparts[key].orEmpty().map(repo::key)}}.toSet()}
     val staged=memory.stagedKeys.count {it !in matchedAliases}
@@ -540,11 +543,12 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         manualRefresh=null
         val boundaryVisible=list.layoutInfo.feedViewportItems().any {it.key=="boundary:$feedId"}
         if(!newContent) {
-            val finished=unreadBefore==0 && !filtersPending
-            if(finished && boundaryVisible)return@LaunchedEffect
+            val finished=unreadBefore==0 && !filtersPending && frozen.isNotEmpty()
+            if(finished && boundaryVisible && !checkedAtTop)return@LaunchedEffect
             val message=when {
                 finished -> FeedExitCopy.nextGoodbye()
                 filtersPending -> "Checking which posts match your filters."
+                frozen.isEmpty() -> "No posts in this batch."
                 else -> "$unread still unread in this batch."
             }
             scope.launch {snackbar.showSnackbar(FeedSendOff(message,finished))}
@@ -552,7 +556,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     }
     // Reading the permanent footer or receiving a later update supersedes a
     // temporary goodbye. Neither the nudge nor its animation owns feed state.
-    val footerVisible=batchFinished && "boundary:$feedId" in visibleKeys
+    val footerVisible=batchFinished && !checkedAtTop && "boundary:$feedId" in visibleKeys
     LaunchedEffect(snackbar.currentSnackbarData,footerVisible,incoming,updating) {
         val shown=snackbar.currentSnackbarData ?: return@LaunchedEffect
         val note=shown.visuals as? FeedSendOff ?: return@LaunchedEffect
@@ -687,7 +691,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 feedRows(frozen.take(boundary))
                 if((!assembling||frozen.isNotEmpty())&&(!empty||accounts.isNotEmpty()||pending>0||incoming||onEditRules!=null))item(key="boundary:$feedId") {
                     FeedBoundary(caught,pending,unreadBefore,incoming,checks,accounts,tail=frozen.size-boundary,onSources={showSources=true},onEarlier={earlier=true},earlier=earlier,emptyChannel=explanations!=null&&frozen.isEmpty(),filtered=filteredCount,
-                        batchFinished=batchFinished,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false))
+                        batchFinished=batchFinished,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false),checkedAtTop=checkedAtTop)
                 }
                 if(earlier)feedRows(frozen.drop(boundary))
             }
@@ -747,13 +751,14 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     }
 }
 
-@Composable private fun FeedBoundary(caught: Boolean,pending: Int,unread: Int,incoming: Boolean,checks: Map<String,FollowRefresh>,follows: List<Follow>,tail: Int,onSources: ()->Unit,onEarlier: ()->Unit,earlier: Boolean,emptyChannel: Boolean=false,filtered: Int=0,batchFinished: Boolean=false,nudge: String="") {
+@Composable private fun FeedBoundary(caught: Boolean,pending: Int,unread: Int,incoming: Boolean,checks: Map<String,FollowRefresh>,follows: List<Follow>,tail: Int,onSources: ()->Unit,onEarlier: ()->Unit,earlier: Boolean,emptyChannel: Boolean=false,filtered: Int=0,batchFinished: Boolean=false,nudge: String="",checkedAtTop: Boolean=false) {
     val checked=follows.mapNotNull {checks[it.id]?.lastSuccessAt}.minOrNull()
     val stamp=checked?.let {DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))}
     // A clean send-off only after a successful check. Pending and filtered
     // batches keep the source and review explanations below.
     if (caught && batchFinished && pending == 0 && filtered == 0) {
-        FinishedFeed(nudge, tail, earlier, onSources, onEarlier)
+        val line = if (checkedAtTop && stamp != null) "Last checked $stamp" else nudge
+        FinishedFeed(line, tail, earlier, onSources, onEarlier)
         return
     }
     Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),modifier=Modifier.fillMaxWidth().height(160.dp).testTag(if(pending>0)"Feed pending subscriptions"else if(caught)"Feed caught up"else "Feed unread boundary")) {

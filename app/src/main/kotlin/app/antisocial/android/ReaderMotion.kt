@@ -287,7 +287,11 @@ internal const val REFRESH_LINE_MS = 4_800L
                     val leave = slideOutVertically(tween(330)) { -step } +
                         fadeOut(tween(240, easing = LinearEasing))
                     (enter togetherWith leave).using(null)
-                }, label = "Refresh quip") { PullCaption(it, lines) }
+                }, label = "Refresh quip") { text ->
+                    // AnimatedContent passes the slot's minimum height through
+                    // to its child. Center the actual paragraph inside it.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PullCaption(text, lines) }
+                }
             } else Box(slot, contentAlignment = Alignment.Center) { PullCaption(label, lines) }
         }
     }
