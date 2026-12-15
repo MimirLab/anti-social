@@ -317,7 +317,10 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
             }
         },bottomBar={
             val editing=(state.section=="saved"||state.section=="discover")&&WindowInsets.isImeVisible
-            if(state.section!="settings"&&!editing)ReaderNavigation(state.section) { section ->
+            // Social search results share the feed renderer but remain a
+            // Search destination when switching back to Following.
+            val destination=if(state.section=="feed"&&state.target?.kind==TargetKind.SEARCH)"discover"else state.section
+            if(state.section!="settings"&&!editing)ReaderNavigation(destination) { section ->
                 if(section=="feed")vm.following() else vm.section(section)
             }
         }) {padding->

@@ -361,6 +361,8 @@ class SearchFeedTest {
             assertEquals(1,sessions.get())
             assertEquals(2,reads.get())
             ui.onNodeWithText(post(2).body).assertIsDisplayed()
+            ui.onNodeWithTag("Primary destination discover").assertIsSelected()
+            ui.onNodeWithTag("Primary destination feed").assertIsNotSelected()
             val image=ui.onRoot().captureToImage().asAndroidBitmap()
             File(ui.activity.getExternalFilesDir("validation"),"search-reopened.png").outputStream().use {
                 image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
