@@ -73,7 +73,10 @@ class LocalDiscoveryTest {
             ui.onAllNodesWithText("Choose an area").assertCountEquals(1)
             ui.onNodeWithTag("Discovery query").assertIsDisplayed()
             ui.onNodeWithContentDescription("Search coverage and sources").assertIsDisplayed()
-            if (mode == "EVENTS") ui.onNodeWithText("This weekend").assertIsDisplayed()
+            if (mode == "EVENTS") {
+                ui.onNodeWithText("This weekend").assertIsDisplayed()
+                evidence("first-event-visit")
+            }
             ui.onNodeWithTag("Discovery area").assertIsDisplayed().performClick()
             ui.onNodeWithText("Choose your area").assertIsDisplayed()
             ui.onNodeWithTag("Area lookup query").performClick()

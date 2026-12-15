@@ -20,7 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,9 +177,14 @@ private fun DrawScope.tile(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.4).sp)
-                if (subtitle.isNotBlank()) Text(subtitle,
-                    if (subtitle == subtitleDescription) Modifier else Modifier.clearAndSetSemantics { contentDescription = subtitleDescription }, style = MaterialTheme.typography.labelMedium,
-                    color = colors.primary)
+                if (subtitle.isNotBlank()) {
+                    // Expose the date stamp and the time as one searchable text label.
+                    // A card-level content description can hide the rest of its text.
+                    val time = if (subtitle == subtitleDescription) Modifier else Modifier.clearAndSetSemantics {
+                        text = AnnotatedString(subtitleDescription)
+                    }
+                    Text(subtitle, time, style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                }
             }
             DiscoveryBookmark(saved, if (saved) "Remove saved $title" else "Save $title", onSave)
         }

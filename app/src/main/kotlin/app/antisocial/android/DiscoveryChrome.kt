@@ -136,18 +136,21 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
     val options = remember { listOf(LocalEventWindow.TODAY to "Today", LocalEventWindow.WEEK to "7 days",
         LocalEventWindow.WEEKEND to "This weekend", LocalEventWindow.MONTH to "30 days") }
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).selectableGroup().readerScroll(colors.background),
-            verticalAlignment = Alignment.CenterVertically) {
-            for ((window, label) in options) {
-                val active = state.window == window
-                Box(Modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
-                    .selectable(active, role = Role.RadioButton, onClick = { controller.window(window) })
-                    .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
-                    contentAlignment = Alignment.Center) {
-                    Text(label, Modifier.background(if (active) colors.secondaryContainer else Color.Transparent, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 7.dp), maxLines = 1, fontSize = 12.sp, lineHeight = 16.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) colors.primary else colors.onSurfaceVariant)
+        val largeText = LocalConfiguration.current.fontScale > 1.15f
+        Column(Modifier.weight(1f).selectableGroup().readerScroll(colors.background)) {
+            val rows = remember(largeText) { options.chunked(if (largeText) 2 else options.size) }
+            for (row in rows) Row {
+                for ((window, label) in row) {
+                    val active = state.window == window
+                    Box(Modifier.heightIn(min = 48.dp).then(if (largeText) Modifier.widthIn(min = 106.dp) else Modifier).clip(MaterialTheme.shapes.small)
+                        .selectable(active, role = Role.RadioButton, onClick = { controller.window(window) })
+                        .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
+                        contentAlignment = Alignment.Center) {
+                        Text(label, Modifier.background(if (active) colors.secondaryContainer else Color.Transparent, CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 7.dp), maxLines = 1, fontSize = 12.sp, lineHeight = 16.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) colors.primary else colors.onSurfaceVariant)
+                    }
                 }
             }
         }

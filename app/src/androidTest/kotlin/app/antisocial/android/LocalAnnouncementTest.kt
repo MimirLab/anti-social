@@ -46,7 +46,9 @@ class LocalAnnouncementTest {
         val session=LocalEvent("fixture-walk","Children’s nature walk",LocalEventTime(area.today().plusDays(1).toString(),allDay=true),venue=owner.name,point=area.point,locality=area.name,description="A family activity exploring the garden.")
         val candidate=LocalAnnouncementCandidate("fixture-possible","Evening storytime","Storytime at the library; time to be announced.","https://library.fixture.invalid/storytime",owner.id,listOf("Date needs confirmation"),emptyList(),System.currentTimeMillis())
         val pending=CompletableDeferred<LocalExtraction>();val started=CompletableDeferred<Unit>()
-        ui.runOnIdle {model.localSearch.backend=object:LocalDiscoveryBackend {
+        // This fixture explicitly waits for the optional poster lane. Restore the
+        // incoming preference in @After, including when a prior run left it off.
+        ui.runOnIdle {repo.prefs.localFlyerReading=true;model.localSearch.backend=object:LocalDiscoveryBackend {
             override suspend fun areas(text:String)=listOf(area)
             override suspend fun directory(query:LocalDiscoveryQuery)=LocalExtraction(businesses=listOf(owner),events=listOf(session),announcements=listOf(candidate),posters=listOf(LocalPosterSource(Post("p",Platform.FACEBOOK,"https://www.facebook.com/library/posts/123","Library","",media=listOf(Media("https://image.fixture.invalid/flyer.png"))),owner)))
             override suspend fun identities(point:LocalPoint)=LocalExtraction()
