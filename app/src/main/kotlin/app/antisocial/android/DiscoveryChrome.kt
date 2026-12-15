@@ -205,7 +205,7 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
             if (events) "Introducing Outside™" else "Meet your local economy.",
             if (events) "Find things to do in an area you choose. We’ve outsourced location tracking to you."
             else "Pick an area to find shops and services. Our location algorithm is you.",
-            inset, scene = scene, showArtwork = artwork
+            inset, scene = scene, showArtwork = artwork || state.cleared
         ) {
             Button(onClick = onArea, modifier = Modifier.testTag("Discovery area").heightIn(min = 48.dp)) {
                 Icon(Icons.Rounded.LocationOn, null, Modifier.size(19.dp))
@@ -237,9 +237,8 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
         else -> ReaderWelcome(
             if (events) "Your next offline activity." else "Real places. Zero ad spend.",
             if (events) "Search by interest or leave it blank to see what’s on." else "Search for a place by name or try a category.",
-            inset.testTag("Discovery welcome"), scene = scene, showArtwork = artwork
+            inset.testTag("Discovery welcome"), scene = scene, showArtwork = artwork || state.cleared
         ) {
-            if (!artwork && state.cleared) PressSeal(Modifier.size(46.dp))
             if (state.text.isBlank()) Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val topics = if (events) listOf("Live music", "Markets", "Kids") else listOf("Coffee", "Pizza", "Books")

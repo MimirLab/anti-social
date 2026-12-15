@@ -122,7 +122,7 @@ import app.antisocial.core.*
     if (price.isBlank() && age.isBlank()) return
     val split = price.isNotBlank() && age.isNotBlank()
     val tall = LocalDensity.current.fontScale > 1.15f || price.length + age.length > 25
-    val ageLabel = if (age.startsWith("age", true)) age else "Ages $age"
+    val ageLabel = if (age.firstOrNull()?.isDigit() == true) "Ages $age" else age
     val row: @Composable (Modifier, ImageVector, String) -> Unit = { modifier, icon, value ->
         Row(modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(13.dp))
             .padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment=Alignment.CenterVertically,

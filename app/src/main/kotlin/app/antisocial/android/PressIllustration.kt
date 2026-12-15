@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -27,6 +29,7 @@ private val Midnight = Color(0xFF182633)
 
 // The little machine from the refresh gesture, on its best corporate behaviour.
 // A single bow and blink. Read the animation in draw only, never while laying out text.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun PressIllustration(scene: ReaderScene, searchPlatform: Platform? = null) {
     val spot = remember(searchPlatform) { searchPlatform?.let(::searchSpot) }
     val prop = spot?.let { rememberVectorPainter(it.prop) }
@@ -36,7 +39,17 @@ private val Midnight = Color(0xFF182633)
     LaunchedEffect(entry) {
         if (motion) entry.animateTo(1f, tween(820, easing = LinearEasing))
     }
-    Canvas(Modifier.widthIn(max = 408.dp).fillMaxWidth().aspectRatio(3.1f).clip(RoundedCornerShape(22.dp))) {
+    // Backspace keeps the IME up. Leave enough of the viewport for the entire
+    // welcome illustration without taking focus away from the next query.
+    val discovery = scene == ReaderScene.SEARCH || scene == ReaderScene.EVENTS || scene == ReaderScene.BUSINESSES
+    val width = when {
+        discovery && WindowInsets.isImeVisible -> 132.dp
+        discovery && (LocalConfiguration.current.screenHeightDp < 500 || LocalConfiguration.current.fontScale > 1.25f) -> 188.dp
+        else -> 408.dp
+    }
+    Canvas(Modifier.widthIn(max = width).fillMaxWidth().aspectRatio(3.1f)
+        .then(if (discovery) Modifier.testTag("Discovery artwork") else Modifier)
+        .clip(RoundedCornerShape(if (width < 200.dp) 12.dp else 22.dp))) {
         withTransform({ scale(size.width / 320, size.width / 320, Offset.Zero) }) {
             val t = entry.value
             val nod = sin(t * PI).toFloat()

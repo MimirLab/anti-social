@@ -134,6 +134,7 @@ class LocalDiscoveryTest {
             ui.runOnIdle { assertEquals("", model.localSearch.state.value.text) }
             ui.onNodeWithTag("Discovery welcome").assertIsDisplayed()
             ui.onNodeWithTag("Business ${cafe.id}").assertDoesNotExist()
+            ui.onNodeWithTag("Discovery artwork").assertIsDisplayed()
             evidence("cleared-business")
             ui.onNodeWithTag("Discovery area").performClick()
             ui.onNodeWithTag("Distance unit mi").performClick()
@@ -184,6 +185,8 @@ class LocalDiscoveryTest {
         ui.onNodeWithTag("Event ${event.id}").assertDoesNotExist()
         ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
         evidence("cleared-event")
+        val art = ui.onNodeWithTag("Discovery artwork").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("Keep the robot visible above the keyboard", art.boundsInWindow.height >= art.size.height - 1)
         ui.onNodeWithTag("Run discovery search").performClick()
         ui.waitUntil(10_000) { model.localSearch.state.value.events.any { it.id == event.id } }
         ui.onNodeWithContentDescription("Clear search").performClick()

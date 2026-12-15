@@ -97,7 +97,7 @@ import java.time.format.DateTimeFormatter
                 searchSpot(selectedPlatform).line,
                 Modifier.verticalScroll(key(selectedPlatform, state.cleared) { rememberScrollState() })
                     .padding(horizontal=16.dp,vertical=12.dp),
-                scene=ReaderScene.SEARCH, showArtwork=LocalConfiguration.current.screenHeightDp>=500,
+                scene=ReaderScene.SEARCH, showArtwork=LocalConfiguration.current.screenHeightDp>=500 || state.cleared,
                 searchPlatform=selectedPlatform
             )
             else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=4.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
