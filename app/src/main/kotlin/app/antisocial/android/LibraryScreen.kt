@@ -54,7 +54,8 @@ import kotlinx.coroutines.flow.collectLatest
 
 /** Library searches and capture readers resolve only local records and selected local files. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun LibraryScreen(repo: Repository,onOpenOriginal: (Post)->Unit,onStorage: ()->Unit={},onOpenLink:(String)->Unit={},onReadLink:(String)->Unit={},onReadEvent:((String,LocalEvent)->Unit)?=null) {
+@Composable internal fun LibraryScreen(repo: Repository,onOpenOriginal: (Post)->Unit,onStorage: ()->Unit={},onOpenLink:(String)->Unit={},onReadLink:(String)->Unit={},onReadEvent:((String,LocalEvent)->Unit)?=null,
+    returningBusiness:LocalBusiness?=null,onBusinessLink:(String,LocalBusiness?)->Unit={url,_->onOpenLink(url)}) {
     val focus=LocalFocusManager.current;val keyboard=LocalSoftwareKeyboardController.current
     var query by rememberSaveable {mutableStateOf("")}
     var filter by rememberSaveable {mutableStateOf("all")}
@@ -71,7 +72,7 @@ import kotlinx.coroutines.flow.collectLatest
     fun eventArea(event:LocalEvent):LocalArea?=if(event.start.zoneId!=null)null else event.point?.let {point->
         areas.minByOrNull {it.point.distanceKm(point)}?.takeIf {it.point.distanceKm(point)<=it.radiusKm}
     }
-    var localSelected by remember {mutableStateOf<LocalSavedDiscovery?>(null)}
+    var localSelected by remember {mutableStateOf(returningBusiness?.let {LocalSavedDiscovery(it.id,it.checkedAt,business=it)})}
     var flyer by remember {mutableStateOf<Pair<String,String>?>(null)}
     // Capture the request once. produceState alone retains its last result
     // across key changes, including when a new scope has no discovery source.
@@ -183,7 +184,7 @@ import kotlinx.coroutines.flow.collectLatest
                     card.discovery?.let {item->
                         val open={focus.clearFocus();keyboard?.hide();localSelected=item}
                         val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)}};Unit}
-                        item.business?.let {b->BusinessCard(b,null,repo.prefs.localDistanceUnit,true,onOpen=open,onSave=remove,onSocial=onOpenLink,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
+                        item.business?.let {b->BusinessCard(b,null,repo.prefs.localDistanceUnit,true,onOpen=open,onSave=remove,onSocial={onBusinessLink(it,null)},activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
                         item.event?.let {event->EventCard(event,eventArea(event),true,onOpen=open,onSave=remove,activity={Text("Saved copy",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)})}
                     }
                 }
@@ -198,7 +199,7 @@ import kotlinx.coroutines.flow.collectLatest
     }
     localSelected?.let {item->
         val remove={scope.launch {withContext(Dispatchers.IO){repo.localDiscovery.removeSaved(item.id)};localSelected=null};Unit}
-        item.business?.let {b->BusinessDetails(b,null,repo.prefs.localDistanceUnit,true,menuLoading=false,onMenuRefresh=null,onDismiss={localSelected=null},onSave=remove,onSocial={url->localSelected=null;onOpenLink(url)},onRead={url->localSelected=null;onReadLink(url)},clean=repo.cleaner::clean,activity={CardActivity(repo.cardWork,businessWorkKeys(b),b.id)})}
+        item.business?.let {b->BusinessDetails(b,null,repo.prefs.localDistanceUnit,true,menuLoading=false,onMenuRefresh=null,repo=repo,onDismiss={localSelected=null},onSave=remove,onSocial={url->onBusinessLink(url,b)},onRead={url->localSelected=null;onReadLink(url)},clean=repo.cleaner::clean,activity={CardActivity(repo.cardWork,businessWorkKeys(b),b.id)})}
         item.event?.let {event->EventDetails(event,eventArea(event),saved=true,onDismiss={localSelected=null},onSave=remove,onRead={url->localSelected=null;if(repo.routes.recognize(url)!=null)onOpenLink(url)else onReadEvent?.invoke(url,event) ?: onReadLink(url)},onImage={url,source->flyer=url to source},repo=repo,activity={CardActivity(repo.cardWork,eventWorkKeys(event),event.id)})}
     }
     flyer?.let {(url,source)->MediaViewer(listOf(Media(url)),0,source,repo){flyer=null}}

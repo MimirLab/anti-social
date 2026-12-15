@@ -518,8 +518,28 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         val identity=repo.routes.recognize(url)?.let {ContentIdentity.key(it.platform,it.canonicalUrl)} ?: url.trimEnd('/')
         return "local-account:v2:${accountPolicy()}:"+LocalDiscoveryIdentity.hash(identity)
     }
-    fun save(business:LocalBusiness){scope.launch {try {withContext(Dispatchers.IO){if(business.id in store.savedIds())store.removeSaved(business.id)else store.save(business)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
-    fun save(group:LocalBusinessGroup){scope.launch {try {withContext(Dispatchers.IO){store.toggle(group)}}catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
+    // The search projection shows only currently readable shortcuts. Preserve
+    // the business's other published profiles in a new offline snapshot, too.
+    private fun snapshot(b:LocalBusiness,links:Map<String,List<String>>):LocalBusiness {
+        val listed=links[b.id] ?: return b
+        val profiles=businessAccounts(repo.routes,emptyList(),listed).map {it.target.canonicalUrl}
+        return b.copy(socials=(b.socials+profiles).distinctBy(::accountKey).take(24))
+    }
+    fun save(business:LocalBusiness) {
+        val listed=state.value.publishedLinks
+        scope.launch {
+            try {withContext(Dispatchers.IO){
+                if(business.id in store.savedIds())store.removeSaved(business.id)else store.save(snapshot(business,listed))
+            }} catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(message=e.message)}}
+        }
+    }
+    fun save(group:LocalBusinessGroup) {
+        val listed=state.value.publishedLinks
+        scope.launch {
+            try {withContext(Dispatchers.IO){store.toggle(group.copy(locations=group.locations.map {snapshot(it,listed)}))}}
+            catch(e:CancellationException){throw e}catch(e:Exception){state.update {it.copy(message=e.message)}}
+        }
+    }
     fun save(event:LocalEvent){scope.launch {try {withContext(Dispatchers.IO){if(event.id in store.savedIds())store.removeSaved(event.id)else store.save(event)}}catch(e:Exception){state.update {it.copy(message=e.message)}}}}
     fun importPlaces(body:String){val area=state.value.area ?: return;scope.launch {try {val count=withContext(Dispatchers.IO){val data=if(body.contains("\"@spider\""))LocalAllThePlaces.parse(body,"https://alltheplaces.xyz/",System.currentTimeMillis(),area)else LocalStructuredData.overture(body,"https://docs.overturemaps.org/guides/places/",System.currentTimeMillis());store.ingest(data,area).first};state.update {it.copy(cleared=false,message="Added $count place records in this area.")};publish()}catch(e:Exception){state.update {it.copy(message=e.message ?: "Could not read this place pack")}}}}
     fun search(force:Boolean=false,more:Boolean=false) {

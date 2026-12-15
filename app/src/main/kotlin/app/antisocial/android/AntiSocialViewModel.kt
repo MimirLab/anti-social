@@ -11,7 +11,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class ScreenState(val platform: Platform=Platform.X,val section: String="feed",val target: Target?=null,val page: Page?=null,val loading: Boolean=false,val error: String?=null,val progress: String="",val sourceCapability: Capability=Capability.TIMELINE,val searchFeed: SearchFeedState?=null,val settingsPage: SettingsPage=SettingsPage.HOME,val combined: Boolean=false,val subscriptionId: String?=null,val sourceTarget: Target?=null,val notice: String?=null)
+data class ScreenState(val platform: Platform=Platform.X,val section: String="feed",val target: Target?=null,val page: Page?=null,val loading: Boolean=false,val error: String?=null,val progress: String="",val sourceCapability: Capability=Capability.TIMELINE,val searchFeed: SearchFeedState?=null,val settingsPage: SettingsPage=SettingsPage.HOME,val combined: Boolean=false,val subscriptionId: String?=null,val sourceTarget: Target?=null,val notice: String?=null,val returningBusiness:LocalBusiness?=null,val visitingBusiness:Boolean=false)
 class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScope)->DiscussionReader)?=null,imageSearchFactory: ((CoroutineScope)->ImageSearchController)?=null,private val createSearch: (Target)->SearchFeed=repo::searchFeed): ViewModel() {
     private val initialReadingView=repo.prefs.readingView
     private val initialReadingPerson=repo.prefs.readingPerson
@@ -129,6 +129,24 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
             catch(e: Exception){if(generation==bound)screen.value=screen.value.copy(loading=false,progress="",error=e.message ?: "This link could not be opened")}
         }
     }
+    /** An explicit tap in a shop is a request to read that destination here.
+     * Incoming-link preferences still apply to links opened by other apps. */
+    internal fun openBusinessLink(url:String,shop:LocalBusiness?=null) {
+        val target=repo.routes.recognize(url)
+        if(target==null||!ReaderScope.canOpen(target)||
+            !(LocalBusinessSocial.declaredProfile(target)||target.platform==Platform.YOUTUBE&&target.kind==TargetKind.POST)) {
+            screen.value=screen.value.copy(notice="This link has no supported public reader.")
+            return
+        }
+        val origin=screen.value.takeIf {it.section=="discover"||it.section=="saved"}
+            ?.copy(loading=false,progress="",error=null,notice=null,returningBusiness=shop)
+        articles.close()
+        openReader(target,false,origin)
+    }
+    internal fun clearBusinessReturn(){
+        if(screen.value.returningBusiness!=null)screen.value=screen.value.copy(returningBusiness=null)
+    }
+
     private fun videoOnlyNotice(){screen.value=screen.value.copy(loading=false,progress="",error=null,notice=ReaderScope.VIDEO_ONLY)}
     fun dismissNotice(){screen.value=screen.value.copy(notice=null)}
     fun platform(p: Platform,restore: Boolean=true) {
@@ -165,7 +183,7 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
         }
         retainCurrent();cancelRequests();generation++
         val capability=when(screen.value.target?.kind){TargetKind.SEARCH->Capability.SEARCH;TargetKind.POST,TargetKind.THREAD->Capability.POST;TargetKind.MEDIA->Capability.MEDIA;else->Capability.TIMELINE}
-        screen.value=screen.value.copy(section=name,target=null,page=null,loading=false,error=null,progress="",searchFeed=null,sourceCapability=if(name=="pools")capability else screen.value.sourceCapability,settingsPage=if(name=="settings")SettingsPage.HOME else screen.value.settingsPage,sourceTarget=if(name=="pools")screen.value.target else null)
+        screen.value=screen.value.copy(section=name,returningBusiness=null,visitingBusiness=false,target=null,page=null,loading=false,error=null,progress="",searchFeed=null,sourceCapability=if(name=="pools")capability else screen.value.sourceCapability,settingsPage=if(name=="settings")SettingsPage.HOME else screen.value.settingsPage,sourceTarget=if(name=="pools")screen.value.target else null)
         if(name=="feed")rememberReading()
     }
     fun settings(page: SettingsPage) {
@@ -191,19 +209,26 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
         screen.value=ScreenState(screen.value.platform,section="image-search")
         imageSearch.start(image,source)
     }
-    fun open(target: Target,force: Boolean=false) {
+    fun open(target: Target,force: Boolean=false)=openReader(target,force,null)
+    private fun openReader(target:Target,force:Boolean,businessOrigin:ScreenState?) {
         if(!ReaderScope.canOpen(target)){videoOnlyNotice();return}
-        if(target.platform==Platform.YOUTUBE&&screen.value.target?.platform!=Platform.YOUTUBE)linkedVideoReturn=screen.value.copy(loading=false,progress="",error=null,notice=null)
-        if(screen.value.target==null&&(screen.value.section in setOf("subscription","image-search","discover")||screen.value.section=="feed"&&(screen.value.combined||repo.channels.selected.value!=null))){combinedReturn=screen.value.copy(loading=false,error=null);combinedEntry=target}
+        val visiting=businessOrigin!=null||screen.value.visitingBusiness&&target.platform==screen.value.platform
+        if(target.platform==Platform.YOUTUBE&&screen.value.target?.platform!=Platform.YOUTUBE)linkedVideoReturn=businessOrigin ?: screen.value.copy(loading=false,progress="",error=null,notice=null)
+        if(businessOrigin!=null) {
+            combinedReturn=businessOrigin
+            combinedEntry=target
+        } else if(screen.value.target==null&&(screen.value.section in setOf("subscription","image-search","discover")||screen.value.section=="feed"&&(screen.value.combined||repo.channels.selected.value!=null))){combinedReturn=screen.value.copy(loading=false,error=null);combinedEntry=target}
         val currentPage=if(screen.value.section=="image-search")imageSearch.state.value.feed.page else screen.value.page
         val inline=if(target.kind in setOf(TargetKind.POST,TargetKind.THREAD))currentPage?.posts?.firstOrNull {it.platform==target.platform&&ContentIdentity.key(it.platform,it.canonicalUrl)==ContentIdentity.key(target.platform,target.canonicalUrl)}?.let {Page(listOf(it),provenance=it.provenance)}else if(target.kind in setOf(TargetKind.PROFILE,TargetKind.COMMUNITY))currentPage?.accounts?.firstOrNull {it.target.canonicalUrl.equals(target.canonicalUrl,true)}?.let {Page(emptyList(),profile=it,provenance=currentPage.provenance)}else null
         retainCurrent();cancelRequests();generation++
-        if(target.platform!=screen.value.platform&&target.platform!=Platform.YOUTUBE){val returning=combinedReturn;val entry=combinedEntry;platform(target.platform,false);combinedReturn=returning;combinedEntry=entry}
-        val stack=stacks.getValue(target.platform);if(stack.lastOrNull()!=target)stack.add(target);repo.prefs.lastUrl(target.platform,target.canonicalUrl)
+        if(!visiting&&target.platform!=screen.value.platform&&target.platform!=Platform.YOUTUBE){val returning=combinedReturn;val entry=combinedEntry;platform(target.platform,false);combinedReturn=returning;combinedEntry=entry}
+        val stack=stacks.getValue(target.platform)
+        if(stack.lastOrNull()!=target||businessOrigin!=null&&target.platform!=Platform.YOUTUBE)stack.add(target)
+        if(!visiting)repo.prefs.lastUrl(target.platform,target.canonicalUrl)
         val cached=pages.get(target) ?: inline
         val fetch=force||!fresh(target)
-        screen.value=ScreenState(target.platform,target=target,page=cached,loading=fetch,searchFeed=target.takeIf {it.kind==TargetKind.SEARCH}?.let {searches[searchKey(it)]?.state})
-        rememberReading()
+        screen.value=ScreenState(target.platform,target=target,page=cached,loading=fetch,visitingBusiness=visiting,searchFeed=target.takeIf {it.kind==TargetKind.SEARCH}?.let {searches[searchKey(it)]?.state})
+        if(!visiting)rememberReading()
         if(!fetch) {
             if(target.kind==TargetKind.SEARCH)searches[searchKey(target)]?.takeIf {!it.state.paused}?.let {startSearchDirectory(target,it,generation)}
             return
@@ -263,7 +288,7 @@ class AntiSocialViewModel(val repo: Repository,discussionReader: ((CoroutineScop
             cancelRequests();generation++;stacks.getValue(Platform.YOUTUBE).clear();repo.prefs.lastUrl(Platform.YOUTUBE,"")
             screen.value=linkedVideoReturn!!;linkedVideoReturn=null;combinedReturn=null;combinedEntry=null;rememberReading();return true
         }
-        if(state.section=="feed"&&state.target==combinedEntry&&combinedReturn!=null){cancelRequests();generation++;val stack=stacks.getValue(state.platform);if(stack.lastOrNull()==state.target)stack.removeAt(stack.lastIndex);repo.prefs.lastUrl(state.platform,stack.lastOrNull()?.canonicalUrl.orEmpty());screen.value=combinedReturn!!;combinedReturn=null;combinedEntry=null;rememberReading();return true}
+        if(state.section=="feed"&&state.target==combinedEntry&&combinedReturn!=null){cancelRequests();generation++;val stack=stacks.getValue(state.platform);if(stack.lastOrNull()==state.target)stack.removeAt(stack.lastIndex);if(!state.visitingBusiness)repo.prefs.lastUrl(state.platform,stack.lastOrNull()?.canonicalUrl.orEmpty());screen.value=combinedReturn!!;combinedReturn=null;combinedEntry=null;rememberReading();return true}
         if(state.section=="image-search"){imageSearch.close();screen.value=imageSearchReturn ?: ScreenState(state.platform);imageSearchReturn=null;return true}
         if(state.section=="subscription"){section("follows");return true}
         if(state.section=="settings"&&state.settingsPage!=SettingsPage.HOME){if(settingsStack.size>1)settingsStack.removeAt(settingsStack.lastIndex);screen.value=state.copy(settingsPage=settingsStack.last());return true}

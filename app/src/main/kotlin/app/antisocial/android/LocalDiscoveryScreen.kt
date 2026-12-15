@@ -39,7 +39,7 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(controller){if(controller.state.value.savedOnly)controller.saved(false)}
     DisposableEffect(controller){onDispose {controller.stop();vm.repo.localSearchConnection(false)}}
     var selectedPlatform by remember {mutableStateOf(vm.repo.prefs.activePlatform)}
-    var business by remember {mutableStateOf<LocalBusiness?>(null)}
+    var business by remember {mutableStateOf(vm.screen.value.returningBusiness)}
     var event by remember {mutableStateOf<LocalEvent?>(null)}
     var candidate by remember {mutableStateOf<LocalAnnouncementCandidate?>(null)}
     var showPossible by rememberSaveable {mutableStateOf(false)}
@@ -115,7 +115,7 @@ import java.time.format.DateTimeFormatter
                 }
                 if(state.mode==LocalSearchMode.BUSINESSES)items(state.groups,key={it.id}) {group->val place=group.primary
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
-                    BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial=vm::openLink,locations=group.locations.size,label=group.title,
+                    BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial={vm.openBusinessLink(it)},locations=group.locations.size,label=group.title,
                         activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,local=true,discoveryPending=state.loading||state.enriching)})}
                 if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,local=true,discoveryPending=state.loading||state.enriching)})}
                 if(state.mode==LocalSearchMode.EVENTS&&state.announcements.isNotEmpty()) {
@@ -153,13 +153,8 @@ import java.time.format.DateTimeFormatter
             onDispose {controller.stopAccounts()}
         }
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
-        val published=remember(value.id,state.publishedLinks) {
-            state.publishedLinks[value.id].orEmpty().mapNotNull {url->
-                vm.repo.routes.recognize(url)?.takeIf {LocalBusinessSocial.declaredProfile(it)||it.platform==Platform.YOUTUBE&&AccountLinkage.validIdentity(it)}
-            }.distinctBy {AccountLinkage.key(it,vm.repo.routes)}
-        }
-        BusinessDetails(value,state.area,state.unit,value.id in state.saved,published=published,menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
-            onSocial={business=null;vm.openLink(it)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
+        BusinessDetails(value,state.area,state.unit,value.id in state.saved,repo=vm.repo,published=state.publishedLinks[value.id].orEmpty(),menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
+            onSocial={vm.openBusinessLink(it,value)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
             activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
     event?.let {selected->
@@ -186,10 +181,21 @@ import java.time.format.DateTimeFormatter
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun BusinessDetails(value:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,menuLoading:Boolean,onMenuRefresh:(()->Unit)?,onDismiss:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,onRead:(String)->Unit,
-    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},published:List<app.antisocial.core.Target> = emptyList(),activity:(@Composable ()->Unit)?=null) {
+    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
     var menuOpen by remember(value.id) { mutableStateOf(false) }
-    val scroll = rememberScrollState()
+    val scroll = key(value.id) { rememberScrollState() }
+    var channel by remember(value.id) {mutableStateOf<app.antisocial.core.Target?>(null)}
+    val accounts=remember(value.socials,published,repo,area==null) {
+        repo?.let {
+            if(area==null)businessAccounts(it.routes,emptyList(),value.socials)
+            else businessAccounts(it.routes,value.socials,published)
+        }.orEmpty()
+    }
+    if(channel!=null&&repo!=null) {
+        BusinessVideos(channel!!,repo,onDismiss={channel=null},onOpen=onSocial)
+        return
+    }
     if(menuOpen) {
         RestaurantMenuSheet(value,menuLoading,onRefresh=onMenuRefresh,onDismiss={menuOpen=false},onRead=onRead)
         return
@@ -234,7 +240,7 @@ import java.time.format.DateTimeFormatter
             val emails = value.emails.orEmpty().mapNotNull(LocalBusinessContact::email).distinct().take(3)
             val sites = value.websites.sortedBy { LocalBusinessDetails.websitePriority(value,it) }
                 .distinctBy { runCatching { java.net.URI(it).host.removePrefix("www.") }.getOrDefault(it) }.take(3)
-            if (phones.isNotEmpty() || emails.isNotEmpty() || sites.isNotEmpty() || value.socials.isNotEmpty() || published.isNotEmpty()) {
+            if (phones.isNotEmpty() || emails.isNotEmpty() || sites.isNotEmpty()) {
                 DetailGroup("Get in touch") {
                     phones.forEach { phone ->
                         val dial = LocalBusinessContact.phone(phone)
@@ -253,26 +259,14 @@ import java.time.format.DateTimeFormatter
                         }
                         DetailRow(Icons.Rounded.Language,label,IdentityDisplay.domain(url).removePrefix("www."),onClick={ onRead(url) })
                     }
-                    if (value.socials.isNotEmpty()) Column(Modifier.padding(horizontal=15.dp, vertical=6.dp)) {
-                        Text("Public accounts",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        SocialAccounts(value.socials,onSocial)
-                    }
-                    if(published.isNotEmpty()) {
-                        var expanded by remember(value.id) {mutableStateOf(false)}
-                        DetailRow(Icons.Rounded.Link,"Published links",if(published.size==1)"1 profile unconfirmed" else "${published.size} profiles unconfirmed",
-                            onClick={expanded=!expanded},trailing=if(expanded)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore)
-                        if(expanded) {
-                            Text("Listed by the business or a directory. Copy a link to check it yourself.",
-                                Modifier.padding(horizontal=15.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall,
-                                color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            published.forEach {target->
-                                DetailRow(Icons.Rounded.ContentCopy,"Copy ${target.platform.label} link",
-                                    target.canonicalUrl.removePrefix("https://").removePrefix("www."),
-                                    onClick={ReaderClipboard.copy(context,"Account link",target.canonicalUrl)},trailing=Icons.Rounded.Link)
-                            }
-                        }
-                    }
                 }
+            }
+            if(accounts.isNotEmpty()) {
+                BusinessAccounts(accounts) {target->
+                    if(target.platform==Platform.YOUTUBE)channel=target else onSocial(target.canonicalUrl)
+                }
+            } else if(repo==null&&value.socials.isNotEmpty()) {
+                DetailGroup("Social updates") {SocialAccounts(value.socials,onSocial)}
             }
             val details = facts.filter { it.field in LocalBusinessDetails.text && it.field != "special hours" }
             if (details.isNotEmpty()) DetailGroup("Visit details") {

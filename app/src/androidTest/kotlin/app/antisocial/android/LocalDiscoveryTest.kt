@@ -582,6 +582,94 @@ class LocalDiscoveryTest {
         assertEquals(1,calls.get())
     }
 
+    @Test fun listedAccountsOpenRecentPostsAndReturnToTheSameBusiness() {
+        val links=listOf("https://www.facebook.com/HarborBooks","https://www.instagram.com/harbor_books/",
+            "https://x.com/harborbooks","https://www.tiktok.com/@harborbooks","https://www.youtube.com/user/HarborBooks",
+            "https://www.linkedin.com/company/harbor-books","https://www.facebook.com/100012348912345")
+        val shop=place.copy(id="fixture-social",name="Harbor Books",category="bookstore",websites=emptyList(),
+            description="Independent books and stationery.",phones=emptyList(),socials=links,sourceIds=listOf("fixture-social"))
+        val controller=model.localSearch
+        val target=requireNotNull(repo.routes.recognize(links[2]))
+        val now=System.currentTimeMillis()
+        val notice=Post("123",Platform.X,"https://x.com/harborbooks/status/123","Harbor Books",
+            "Closed today for repairs. Back tomorrow at noon.",publishedAt=now)
+        val profiles=businessAccounts(repo.routes,listOf(links[2]),links+notice.canonicalUrl+"https://www.facebook.com/login")
+        assertEquals(profiles.toString(),7,profiles.size)
+        assertEquals(target,profiles.single {it.readable}.target)
+        val initial=repo.prefs.activePlatform
+        val selected=repo.prefs.selected.filterNot {it==Platform.X}.ifEmpty {listOf(Platform.FACEBOOK)}
+        ui.runOnIdle {
+            if(model.screen.value.platform==Platform.X){model.platform(Platform.FACEBOOK,false);model.section("discover")}
+            repo.prefs.selected=selected
+            // Use a completed reader page so this fixture never requests a real account.
+            val pages=AntiSocialViewModel::class.java.getDeclaredField("pages").apply {isAccessible=true}.get(model) as PageMemory
+            pages.put(target,Page(listOf(notice),profile=Profile(target,shop.name)))
+            assertTrue(pages.fresh(target))
+            controller.backend=fixture(LocalExtraction(businesses=listOf(shop))){false}
+            controller.search(force=true)
+        }
+        val active=repo.prefs.activePlatform
+        show();ui.waitUntil(12_000){controller.state.value.let {!it.loading&&!it.enriching&&it.businesses.any {b->b.id==shop.id}}}
+        assertTrue(controller.state.value.businesses.single().socials.isEmpty())
+        ui.onNodeWithTag("Business ${shop.id}").performClick()
+        ui.onNodeWithContentDescription("View YouTube videos").performScrollTo().assertIsDisplayed()
+        ui.onAllNodesWithContentDescription("Try Facebook account").assertCountEquals(2)
+        evidence("shop-destinations")
+        ui.onNodeWithContentDescription("Copy Instagram link").performScrollTo().performClick()
+        ui.runOnIdle {
+            val clipboard=ui.activity.getSystemService(android.content.ClipboardManager::class.java)
+            assertEquals(repo.routes.recognize(links[1])!!.canonicalUrl,clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            assertEquals("discover",model.screen.value.section)
+        }
+        ui.onNodeWithContentDescription("Try X account").performScrollTo().performClick()
+        ui.waitUntil(5000){model.screen.value.target==target}
+        ui.onNodeWithText(notice.body,substring=true).assertIsDisplayed()
+        assertEquals(active,repo.prefs.activePlatform);assertEquals(selected,repo.prefs.selected)
+        evidence("shop-native-post")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Try X account").assertIsDisplayed()
+        assertEquals("discover",model.screen.value.section)
+        evidence("shop-back")
+        ui.runOnIdle {controller.save(controller.state.value.groups.single())}
+        ui.waitUntil(5000){shop.id in controller.state.value.saved}
+        val saved=runBlocking(Dispatchers.IO){repo.localDiscovery.savedCopies(listOf(shop.id)).getValue(shop.id).business!!}
+        assertEquals(7,businessAccounts(repo.routes,emptyList(),saved.socials).size)
+        ui.runOnIdle {
+            model.section("saved")
+            model.openBusinessLink(target.canonicalUrl,saved)
+            assertEquals(target,model.screen.value.target)
+            assertTrue(model.back())
+            assertEquals("saved",model.screen.value.section)
+            assertEquals(saved,model.screen.value.returningBusiness)
+            repo.prefs.activePlatform=initial
+        }
+        ui.onNodeWithContentDescription("Try X account").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun shopVideoPickerRetriesAndOpensOnlyDistinctPublicVideos() {
+        val channel=requireNotNull(repo.routes.recognize("https://www.youtube.com/user/HarborBooks"))
+        val video=Post("Abc12defg34",Platform.YOUTUBE,"https://youtu.be/Abc12defg34","Harbor Books","",
+            title="Holiday hours and curbside pickup",publishedAt=100000)
+        val earlier=video.copy(id="Abc12defg35",canonicalUrl=YouTubeUrls.canonical("Abc12defg35"),title="Book club",publishedAt=100)
+        val filtered=businessVideoPosts(listOf(earlier,video.copy(preview=true),video,
+            video.copy(canonicalUrl=YouTubeUrls.canonical(video.id)),video.copy(canonicalUrl=channel.canonicalUrl)))
+        assertEquals(listOf(video,earlier),filtered)
+        var attempts=0
+        var opened=""
+        val repository=repo
+        ui.runOnIdle {ui.activity.setContent {ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()){
+            BusinessVideos(channel,repository,onDismiss={},onOpen={opened=it}) {
+                if(++attempts==1)throw SourceFailure(HealthStatus.UNAVAILABLE,"No uploads")
+                filtered
+            }
+        }}}
+        ui.onNodeWithText("Try again").performClick()
+        ui.onNodeWithText(video.title).assertIsDisplayed()
+        evidence("shop-videos")
+        ui.onNodeWithText(video.title).performClick()
+        assertEquals(2,attempts);assertEquals(YouTubeUrls.canonical(video.id),opened)
+    }
+
     @Test fun unavailableAccountsStayOutOfCardsAndContactActionsUseDialAndEmail() {
         val value=place.copy(id="fixture-contact",phones=listOf("+1 (202) 555-0100"),emails=listOf("hello@library.fixture.invalid"),socials=listOf("https://www.facebook.com/fixtureLiveBusiness","https://www.facebook.com/fixtureDeadBusiness"))
         ui.runOnIdle {model.localSearch.backend=fixture(LocalExtraction(businesses=listOf(value))){!it.contains("Dead")};model.localSearch.search(force=true)}
@@ -589,8 +677,9 @@ class LocalDiscoveryTest {
         assertEquals(listOf(value.socials.first()),model.localSearch.state.value.businesses.first {it.id==value.id}.socials)
         ui.onAllNodesWithContentDescription("Open Facebook account").assertCountEquals(1)
         ui.onNodeWithTag("Business ${value.id}").performClick();evidence("contact-after-open");ui.onNodeWithText("Phone").assertIsDisplayed();ui.onNodeWithText("Email").assertIsDisplayed();evidence("contact-details")
-        ui.onNodeWithText("Published links").performScrollTo().performClick()
-        ui.onNodeWithText("Copy Facebook link").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Social updates").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Try Facebook account").performScrollTo().assertIsDisplayed()
+        ui.onAllNodesWithContentDescription("Copy Facebook link").assertCountEquals(2)
         ui.onAllNodes(hasContentDescription("Open Facebook account") and hasAnyAncestor(hasTestTag("Local detail viewport"))).assertCountEquals(1)
         evidence("shop-unconfirmed-link")
         ui.onNodeWithText("Phone").performScrollTo()

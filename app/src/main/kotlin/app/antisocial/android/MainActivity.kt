@@ -252,8 +252,9 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
     LaunchedEffect(readerKey,state.section){if(state.section=="feed"){val next=readerKeys.filter {it!=readerKey}+readerKey;next.dropLast(24).forEach {readerStates.removeState(it)};readerKeys=next.takeLast(24)}}
     var selected by remember {mutableStateOf(repo.prefs.selected)}
     DisposableEffect(repo) {val stop=repo.prefs.observePlatforms {selected=repo.prefs.selected};onDispose(stop)}
+    LaunchedEffect(state.returningBusiness){vm.clearBusinessReturn()}
     val visibleTabs=(if(state.platform in selected||!ReaderScope.isFeedSource(state.platform))selected else selected+state.platform).filter(ReaderScope::isFeedSource)
-    LaunchedEffect(state.platform){if(ReaderScope.isFeedSource(state.platform)&&state.platform !in selected){selected=selected+state.platform;repo.prefs.selected=selected;repo.routeHeartbeat.changed()}}
+    LaunchedEffect(state.platform,state.visitingBusiness){if(!state.visitingBusiness&&ReaderScope.isFeedSource(state.platform)&&state.platform !in selected){selected=selected+state.platform;repo.prefs.selected=selected;repo.routeHeartbeat.changed()}}
     var showFollow by remember {mutableStateOf(false)}
     var showSearch by remember {mutableStateOf(false)}
     var discoveryPanel by rememberSaveable(state.section) { mutableStateOf<DiscoveryPanel?>(null) }
@@ -349,10 +350,14 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                 when(state.section) {
                     "settings"->SettingsScreen(vm,selected,{selected=it;repo.prefs.selected=it;repo.routeHeartbeat.changed();if(state.platform !in it&&it.isNotEmpty()){repo.prefs.activePlatform=it.first();vm.screen.value=vm.screen.value.copy(platform=it.first())};settingsRevision++},{settingsRevision++})
                     "follows"->SubscriptionsScreen(vm,follows){showFollow=true}
-                    "discover" -> LocalDiscoveryScreen(vm, discoveryPanel) { discoveryPanel = it }
+                    "discover" -> readerStates.SaveableStateProvider("local-search") {
+                        LocalDiscoveryScreen(vm, discoveryPanel) { discoveryPanel = it }
+                    }
                     "image-search"->ImageSearchScreen(vm,savedKeys)
                     "subscription"->if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
-                    "saved"->LibraryScreen(repo,onOpenOriginal={post->vm.open(repo.postTarget(post) ?: Target(post.platform,TargetKind.POST,post.id,post.canonicalUrl))},onStorage={vm.settings(SettingsPage.STORAGE)},onOpenLink=vm::openLink,onReadLink=vm.articles::open,onReadEvent=vm.articles::open)
+                    "saved"->readerStates.SaveableStateProvider("library") {
+                        LibraryScreen(repo,onBusinessLink=vm::openBusinessLink,returningBusiness=state.returningBusiness,onOpenOriginal={post->vm.open(repo.postTarget(post) ?: Target(post.platform,TargetKind.POST,post.id,post.canonicalUrl))},onStorage={vm.settings(SettingsPage.STORAGE)},onOpenLink=vm::openLink,onReadLink=vm.articles::open,onReadEvent=vm.articles::open)
+                    }
                     "pools"->PoolScreen(vm)
                     else->readerStates.SaveableStateProvider(readerKey) {
                         val displayed=state.page?.posts ?: if(state.target==null)storedPosts else emptyList()
