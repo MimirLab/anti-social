@@ -344,6 +344,10 @@ class CrossPostFeedTest {
             rowCount(originals, 1)
             ui.onAllNodesWithText(text).assertCountEquals(1)
             val id = repo.key(primary)
+            originals.forEach {
+                ui.onNodeWithTag("Post image $id ${it.media.single().url}").assertExists()
+            }
+            evidence("one-announcement-header")
             val row = hasAnyAncestor(hasTestTag("Feed row $id"))
             for (platform in listOf("X", "Facebook", "Bluesky")) {
                 revealCombinedControl(hasContentDescription("$platform original actions") and row)
@@ -351,10 +355,16 @@ class CrossPostFeedTest {
             evidence("one-announcement-two-acquisitions")
             runBlocking {
                 repo.library.save(primary, emptyList(), fusionRoots = originals)
-                val saved = repo.library.details(id)!!.fusionRoots.orEmpty()
-                assertEquals(originals.map(repo::key).toSet(), repo.library.normalizedFusionRoots(primary, saved).map(repo::key).toSet())
-                assertEquals(4, collectedAttachments(saved).size)
+                repo.library.cancel(id)
             }
+            repo.images.identities.clear()
+            // Saving records local metadata. Validate the actual stored pair
+            // after a cold read, including the original text and image URLs.
+            val saved = runBlocking { repo.library.copy(id) }!!
+            val roots = repo.library.normalizedFusionRoots(saved.post, saved.details!!.fusionRoots!!)
+            fun captures(posts: List<Post>) = posts.associate { it.canonicalUrl to (it.body to it.media.single().url) }
+            assertEquals(captures(originals), captures(roots))
+            assertEquals(4, collectedAttachments(roots).size)
         } finally {
             repo.gateway.configure(originalPolicy)
             runBlocking { files.forEach { (key, file) -> repo.dao.removeMedia(listOf(key)); file.delete() } }
