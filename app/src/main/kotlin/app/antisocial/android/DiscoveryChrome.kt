@@ -136,9 +136,11 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun LocalDateControls(state: LocalDiscoveryState, controller: LocalDiscoveryController) {
     val colors = MaterialTheme.colorScheme
-    val options = remember { listOf(LocalEventWindow.WEEK to "7 days", LocalEventWindow.TODAY to "Today",
-        LocalEventWindow.TONIGHT to "Tonight", LocalEventWindow.TOMORROW to "Tomorrow",
-        LocalEventWindow.WEEKEND to "This weekend", LocalEventWindow.MONTH to "30 days") }
+    // Keep the default range, tonight and the weekend together even at
+    // increased font sizes. A selected date also scrolls into view.
+    val options = remember { listOf(LocalEventWindow.WEEK to "7 days", LocalEventWindow.TONIGHT to "Tonight",
+        LocalEventWindow.WEEKEND to "This weekend", LocalEventWindow.TODAY to "Today",
+        LocalEventWindow.TOMORROW to "Tomorrow", LocalEventWindow.MONTH to "30 days") }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).selectableGroup().readerScroll(colors.background)) {
             for ((window, label) in options) {
@@ -150,7 +152,7 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
                     .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
                     contentAlignment = Alignment.Center) {
                     Text(label, Modifier.background(if (active) BrandMint else Color.Transparent, CircleShape)
-                        .padding(horizontal = 9.dp, vertical = 8.dp), maxLines = 1, fontSize = 13.sp, lineHeight = 16.sp,
+                        .padding(horizontal = 7.dp, vertical = 8.dp), maxLines = 1, fontSize = 13.sp, lineHeight = 16.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = if (active) BrandInk else colors.onSurfaceVariant)
                 }
