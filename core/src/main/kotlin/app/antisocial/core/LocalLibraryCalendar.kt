@@ -19,6 +19,9 @@ object LocalLibraryCalendar {
     private val clockFormat=DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("h:mma")
         .toFormatter(Locale.US).withResolverStyle(ResolverStyle.STRICT)
     private val clocks=Regex("""(?i)^(\d{1,2}:\d{2}[ap]m)(?:[–—-](\d{1,2}:\d{2}[ap]m))?$""")
+    private val multiDayClocks=Regex("""(?i)^(\d{1,2}/\d{1,2}/\d{4})@(\d{1,2}:\d{2}[ap]m)[–—-](\d{1,2}/\d{1,2}/\d{4})@(\d{1,2}:\d{2}[ap]m)$""")
+    private val shortDate=DateTimeFormatter.ofPattern("M/d/uuuu",Locale.US).withResolverStyle(ResolverStyle.STRICT)
+    private val sessionPath=Regex("""/[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+/[0-9]+/?""")
     private val allDayRange=Regex("""(?i)^allday(?:(\d{1,2})/(\d{1,2})[–—-](\d{1,2})/(\d{1,2}))?$""")
     private val remote=Regex("""(?i)\b(online|virtual|webinar|zoom|off[ -]?site|outreach|bookmobile)\b""")
     private val cancelled=Regex("""(?i)^\s*(?:cancelled|canceled)\b""")
@@ -51,6 +54,14 @@ object LocalLibraryCalendar {
 
     private fun times(day:LocalDate,display:String,area:LocalArea):Pair<LocalEventTime,LocalEventTime?>? {
         val value=display.replace(whitespace,"")
+        val multi=multiDayClocks.matchEntire(value)?.groupValues
+        if(multi!=null) {
+            if(LocalDate.parse(multi[1],shortDate)!=day)return null
+            val start=day.atTime(LocalTime.parse(multi[2],clockFormat))
+            val end=LocalDate.parse(multi[3],shortDate).atTime(LocalTime.parse(multi[4],clockFormat))
+            if(end<=start)return null
+            return LocalEventTime(start.toString(),area.zoneId) to LocalEventTime(end.toString(),area.zoneId)
+        }
         val range=allDayRange.matchEntire(value)?.groupValues
         if(range!=null) {
             val start=LocalEventTime(day.toString(),area.zoneId,true)
@@ -74,7 +85,8 @@ object LocalLibraryCalendar {
         return cards.take(60).mapNotNull {card->
             val link=card.selectFirst("a.lc-event__link[href][aria-label]") ?: return@mapNotNull null
             val href=LocalDiscoveryIdentity.url(link.absUrl("href"),url) ?: return@mapNotNull null
-            val path=href.toHttpUrlOrNull()?.takeIf {it.host==root.host&&it.encodedPath.startsWith("/event/")} ?: return@mapNotNull null
+            val path=href.toHttpUrlOrNull()?.takeIf {it.host==root.host&&it.port==root.port&&it.scheme==root.scheme&&
+                (it.encodedPath.startsWith("/event/")||sessionPath.matches(it.encodedPath))} ?: return@mapNotNull null
             val title=link.text().trim().take(400)
             val branch=card.field(".lc-event__branch")
             val room=card.field(".lc-event__room")

@@ -51,6 +51,15 @@ class LocalOutingsTest {
         assertTrue(program.description.startsWith("Registration waitlist"))
     }
 
+    @Test fun customSessionLinksAndMultiDayTimesRemainDistinct() {
+        val found=read(single+listing(time="12/16/2026 @ 4:00pm–12/18/2026 @ 3:00pm")+
+            listing(2).replace("/event/studio-2","/open-studio/1")+
+            listing(3).replace("/event/studio-3","https://other.example/open-studio/2"))
+        assertEquals(2,found.size)
+        assertEquals("2026-12-18T15:00",found.first().end?.value)
+        assertTrue(found.last().urls.single().endsWith("/open-studio/1"))
+    }
+
     @Test fun singleBranchAndMultiDayPrograms() {
         val e=read(single+listing(time="All Day 12/16–1/3")).single()
         assertEquals("2027-01-03",e.end?.value)
