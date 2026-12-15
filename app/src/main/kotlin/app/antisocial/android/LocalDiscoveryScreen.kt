@@ -385,8 +385,14 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?):String {
     val state by controller.state.collectAsState();var text by rememberSaveable {mutableStateOf("")}
     DisposableEffect(controller){onDispose {controller.cancelAreaLookup()}}
     ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {LazyColumn(contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.testTag("Area picker")) {
-        item {Text("Choose your area",style=MaterialTheme.typography.headlineSmall);Text("Remembered here. No location tracking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        item {OutlinedTextField(text,{controller.cancelAreaLookup();text=it.take(160)},label={Text("City or area, country")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Choose your area", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close area picker") }
+            }
+            Text("Remembered here. No location tracking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {OutlinedTextField(text,{controller.cancelAreaLookup();text=it.take(160)},label={Text("City or area, country")},shape=MaterialTheme.shapes.medium,colors=readerQueryColors(),singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
         if(state.lookingUpArea)item {ReaderWorking("Looking up the area…")}
         state.areaMessage?.let {item {Text(it,fontSize=12.sp)}}
         items(state.choices,key={"choice:"+it.id}) {area->TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.fillMaxWidth()){Text(area.label,Modifier.fillMaxWidth())}}

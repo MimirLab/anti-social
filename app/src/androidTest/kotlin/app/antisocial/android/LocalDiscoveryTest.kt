@@ -76,8 +76,11 @@ class LocalDiscoveryTest {
             if (mode == "EVENTS") ui.onNodeWithText("This weekend").assertIsDisplayed()
             ui.onNodeWithTag("Discovery area").assertIsDisplayed().performClick()
             ui.onNodeWithText("Choose your area").assertIsDisplayed()
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            ui.waitUntil(5_000) { ui.onAllNodesWithText("Choose your area").fetchSemanticsNodes().isEmpty() }
+            ui.onNodeWithTag("Area lookup query").performClick()
+            ui.onNodeWithContentDescription("Close area picker").assertIsDisplayed().performClick()
+            ui.onNodeWithTag("Area picker").assertDoesNotExist()
+            ui.onNodeWithTag("Search mode $mode").assertIsSelected()
+            assertNull(model.localSearch.state.value.area)
         }
     }
 

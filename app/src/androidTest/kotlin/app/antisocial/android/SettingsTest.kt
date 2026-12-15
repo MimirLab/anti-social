@@ -36,7 +36,9 @@ class SettingsTest {
     }
     private fun open(page: SettingsPage) {
         ui.onNodeWithTag("Settings list").performScrollToNode(hasTestTag("Settings destination ${page.name.lowercase()}"))
-        ui.onNodeWithTag("Settings destination ${page.name.lowercase()}").performClick()
+        // The destination can be composed as part of a tall group while its
+        // actual row is still off screen, especially after the IME closes.
+        ui.onNodeWithTag("Settings destination ${page.name.lowercase()}").performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithTag("Settings title").assertTextEquals(page.title)
     }
     private fun back(){ui.onNodeWithContentDescription("Back").performClick();ui.waitForIdle()}
