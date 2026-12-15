@@ -2,11 +2,17 @@ package app.antisocial.android
 
 import android.content.Context
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -641,8 +647,13 @@ class FeedMemoryTest {
         ui.runOnUiThread {ui.activity.setContent {ReaderTheme(false) {
             val state=androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
             LaunchedEffect(state) {state.snapTo(1f)}
-            ReaderPull(state,current.value,androidx.compose.ui.Modifier)
+            // IndicatorBox translates down into its parent. A wrap-content
+            // test root can crop the pill even when its text fits perfectly.
+            Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("Pull viewport")) {
+                ReaderPull(state,current.value,Modifier.align(Alignment.TopCenter))
+            }
         }}}
+        val viewport=ui.onNodeWithTag("Pull viewport").fetchSemanticsNode().boundsInRoot
         val metrics=StringBuilder()
         val clipped=mutableListOf<String>()
         for((number,line) in bank.withIndex()) {
@@ -656,7 +667,9 @@ class FeedMemoryTest {
             // Semantics lays centered text out at the paragraph's full available
             // width even for a narrower wrap-content node. Compare widths in the
             // same coordinates and check the node itself against the visible pill.
-            val fits= !result.didOverflowHeight && abs(bounds.center.y-pill.center.y)<=1f &&
+            val fits= pill.left>=viewport.left && pill.right<=viewport.right &&
+                pill.top>=viewport.top && pill.bottom<=viewport.bottom &&
+                !result.didOverflowHeight && abs(bounds.center.y-pill.center.y)<=1f &&
                 bounds.height+1>=result.size.height && bounds.width+1>=result.size.width &&
                 bounds.left>=pill.left && bounds.right<=pill.right && bounds.top>=pill.top && bounds.bottom<=pill.bottom &&
                 (0 until result.lineCount).all { i->
