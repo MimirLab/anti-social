@@ -333,7 +333,11 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     }
     fun requestRefresh() {
         if(accounts.isEmpty()) {scope.launch {snackbar.showSnackbar("Add a subscription to check for posts.")};return}
-        if(refresh.running||state.loading||manualRefresh!=null) {
+        // The visible pill already answers a second pull. Do not queue
+        // "still checking" behind a check that may have finished by then.
+        if(manualRefresh!=null)return
+        snackbar.currentSnackbarData?.dismiss()
+        if(refresh.running||state.loading) {
             scope.launch {snackbar.showSnackbar("Still checking sources. Your loaded posts are ready to read.")}
             return
         }
@@ -535,13 +539,24 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         }}
         manualRefresh=null
         val boundaryVisible=list.layoutInfo.feedViewportItems().any {it.key=="boundary:$feedId"}
-        if(!newContent&&!(unreadBefore==0&&!filtersPending&&boundaryVisible))scope.launch {snackbar.showSnackbar(if(unreadBefore==0&&filtersPending.not())exitLine else "No new posts. $unread still unread in this batch.")}
+        if(!newContent) {
+            val finished=unreadBefore==0 && !filtersPending
+            if(finished && boundaryVisible)return@LaunchedEffect
+            val message=when {
+                finished -> FeedExitCopy.nextGoodbye()
+                filtersPending -> "Checking which posts match your filters."
+                else -> "$unread still unread in this batch."
+            }
+            scope.launch {snackbar.showSnackbar(FeedSendOff(message,finished))}
+        }
     }
-    // Caption/filter projection can settle just after the refresh callback, or
-    // the reader can scroll to the boundary while a snackbar is still visible.
-    // Keep one copy of the exit line in either case.
-    LaunchedEffect(batchFinished,visibleKeys,exitLine) {
-        if(batchFinished&&"boundary:$feedId" in visibleKeys)snackbar.currentSnackbarData?.takeIf {it.visuals.message==exitLine}?.dismiss()
+    // Reading the permanent footer or receiving a later update supersedes a
+    // temporary goodbye. Neither the nudge nor its animation owns feed state.
+    val footerVisible=batchFinished && "boundary:$feedId" in visibleKeys
+    LaunchedEffect(snackbar.currentSnackbarData,footerVisible,incoming,updating) {
+        val shown=snackbar.currentSnackbarData ?: return@LaunchedEffect
+        val note=shown.visuals as? FeedSendOff ?: return@LaunchedEffect
+        if(incoming||updating||(note.finished&&footerVisible))shown.dismiss()
     }
     val saveCheckpoint by rememberUpdatedState({if(restored&&!navigating)checkpoint();repo.scope.launch {store.flush()};Unit})
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -680,7 +695,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         }
         }
     }
-    SnackbarHost(snackbar,Modifier.align(Alignment.BottomCenter).padding(16.dp).testTag("Feed refresh feedback"))
+    FeedFeedback(snackbar,Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp,vertical=9.dp))
     }
     LaunchedEffect(filtering.revealTarget) {
         val target=filtering.revealTarget ?: return@LaunchedEffect

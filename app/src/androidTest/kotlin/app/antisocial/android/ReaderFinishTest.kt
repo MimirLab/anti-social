@@ -57,6 +57,35 @@ class ReaderFinishTest {
         } finally { ui.mainClock.autoAdvance = true }
     }
 
+    @Test fun shuffledGoodbyesFitANarrowFeedAtLargePrint() {
+        val lines=FeedExitCopy.goodbyes
+        assertTrue(lines.size >= 40)
+        val deck=RefreshCopy(kotlin.random.Random(81),lines)
+        val cycle=List(lines.size){deck.next()}
+        assertEquals(lines.size,cycle.toSet().size)
+        assertEquals(lines.toSet(),cycle.toSet())
+        assertNotEquals(cycle.last(),deck.next())
+        val note=mutableStateOf(FeedSendOff(cycle.first(),true))
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                ReaderTheme(dark = true) {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f),
+                        LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Box(Modifier.width(286.dp)) { SendOffBubble(note.value) {} }
+                    }
+                }
+            }
+        }
+        for (line in cycle) {
+            ui.runOnIdle {note.value=FeedSendOff(line,true)}
+            val result=mutableListOf<TextLayoutResult>()
+            ui.onNodeWithTag("Feed send-off line",useUnmergedTree=true).assertTextEquals(line)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {it(result)}
+            assertFalse(line,result.single().hasVisualOverflow)
+            ui.onNodeWithTag("Feed send-off").assertHasClickAction()
+        }
+    }
+
     @Test fun largePrintKeepsEveryExitLineAndBothActionsReachable() {
         val seed = mutableIntStateOf(0)
         var source = false

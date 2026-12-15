@@ -4,6 +4,8 @@ package app.antisocial.android
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -35,7 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -223,6 +229,8 @@ internal fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
     }
 }
 
+internal const val REFRESH_LINE_MS = 4_800L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ReaderPull(state: PullToRefreshState, line: String?, modifier: Modifier) {
     val refreshing = line != null
@@ -230,14 +238,28 @@ internal fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
     if (!raised && !refreshing) return
     // This composition leaves once the pill is hidden. Hold the same artwork
     // through retraction instead of flashing the pre-release instruction again.
+    val motion = motionEnabled()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var current by remember(state, line) { mutableStateOf(line) }
     var lastLine by remember(state) { mutableStateOf(line) }
-    if (line != null && line != lastLine) SideEffect { lastLine = line }
-    val caption = line ?: lastLine
+    val caption = current ?: lastLine
+    if (caption != lastLine) SideEffect { lastLine = caption }
+    // Only the pill owns this clock. Don't invalidate the feed or restart
+    // the comparison of the refreshed batch when a new line is dealt.
+    if (refreshing && motion) LaunchedEffect(state, line, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                delay(REFRESH_LINE_MS)
+                current = RefreshCopy.session.next()
+            }
+        }
+    }
     val ready by remember(state) { derivedStateOf { state.distanceFraction >= 1f } }
-    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
+    val lines = if (fontScale > 1.3f) 3 else 2
     PullToRefreshDefaults.IndicatorBox(
         state = state, isRefreshing = refreshing, containerColor = BrandInk, shape = CircleShape,
-        modifier = modifier.width((252 * fontScale).dp).height((24 + 32 * fontScale).dp)
+        modifier = modifier.width((260 * fontScale).dp).height((24 + lines * 16 * fontScale).dp)
     ) {
         // The outer box is the unshifted pull target. Track the visible pill
         // inside its translation so the label and artwork share coordinates.
@@ -254,12 +276,27 @@ internal fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
                 }
             }
             Spacer(Modifier.width(7.dp))
-            Text(caption ?: if (ready) "Let go already!" else "Pull for more",
-                modifier = Modifier.testTag("Feed refresh line"), textAlign = TextAlign.Center,
-                color = Cream, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val label = caption ?: if (ready) "Let go already!" else "Pull for more"
+            val slot = Modifier.weight(1f).fillMaxHeight().clipToBounds()
+            if (motion && caption != null) {
+                // Both paragraphs travel the same distance, even when one wraps.
+                val step = with(LocalDensity.current) { (lines * 16).sp.roundToPx() }
+                AnimatedContent(label, slot, contentAlignment = Alignment.Center, transitionSpec = {
+                    val enter = slideInVertically(tween(330)) { step } +
+                        fadeIn(tween(240, easing = LinearEasing))
+                    val leave = slideOutVertically(tween(330)) { -step } +
+                        fadeOut(tween(240, easing = LinearEasing))
+                    (enter togetherWith leave).using(null)
+                }, label = "Refresh quip") { PullCaption(it, lines) }
+            } else Box(slot, contentAlignment = Alignment.Center) { PullCaption(label, lines) }
         }
     }
+}
+
+@Composable private fun PullCaption(label: String, lines: Int) {
+    Text(label, modifier = Modifier.testTag("Feed refresh line"), textAlign = TextAlign.Center,
+        color = Cream, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp,
+        maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
 /** Likes in, plain posts out. All shapes are local and the loop has no cut. */

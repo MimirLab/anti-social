@@ -20,11 +20,15 @@ deck. Returning from Search restores All or the last source used in Following.
 Facebook is included in the default source selection; your custom selection stays
 under your control in Settings.
 
-Pull down at the newest edge to check subscriptions. A pull arrow becomes a
-prominent progress bubble while the check runs. Feed options includes Stop
-refresh and the per-account check details.
+Pull down at the newest edge to check subscriptions. While a long check runs,
+the little robot rolls through a new line every few seconds. Android’s reduced
+motion setting keeps the first line still. Feed options includes Stop refresh
+and the per-account check details.
 
-A finished batch gets one stable exit line encouraging you to leave the feed.
+When a successful check finds nothing new and you’ve read the batch, a brief
+“Slop consumed!” bubble sees you out. Tap it to dismiss it early. If the end
+of the feed is already visible, the footer handles the goodbye instead.
+A finished batch keeps one stable exit line.
 Caught up means the relevant refresh succeeded. Fetched batch finished describes
 the loaded material, with unavailable sources still visibly pending. Skipped
 unread posts and incoming updates retain their own status.

@@ -3,10 +3,10 @@ package app.antisocial.android
 
 import kotlin.random.Random
 
-/** One line per accepted refresh across all feeds. Drawing, pulling short of
- * the threshold and opening a different feed never consume a line. */
-internal class RefreshCopy(private val random: Random = Random.Default) {
-    private val deck = lines.shuffled(random).toMutableList()
+/** Draw only when a message is shown. Separate decks keep the goodbye
+ * independent of how many lines a slow check needed. */
+internal class RefreshCopy(private val random: Random = Random.Default, bank: List<String> = lines) {
+    private val deck = bank.shuffled(random).toMutableList().also { require(it.size > 1) }
     private var index = 0
 
     @Synchronized fun next(): String {
@@ -97,7 +97,63 @@ internal class RefreshCopy(private val random: Random = Random.Default) {
             "Putting people before profit…",
             "Cancelling our growth plan…",
             "Delighting zero advertisers…",
-            "Enhancing your absence…"
+            "Enhancing your absence…",
+            "Auditing the slop budget…",
+            "Asking if you’re still scrolling…",
+            "Reheating yesterday’s beef…",
+            "Rejecting cookies for sport…",
+            "Muting the main character…",
+            "Waking the unpaid intern…",
+            "Counting surviving brain cells…",
+            "Sending likes to a nice farm…",
+            "Putting the feed on a leash…",
+            "Finding the skip ad button…",
+            "Turning clicks into crickets…",
+            "Evacuating the comment section…",
+            "Cutting the feed’s allowance…",
+            "Holding a funeral for reach…",
+            "Looking for the off ramp…",
+            "Letting a streak die in peace…",
+            "Unboxing a sense of proportion…",
+            "Checking the refresh button’s pulse…",
+            "Asking the void to hold…",
+            "Draining the rage jacuzzi…",
+            "Checking for artisanal spam…",
+            "Putting a lid on the discourse…",
+            "Looking for signs of a hobby…",
+            "Releasing the captive audience…",
+            "Outsourcing drama to strangers…",
+            "Deleting a meeting about you…",
+            "Showing the door to autoplay…",
+            "Firing the retention team…",
+            "Flushing the engagement funnel…",
+            "Capping the irony supply…",
+            "Making the CEO take the bus…",
+            "Declining a free trial of panic…",
+            "Giving your thumb a union break…",
+            "Turning off the applause sign…",
+            "Telling the algorithm you moved…",
+            "Losing you as a lead…",
+            "Returning rage to sender…",
+            "Untangling parasocial ties…",
+            "Reading the room for once…",
+            "Checking under the couch…",
+            "Squeezing the last hot take…",
+            "Letting the bots debate…",
+            "Skipping the part about crypto…",
+            "Taking the bait to recycling…",
+            "Moving fast and fixing things…",
+            "Consulting the council of bots…",
+            "Turning off the outrage tap…",
+            "Bringing back the end credits…",
+            "Devaluing a blue check…",
+            "Making the scroll bar finite…",
+            "Looking busy for investors…",
+            "Refusing to go viral…",
+            "Picking a fight with autoplay…",
+            "Sending ads into hiding…",
+            "Reducing daily active humans…",
+            "Issuing a full dopamine refund…"
         )
         val session by lazy { RefreshCopy() }
     }

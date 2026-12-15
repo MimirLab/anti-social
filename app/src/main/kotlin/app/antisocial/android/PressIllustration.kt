@@ -192,3 +192,34 @@ private fun DrawScope.executive(progress: Float) {
         }
     }
 }
+
+// One happy hop, a blink and a little fizz. Nothing runs after the bubbles pop.
+@Composable internal fun GoodbyeSeal(modifier: Modifier = Modifier) {
+    val motion = motionEnabled()
+    val entry = remember(motion) { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(entry) {
+        if (motion) entry.animateTo(1f, tween(950, easing = LinearEasing))
+    }
+    Canvas(modifier) {
+        val t = entry.value
+        withTransform({ translate(center.x, center.y); scale(size.minDimension / 80, size.minDimension / 80, Offset.Zero) }) {
+            drawCircle(BrandInk, 35f, Offset.Zero)
+            val jump = sin(PI * (t * 1.6f).coerceAtMost(1f)).toFloat()
+            translate(0f, 4f - 7f * jump) {
+                rotate(-9f + 21f * jump, Offset.Zero) { face(t, Cream) }
+            }
+            spark(30f, -24f, 8f + 2f * jump, Butter)
+            spark(-28f, 23f, 6f, Coral)
+            if (t < 1f) repeat(6) { i ->
+                val f = ((t - i * .07f) / .62f).coerceIn(0f, 1f)
+                if (f > 0f && f < 1f) {
+                    val side = if (i % 2 == 0) -1f else 1f
+                    val c = Offset(side * (22f + 18f * f - i), -6f - 38f * f - (i % 3) * 6f)
+                    val radius = (3.2f + i % 3) * sin(PI * f).toFloat()
+                    drawCircle(BrandInk, radius + 1f, c)
+                    drawCircle(when (i % 3) { 0 -> Butter; 1 -> Coral; else -> Cream }, radius, c)
+                }
+            }
+        }
+    }
+}

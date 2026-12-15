@@ -628,7 +628,7 @@ class FeedMemoryTest {
     @Test fun refreshLinesShuffleWithoutRepeatsAndFitTheActualPill() {
         val bank=RefreshCopy.lines
         val deck=RefreshCopy(kotlin.random.Random(19))
-        assertTrue(bank.size>=50 && "Checking for slop…" in bank)
+        assertTrue(bank.size>=120 && "Checking for slop…" in bank)
         assertEquals(bank.size,bank.distinct().size)
         var last:String?=null
         repeat(20) {
@@ -697,6 +697,22 @@ class FeedMemoryTest {
             ui.onNodeWithTag("Feed refresh line").assertTextEquals(caption)
             ui.onNodeWithContentDescription("Refreshing feed").assertIsDisplayed()
             evidence("manual-refresh-native-progress")
+            val initialRow=top(rows.first())
+            val generation=repo.feedRefresh.value.generation
+            val seen=mutableSetOf(caption)
+            repeat(2) {
+                ui.mainClock.advanceTimeBy(REFRESH_LINE_MS)
+                ui.waitForIdle()
+                val next=ui.onNodeWithTag("Feed refresh line").assertIsDisplayed()
+                    .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    assertTrue("A long check should rotate without repetition",next in RefreshCopy.lines && seen.add(next))
+                } else assertEquals("Reduced motion keeps the first line",caption,next)
+                assertEquals(progress,ui.onNodeWithTag("Feed refresh indicator").fetchSemanticsNode().boundsInRoot)
+                assertEquals(initialRow,top(rows.first()),2f)
+                assertEquals(generation,repo.feedRefresh.value.generation)
+            }
+            evidence("manual-refresh-rotated")
             release.complete(Unit)
             ui.waitUntil(10_000){!repo.feedRefresh.value.running}
             ui.waitUntil(5_000){ui.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and hasAnyAncestor(hasTestTag("Feed refresh indicator"))).fetchSemanticsNodes().isEmpty()}
@@ -719,6 +735,45 @@ class FeedMemoryTest {
             ui.onAllNodesWithText(line.single().text).assertCountEquals(1)
             evidence("finished-batch-stable-nudge")
         }finally {release.complete(Unit);runBlocking {withTimeout(10_000){repo.feedRefresh.first {!it.running}}}}
+    }
+
+    @Test fun consecutiveSuccessfulChecksOfferDifferentDismissibleGoodbyesAboveTheSameCard() {
+        val account=follow()
+        val rows=posts(14)
+        val source=Source(Platform.X,"native-fixture","https://feed-memory-fixture.invalid")
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        fun page()=Provenance(source,System.currentTimeMillis(),source.root).let {stamp->
+            Page(rows.map {it.copy(provenance=stamp)},provenance=stamp)
+        }
+        runBlocking {
+            repo.dao.putFollow(FollowRow(account.id,account.target.platform.id,repo.gson.toJson(account)))
+            repo.store(page(),account.id,true)
+        }
+        repo.followLoader={calls.incrementAndGet();page()}
+        seed(personFeed,rows)
+        repo.feedMemory.markRead(personFeed,rows.map(repo::key))
+        val vm=model()
+        ui.runOnUiThread {vm.subscription(person);ui.activity.setContent {AntiSocialApp(vm)}}
+        waitForRow(rows.first())
+        val start=top(rows.first())
+        val seen=mutableSetOf<String>()
+        repeat(2) { index->
+            ui.onNodeWithTag("Feed pull to refresh").performTouchInput {
+                swipeDown(startY=height*.12f,endY=height*.85f,durationMillis=650)
+            }
+            ui.waitUntil(10_000){ui.onAllNodesWithTag("Feed send-off").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText("Slop consumed!",useUnmergedTree=true).assertIsDisplayed()
+            val message=ui.onNodeWithTag("Feed send-off line",useUnmergedTree=true).assertIsDisplayed()
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text
+            assertTrue(message in FeedExitCopy.goodbyes && seen.add(message))
+            assertEquals(index+1,calls.get())
+            assertEquals(start,top(rows.first()),2f)
+            evidence("caught-up-goodbye-$index")
+            if(index==0)ui.onNodeWithTag("Feed send-off").performClick()
+            else ui.mainClock.advanceTimeBy(6_000)
+            ui.waitUntil(6_000){ui.onAllNodesWithTag("Feed send-off").fetchSemanticsNodes().isEmpty()}
+        }
+        assertEquals(start,top(rows.first()),2f)
     }
 
     @Test fun aSuccessfulNativePullAtTheNewestEdgeKeepsUnreadPostsHonest() {
@@ -746,6 +801,8 @@ class FeedMemoryTest {
         assertEquals(FollowRefreshStatus.SUCCESS,repo.feedMemory.refresh.value[account.id]?.status)
         ui.waitUntil(5_000){ui.onAllNodesWithText("No new posts.",substring=true).fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("No new posts.",substring=true).assertIsDisplayed()
+        ui.onNodeWithText("Slop consumed!",useUnmergedTree=true).assertDoesNotExist()
+        ui.onNodeWithText("still unread",substring=true,useUnmergedTree=true).assertIsDisplayed()
         evidence("native-edge-pull-no-new-keeps-unread-count")
     }
 
