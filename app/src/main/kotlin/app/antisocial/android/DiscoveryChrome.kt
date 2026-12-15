@@ -135,7 +135,7 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
     val colors = MaterialTheme.colorScheme
     val options = remember { listOf(LocalEventWindow.TODAY to "Today", LocalEventWindow.WEEK to "7 days",
         LocalEventWindow.WEEKEND to "This weekend", LocalEventWindow.MONTH to "30 days") }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val largeText = LocalConfiguration.current.fontScale > 1.15f
         Column(Modifier.weight(1f).selectableGroup().readerScroll(colors.background)) {
             val rows = remember(largeText) { options.chunked(if (largeText) 2 else options.size) }
@@ -147,7 +147,7 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
                         .testTag("Event window ${window.name}").semantics { contentDescription = window.label },
                         contentAlignment = Alignment.Center) {
                         Text(label, Modifier.background(if (active) colors.secondaryContainer else Color.Transparent, CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 7.dp), maxLines = 1, fontSize = 12.sp, lineHeight = 16.sp,
+                            .padding(horizontal = 6.dp, vertical = 7.dp), maxLines = 1, fontSize = 12.sp, lineHeight = 16.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) colors.primary else colors.onSurfaceVariant)
                     }
