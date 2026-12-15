@@ -130,7 +130,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
             }else if(feed?.hasMore==false) {
                 item(key="search-end") {
                     Column(Modifier.fillMaxWidth().padding(vertical=24.dp).testTag("Search end"),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                        val finished = posts.isNotEmpty() && !feed.limited && feed.unavailable == 0 && !allFiltered && !filtersPending
+                        if (finished) PressSeal(Modifier.size(50.dp))
+                        else Icon(Icons.Rounded.Search,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         val heading=when {
                             posts.isNotEmpty()->if(feed.limited)"You've reached this search's limit"else "You're caught up"
                             accounts.isNotEmpty()->"No readable posts returned"
@@ -148,6 +150,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
                                 else->"Public profiles are shown above. Try another search for posts."
                             }
                             feed.limited->"Try another search or inspect sources for more coverage."
+                            finished->"Thank you for making this a short visit."
                             else->"Try another search to discover more."
                         }
                         Text(heading,fontSize=14.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(top=10.dp))

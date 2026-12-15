@@ -41,7 +41,7 @@ import kotlin.math.sin
 
 // Read the clock only in draw/layer lambdas. No frame should recompose a list,
 // start a request or postpone the first usable result.
-@Composable private fun motionEnabled(): Boolean {
+@Composable internal fun motionEnabled(): Boolean {
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
     return (scale?.scaleFactor ?: 1f) > 0f && ValueAnimator.areAnimatorsEnabled()
 }
@@ -198,18 +198,18 @@ private fun wave(turns: Float) = sin(turns * (2 * PI).toFloat())
     }
 }
 
-private val Coral = Color(0xFFFF897B)
-private val Cream = Color(0xFFFFFDF6)
+internal val Coral = Color(0xFFFF897B)
+internal val Cream = Color(0xFFFFFDF6)
 private val MintShade = Color(0xFF4BB287)
 
-private fun DrawScope.panel(x: Float, y: Float, w: Float, h: Float, r: Float, fill: Color, ink: Color) {
+internal fun DrawScope.panel(x: Float, y: Float, w: Float, h: Float, r: Float, fill: Color, ink: Color) {
     drawRoundRect(fill, Offset(x, y), Size(w, h), CornerRadius(r))
     drawRoundRect(ink, Offset(x, y), Size(w, h), CornerRadius(r), style = Stroke(2.2f))
 }
 
 // The same little machine peeks out of the pull gesture. Eyes track the paper
 // and a quick blink covers the change of direction.
-private fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
+internal fun DrawScope.face(t: Float, antenna: Color = BrandInk) {
     drawLine(antenna, Offset(0f, -13f), Offset(0f, -21f), 2.8f)
     drawCircle(antenna, 4.6f, Offset(0f, -22f))
     drawCircle(Coral, 2.55f, Offset(0f, -22f))

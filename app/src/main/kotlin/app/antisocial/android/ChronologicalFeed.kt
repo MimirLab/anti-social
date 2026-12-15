@@ -631,10 +631,11 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 } else if(empty)item(key="empty:$feedId") {
                     val starting=accounts.isEmpty()&&onEditRules==null
                     ReaderWelcome(
-                        emptyTitle ?: if(starting)"You’re the algorithm." else "Your public posts will appear here",
-                        emptyMessage ?: if(starting)"Choose who to follow. Read their posts in order, across platforms, without signing in."
+                        emptyTitle ?: if(starting)"We’ve promoted you to algorithm." else "Your public posts will appear here",
+                        emptyMessage ?: if(starting)"Pick who to follow. We’ll show their posts in order. No sign-in. No performance review."
                             else "Fetch public posts from your subscriptions. Your reading position stays on this device.",
-                        Modifier.padding(horizontal=10.dp,vertical=20.dp)
+                        Modifier.padding(horizontal=6.dp,vertical=18.dp),
+                        showArtwork=starting && emptyTitle==null
                     ) {
                         Button(onClick=onEditRules ?: if(accounts.isEmpty())onAdd else ({requestRefresh()}),modifier=Modifier.heightIn(min=48.dp)) {
                             Icon(if(onEditRules!=null)Icons.Rounded.Tune else if(starting)Icons.Rounded.Add else Icons.Rounded.Refresh,null,Modifier.size(20.dp))
@@ -697,9 +698,49 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     }},confirmButton={TextButton(onClick={why=null}){Text("Done")}})}
 }
 
+@Composable internal fun FinishedFeed(
+    line: String, tail: Int, earlier: Boolean, onSources: () -> Unit, onEarlier: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large, color = BrandInk, contentColor = Cream,
+        border = BorderStroke(1.dp, BrandMint.copy(alpha = .26f)),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("Feed caught up")
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("Caught up", style = MaterialTheme.typography.titleLarge, color = BrandMint)
+                    Text(line, Modifier.padding(top = 5.dp).testTag("Feed batch nudge"),
+                        fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                PressSeal(Modifier.size(62.dp))
+            }
+            val buttons = ButtonDefaults.textButtonColors(contentColor = BrandMint)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onSources, colors = buttons, contentPadding = PaddingValues(0.dp)) {
+                    Text("Source status", fontSize = 12.sp)
+                }
+                if (tail > 0 && !earlier) TextButton(onClick = onEarlier, colors = buttons,
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("Earlier posts")) {
+                    Text("Earlier posts", fontSize = 12.sp)
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+                } else if (tail > 0) Text("Earlier posts below", fontSize = 12.sp)
+            }
+        }
+    }
+}
+
 @Composable private fun FeedBoundary(caught: Boolean,pending: Int,unread: Int,incoming: Boolean,checks: Map<String,FollowRefresh>,follows: List<Follow>,tail: Int,onSources: ()->Unit,onEarlier: ()->Unit,earlier: Boolean,emptyChannel: Boolean=false,filtered: Int=0,batchFinished: Boolean=false,nudge: String="") {
     val checked=follows.mapNotNull {checks[it.id]?.lastSuccessAt}.minOrNull()
     val stamp=checked?.let {DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))}
+    // A clean send-off only after a successful check. Pending and filtered
+    // batches keep the source and review explanations below.
+    if (caught && batchFinished && pending == 0 && filtered == 0) {
+        FinishedFeed(nudge, tail, earlier, onSources, onEarlier)
+        return
+    }
     Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),modifier=Modifier.fillMaxWidth().height(160.dp).testTag(if(pending>0)"Feed pending subscriptions"else if(caught)"Feed caught up"else "Feed unread boundary")) {
         Column(Modifier.padding(16.dp)) {
             Text(when {batchFinished&&pending>0->"Fetched batch finished";pending>0->"Updates pending";incoming->"Updates are waiting";unread>0->"$unread still unread";caught&&filtered>0->"Caught up · $filtered filtered";caught->"Caught up";follows.isNotEmpty()->"Public posts not loaded";else->"End of fetched posts"},fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)

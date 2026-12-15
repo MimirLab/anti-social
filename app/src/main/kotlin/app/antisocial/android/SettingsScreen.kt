@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -140,7 +141,10 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
                 when(page) {
                     SettingsPage.SPONSORBLOCK,SettingsPage.AI,SettingsPage.CONTENT_FILTERS -> Unit
                     SettingsPage.HOME -> {
-                        item {StatusCard(if(filters.ready)"Protection is on" else "Starting protection",if(filters.ready)"Content and media requests are filtered."else filters.message,Icons.Rounded.Shield){vm.settings(SettingsPage.FILTERS)}}
+                        item {
+                            if (filters.ready) ProtectionCard { vm.settings(SettingsPage.FILTERS) }
+                            else StatusCard("Starting protection",filters.message,Icons.Rounded.Shield){vm.settings(SettingsPage.FILTERS)}
+                        }
                         item {SettingsGroup("YOUR EXPERIENCE") {
                             Destination("Feed filters","Shape feeds and search · preview every rule",Icons.Rounded.Tune,SettingsPage.CONTENT_FILTERS,vm)
                             SettingsDivider()
@@ -174,6 +178,7 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
                         }}
                         item {Column(Modifier.padding(horizontal=4.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             BrandWordmark(height=22.dp)
+                            Text("We value your time. Please spend it elsewhere.",style=MaterialTheme.typography.titleMedium)
                             Text("${BuildConfig.VERSION_NAME} · Free and open source\nBuilt with Darwin's rebuilt and expanded routing.",fontSize=12.sp,lineHeight=19.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }}
                     }
@@ -478,6 +483,27 @@ private fun readSettings(prefs: Preferences)=SettingsValues(
         Switch(checked=checked,onCheckedChange=null,enabled=enabled)
     }
 }
+@Composable private fun ProtectionCard(onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = BrandInk,
+        contentColor = Cream, border = BorderStroke(1.dp, BrandMint.copy(alpha = .26f)),
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(58.dp)) {
+                PressSeal(Modifier.matchParentSize())
+                Icon(Icons.Rounded.Shield, null, tint = BrandInk,
+                    modifier = Modifier.align(Alignment.BottomEnd).size(24.dp)
+                        .background(BrandMint, CircleShape).padding(4.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text("Protection is on", style = MaterialTheme.typography.titleMedium, color = BrandMint)
+                Text("Content and media requests are filtered.", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp))
+        }
+    }
+}
+
 @Composable private fun StatusCard(title: String,subtitle: String,icon: ImageVector,onClick: (()->Unit)?=null) {
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClick=onClick,role=Role.Button)else Modifier)) {
         Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically) {

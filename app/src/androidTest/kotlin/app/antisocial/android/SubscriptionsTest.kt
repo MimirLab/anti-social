@@ -120,6 +120,9 @@ class SubscriptionsTest {
         }
         ui.runOnIdle {model().section("follows")}
         ui.onNodeWithTag("Subscriptions list").performScrollToNode(hasText("anti social native fixture"))
+        ui.onNodeWithText("anti social native fixture").assertHasClickAction()
+        ui.onNode(hasTestTag("Subscriptions list")).performScrollToNode(hasText("Read feed"))
+        evidence("subscription-actions")
         ui.onNodeWithText("anti social native fixture").performClick()
         ui.onNodeWithTag("Combined feed").assertIsDisplayed()
         ui.waitUntil(10_000){ui.onAllNodesWithText("2 platforms · matching post").fetchSemanticsNodes().size==1}

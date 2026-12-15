@@ -64,6 +64,23 @@ class LocalDiscoveryTest {
             assertFalse("Known pauses must not enable transport",repo.tor.state.value.enabled)
         }finally {repo.localSearchConnection(false)}
     }
+    @Test fun firstLocalVisitHasOneAreaActionAndKeepsTheQueryAndDateControls() {
+        ui.runOnIdle {
+            model.localSearch.state.value.areas.forEach { model.localSearch.removeArea(it.id) }
+        }
+        for (mode in listOf("BUSINESSES", "EVENTS")) {
+            ui.onNodeWithTag("Search mode $mode").performClick()
+            ui.onAllNodesWithText("Choose an area").assertCountEquals(1)
+            ui.onNodeWithTag("Discovery query").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Search coverage and sources").assertIsDisplayed()
+            if (mode == "EVENTS") ui.onNodeWithText("This weekend").assertIsDisplayed()
+            ui.onNodeWithTag("Discovery area").assertIsDisplayed().performClick()
+            ui.onNodeWithText("Choose your area").assertIsDisplayed()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("Choose your area").fetchSemanticsNodes().isEmpty() }
+        }
+    }
+
     @Test fun nativeSearchConnectsBusinessesToSocialAccountsAndDisplaysDatedEvents() {
         val session=LocalEvent("fixture-event","Puppet storytime",LocalEventTime(area.today().plusDays(1).toString(),allDay=true),description="A family puppet workshop with practical activities.",venue=place.name,address=place.address,locality=area.name,point=area.point,urls=listOf("https://library.fixture.invalid/events/puppets"),price="Free",checkedAt=System.currentTimeMillis())
         ui.runOnIdle {model.localSearch.backend=object:LocalDiscoveryBackend {

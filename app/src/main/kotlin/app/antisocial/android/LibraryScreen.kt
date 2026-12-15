@@ -3,6 +3,11 @@ package app.antisocial.android
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -28,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,7 +139,7 @@ import kotlinx.coroutines.flow.collectLatest
                         }
                     }
                 }
-                OutlinedTextField(query,{query=it},shape=MaterialTheme.shapes.medium,
+                OutlinedTextField(query,{query=it},shape=MaterialTheme.shapes.medium,colors=readerQueryColors(),
                     label={Text(if(typing&&filter!="all")"Search "+(if(filter=="saved")"posts" else filter) else "Search your library")},
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
                     keyboardActions=KeyboardActions(onSearch={finishTyping()}),
@@ -142,7 +148,10 @@ import kotlinx.coroutines.flow.collectLatest
                         else Icon(Icons.Rounded.Search,null)
                     },trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Clear library search")}},
                     modifier=Modifier.fillMaxWidth().onFocusChanged {editing=it.hasFocus}.testTag("Library search"))
-                if(!typing)Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("all" to "All","saved" to "Posts","businesses" to "Businesses","events" to "Events","history" to "History").forEach {(value,label)->FilterChip(selected=filter==value,onClick={filter=value;if(value in setOf("history","businesses","events"))collectionId=null},label={Text(label)},modifier=Modifier.testTag("Library scope $value"))}}
+                if (!typing) LibraryScopes(filter) { value ->
+                    filter = value
+                    if (value in setOf("history", "businesses", "events")) collectionId = null
+                }
             }
             CompositionLocalProvider(LocalMentionUpdatesAllowed provides !resultsList.isScrollInProgress) {
             LazyColumn(Modifier.fillMaxSize().testTag("Library results"),state=resultsList,contentPadding=PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -162,10 +171,10 @@ import kotlinx.coroutines.flow.collectLatest
                     }
                 }
                 if(result!=null && cards.isEmpty() && page==0 && !result.hasNext)item {ReaderWelcome(
-                    if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Keep the good parts",
-                    when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events here, even if the originals later disappear."},
+                    if(query.isNotBlank())"No local matches"else if(filter=="history")"Retained reading history"else if(filter=="businesses")"Saved businesses"else if(filter=="events")"Saved events"else "Your private data center.",
+                    when {query.isNotBlank()->"Search saved posts, businesses, events and retained history.";filter=="history"&&!repo.prefs.historyFullText->"Full-text history is off. You can choose to retain the text of posts you actually read in Storage settings.";filter=="history"->"Posts you spend time reading will appear here. History expires automatically; saved copies stay until you remove them.";else->"Save posts, businesses and events on this device. For once, you get to keep the data."},
                     Modifier.padding(vertical=12.dp),
-                    showArtwork=!typing,scene=when {query.isNotBlank()->ReaderScene.SEARCH;filter=="history"->ReaderScene.HISTORY;else->ReaderScene.LIBRARY}
+                    showArtwork=!typing && query.isBlank(),scene=if(filter=="history")ReaderScene.HISTORY else ReaderScene.LIBRARY
                 ) {
                     if(filter=="history"&&!repo.prefs.historyFullText)TextButton(onClick=onStorage){Text("History settings")}
                 }}
@@ -407,4 +416,26 @@ private fun assetSummary(assets: List<SavedAssetRow>): String {
     if(assets.isEmpty())return "Text saved on this device"
     val complete=assets.count {it.status=="COMPLETE"}
     return "$complete of ${assets.size} selected attachments downloaded"+if(assets.any {it.status=="DOWNLOADING"})" · downloading"else if(assets.any {it.status=="WAITING_WIFI"})" · waiting for Wi-Fi"else if(assets.any {it.status=="QUEUED"})" · queued"else ""
+}
+
+// These are mutually exclusive sections. Keep history visible at ordinary phone
+// widths and allow the whole strip to scroll at larger type sizes.
+@Composable private fun LibraryScopes(selected: String, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scopes = remember {
+        listOf("all" to "All", "saved" to "Posts", "businesses" to "Businesses", "events" to "Events", "history" to "History")
+    }
+    Row(Modifier.fillMaxWidth().readerScroll(colors.background).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for ((key, label) in scopes) {
+            val active = selected == key
+            Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("Library scope $key")
+                .clip(CircleShape).selectable(active, role = Role.Tab, onClick = { onSelect(key) }),
+                contentAlignment = Alignment.Center) {
+                Text(label, Modifier.background(if (active) BrandMint else colors.surfaceVariant, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 9.dp), style = MaterialTheme.typography.labelMedium,
+                    color = if (active) BrandInk else colors.onSurface, maxLines = 1)
+            }
+        }
+    }
 }

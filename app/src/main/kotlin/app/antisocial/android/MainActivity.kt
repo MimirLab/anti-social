@@ -301,7 +301,8 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                         }else if(state.section=="discover")Text("Search",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f).padding(start=4.dp))
                         else Box(Modifier.weight(1f)){BrandWordmark(height=21.dp,tint=Color.White)}
                         IconButton(onClick={showConnection=true},modifier=Modifier.testTag("Connection status")) {
-                            Icon(if(tor.enabled)Icons.Rounded.Shield else Icons.Rounded.Public,if(tor.allTraffic)"Tor for all traffic"else if(tor.enabled)"Tor for search engines; content connects directly"else "Direct connection",Modifier.size(21.dp),tint=BrandMint)
+                            Icon(if(tor.enabled)Icons.Rounded.Shield else Icons.Rounded.Public,if(tor.allTraffic)"Tor for all traffic"else if(tor.enabled)"Tor for search engines; content connects directly"else "Direct connection",
+                                Modifier.size(34.dp).background(BrandMint.copy(alpha=.12f),CircleShape).padding(7.dp),tint=BrandMint)
                         }
                         if(state.section!="discover")IconButton(onClick={searchInitially=true;showSearch=true}){Icon(Icons.Rounded.Search,"Search or open a link")}
                         IconButton(onClick={vm.section("settings")}){Icon(Icons.Rounded.Settings,"Settings")}

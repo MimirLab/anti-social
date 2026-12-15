@@ -14,6 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import app.antisocial.core.*
@@ -31,7 +32,7 @@ import kotlinx.coroutines.*
     val legacyVideos by vm.repo.legacyVideoFollows.collectAsState(emptyList())
     var showLegacyVideos by remember {mutableStateOf(false)}
     LazyColumn(Modifier.fillMaxSize().testTag("Subscriptions list"),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        item {Column {Text("Subscriptions",style=MaterialTheme.typography.headlineMedium);Text("Your follows stay on this device.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp))}}
+        item {Column {Text("Subscriptions",style=MaterialTheme.typography.headlineSmall);Text("Your follows stay on this device.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=6.dp))}}
         item {Button(onClick=onAdd,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(8.dp));Text("Add a subscription")}}
         item {Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick={addingRss=true},contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f).testTag("Add ordinary RSS feed")){Icon(Icons.Rounded.RssFeed,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("RSS / Atom")}
@@ -48,8 +49,8 @@ import kotlinx.coroutines.*
             }
         }
         if(subscriptions.isEmpty())item {
-            ReaderWelcome("One follow across platforms",
-                "Add a public account to find its linked profiles and read matching posts together.",
+            ReaderWelcome("One follow. Fewer reruns.",
+                "Link public profiles across platforms to read matching posts together. Our engagement team is inconsolable.",
                 Modifier.padding(vertical=12.dp),scene=ReaderScene.SUBSCRIPTIONS)
         }
         items(subscriptions,key={it.id}) {subscription->
@@ -58,18 +59,32 @@ import kotlinx.coroutines.*
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable {vm.subscription(subscription.id)}) {
                             MentionText(subscription.name,vm.repo,subscription.accounts.first().target.platform,subscription.accounts.first().target.canonicalUrl,fontSize=19.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Text("${subscription.accounts.size} ${if(subscription.accounts.size==1)"account"else "linked accounts"} · open feed",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(top=4.dp))
+                            Row(Modifier.padding(top=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text("${subscription.accounts.size} ${if(subscription.accounts.size==1)"account"else "linked accounts"} · ",
+                                    fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Read feed",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.ChevronRight,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.primary)
+                            }
                         }
                         IconButton(onClick={managing=subscription.id}){Icon(Icons.Rounded.MoreHoriz,"Manage ${subscription.name}")}
                     }
                     Row(Modifier.padding(vertical=5.dp).readerScroll(MaterialTheme.colorScheme.surface)) {
                         subscription.accounts.distinctBy {it.target.platform}.forEach {account->IconButton(onClick={vm.open(account.target)}){PlatformMark(account.target.platform,26.dp)}}
                     }
-                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,thickness=.5.dp)
-                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        TextButton(onClick={vm.subscription(subscription.id)}){Text("Read feed")}
-                        if(subscription.accounts.any {AdjacentDiscovery.valid(it.target)})TextButton(onClick={related=subscription}){Text("Discover related")}
-                        if(subscription.accounts.any {it.target.kind==TargetKind.PROFILE})TextButton(onClick={discovering=subscription}){Text("Find linked accounts")}
+                    val adjacent = subscription.accounts.any { AdjacentDiscovery.valid(it.target) }
+                    val links = subscription.accounts.any { it.target.kind == TargetKind.PROFILE }
+                    if (adjacent || links) {
+                        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant,thickness=.5.dp)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (adjacent) FilledTonalButton(onClick = { related = subscription },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(6.dp)) {
+                                Text("Discover related", fontSize = 13.sp, textAlign = TextAlign.Center)
+                            }
+                            if (links) TextButton(onClick = { discovering = subscription },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(6.dp)) {
+                                Text("Find linked accounts", fontSize = 13.sp, textAlign = TextAlign.Center)
+                            }
+                        }
                     }
                 }
             }

@@ -89,7 +89,15 @@ internal class RefreshCopy(private val random: Random = Random.Default) {
             "Unfriending the feed…",
             "Making engagement optional…",
             "Sabotaging the scroll trap…",
-            "Checking the internet’s pulse…"
+            "Checking the internet’s pulse…",
+            "Valuing your exit…",
+            "Rebranding the off switch…",
+            "Celebrating churn…",
+            "Optimizing for goodbye…",
+            "Putting people before profit…",
+            "Cancelling our growth plan…",
+            "Delighting zero advertisers…",
+            "Enhancing your absence…"
         )
         val session by lazy { RefreshCopy() }
     }

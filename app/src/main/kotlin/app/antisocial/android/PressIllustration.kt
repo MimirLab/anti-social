@@ -1,0 +1,194 @@
+/* anti social, GPL-3.0-or-later. */
+package app.antisocial.android
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
+
+private val Butter = Color(0xFFFFDE86)
+private val Lilac = Color(0xFFB8ACFF)
+private val Pine = Color(0xFF135D4D)
+private val Midnight = Color(0xFF182633)
+
+// The little machine from the refresh gesture, on its best corporate behaviour.
+// A single bow and blink. Read the animation in draw only, never while laying out text.
+@Composable internal fun PressIllustration(scene: ReaderScene) {
+    val motion = motionEnabled()
+    val entry = remember(scene, motion) { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(entry) {
+        if (motion) entry.animateTo(1f, tween(820, easing = LinearEasing))
+    }
+    Canvas(Modifier.widthIn(max = 408.dp).fillMaxWidth().aspectRatio(3.1f).clip(RoundedCornerShape(22.dp))) {
+        withTransform({ scale(size.width / 320, size.width / 320, Offset.Zero) }) {
+            val t = entry.value
+            val nod = sin(t * PI).toFloat()
+            val night = scene == ReaderScene.FEED || scene == ReaderScene.EVENTS || scene == ReaderScene.HISTORY
+            val sky = when (scene) {
+                ReaderScene.SEARCH -> Lilac
+                ReaderScene.SUBSCRIPTIONS -> Butter
+                ReaderScene.BUSINESSES -> Color(0xFFA5DEEF)
+                ReaderScene.LIBRARY -> BrandMint
+                else -> Midnight
+            }
+            drawRect(sky, size = Size(320f, 104f))
+            val glow = if (night) Butter else Cream
+            drawCircle(glow, 67f, Offset(160f, 81f))
+            // A little screen print grain at the edges of the sun.
+            for (side in listOf(-1, 1)) {
+                repeat(5) { x ->
+                    repeat(6) { y ->
+                        drawCircle(BrandInk.copy(alpha = .22f), (x + 1) * .23f,
+                            Offset(160f + side * (39 + x * 5 + y % 2 * 2), 46f + y * 5))
+                    }
+                }
+            }
+            val glint = if (night) Cream else BrandInk
+            spark(92f, 22f, 7f + nod * 2f, glint)
+            spark(218f, 36f, 9f - nod * 3f, glint)
+            spark(232f, 21f, 3f, glint)
+            when (scene) {
+                ReaderScene.FEED -> {
+                    city()
+                    // A very unfortunate quarter for engagement.
+                    drawPath(Path().apply {
+                        moveTo(-2f, 14f); lineTo(39f, 40f); lineTo(58f, 24f); lineTo(92f, 60f)
+                        moveTo(92f, 40f); lineTo(92f, 60f); lineTo(72f, 60f)
+                    }, Coral, style = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    rotate(10f, Offset(270f, 34f)) {
+                        panel(246f, 14f, 48f, 36f, 10f, Cream, BrandInk)
+                        heart(270f, 32f)
+                    }
+                }
+                ReaderScene.SEARCH, ReaderScene.HISTORY -> {
+                    rotate(-20f, Offset(53f, 49f)) {
+                        drawCircle(Coral, 23f, Offset(53f, 49f))
+                        drawCircle(BrandInk, 23f, Offset(53f, 49f), style = Stroke(2f))
+                        drawOval(BrandInk, Offset(11f, 44f), Size(84f, 13f), style = Stroke(2f))
+                    }
+                    spark(264f, 64f, 11f, glint)
+                    drawCircle(glow, 5f, Offset(290f, 30f))
+                    spark(26f, 87f, 4f, glint)
+                }
+                ReaderScene.EVENTS, ReaderScene.BUSINESSES -> {
+                    city()
+                    if (scene == ReaderScene.EVENTS) {
+                        for (x in listOf(48f, 273f)) repeat(12) { i ->
+                            rotate(i * 30f, Offset(x, 31f)) {
+                                drawLine(if (i % 2 == 0) Coral else Butter, Offset(x, 17f),
+                                    Offset(x, if (i % 2 == 0) 8f else 12f), 3f, StrokeCap.Round)
+                            }
+                        }
+                    } else {
+                        for (x in listOf(10f, 238f)) {
+                            panel(x, 52f, 72f, 62f, 3f, Cream, BrandInk)
+                            panel(x + 9, 69f, 54f, 44f, 2f, Pine, BrandInk)
+                            repeat(6) { i ->
+                                panel(x - 3 + 13 * i, 38f, 13f, 22f, 5f, if (i % 2 == 0) Coral else Butter, BrandInk)
+                            }
+                        }
+                    }
+                }
+                ReaderScene.SUBSCRIPTIONS, ReaderScene.LIBRARY -> {
+                    for (sign in listOf(-1, 1)) {
+                        val x = 160f + 96 * sign
+                        rotate(sign * (12f + 4f * nod), Offset(x, 55f)) {
+                            panel(x - 20, 29f, 49f, 62f, 8f, BrandInk, BrandInk)
+                            panel(x - 24, 25f, 49f, 62f, 8f, Cream, BrandInk)
+                            if (scene == ReaderScene.SUBSCRIPTIONS) {
+                                drawCircle(if (sign < 0) Coral else Lilac, 15f, Offset(x, 48f))
+                                drawCircle(BrandInk, 5f, Offset(x, 44f))
+                                drawOval(BrandInk, Offset(x - 9, 51f), Size(18f, 9f))
+                            } else {
+                                drawPath(Path().apply {
+                                    moveTo(x - 10, 25f); lineTo(x + 10, 25f); lineTo(x + 10, 58f)
+                                    lineTo(x, 51f); lineTo(x - 10, 58f); close()
+                                }, if (sign < 0) Pine else BrandInk)
+                            }
+                            drawLine(BrandInk, Offset(x - 15, 70f), Offset(x + 15, 70f), 2f)
+                            drawLine(BrandInk, Offset(x - 15, 76f), Offset(x + 5, 76f), 2f)
+                        }
+                    }
+                }
+            }
+            withTransform({ translate(160f, 54f); scale(1.5f, 1.5f, Offset.Zero) }) {
+                executive(t)
+                if (scene == ReaderScene.SEARCH) {
+                    drawLine(BrandInk, Offset(27f, 11f), Offset(37f, 23f), 5f, StrokeCap.Round)
+                    drawCircle(Cream.copy(alpha = .25f), 12f, Offset(19f, 3f))
+                    drawCircle(BrandInk, 12f, Offset(19f, 3f), style = Stroke(3f))
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.city() {
+    repeat(12) { i ->
+        val x = i * 28f - 6
+        val top = 55f + ((i * 17) % 31)
+        panel(x, top, 30f, 60f, 2f, if (i % 2 == 0) Pine else BrandInk, BrandInk)
+        repeat(3) { column ->
+            repeat(4) { row ->
+                if ((row + i + column) % 3 != 0)
+                    drawRect(BrandMint, Offset(x + 5 + 8 * column, top + 6 + 10 * row), Size(4f, 5f))
+            }
+        }
+    }
+}
+
+private fun DrawScope.spark(x: Float, y: Float, radius: Float, color: Color) {
+    drawPath(Path().apply {
+        moveTo(x, y - radius)
+        quadraticTo(x, y, x + radius, y)
+        quadraticTo(x, y, x, y + radius)
+        quadraticTo(x, y, x - radius, y)
+        quadraticTo(x, y, x, y - radius)
+    }, color)
+}
+
+private fun DrawScope.heart(x: Float, y: Float) = translate(x, y) {
+    drawPath(Path().apply {
+        moveTo(0f, 11f)
+        cubicTo(-24f, -5f, -7f, -16f, 0f, -7f)
+        cubicTo(7f, -16f, 24f, -5f, 0f, 11f)
+    }, Coral)
+}
+
+private fun DrawScope.executive(progress: Float) {
+    panel(-21f, 13f, 42f, 35f, 12f, BrandInk, BrandInk)
+    drawPath(Path().apply {
+        moveTo(-13f, 14f); lineTo(13f, 14f); lineTo(0f, 33f); close()
+    }, Cream)
+    drawPath(Path().apply {
+        moveTo(-4f, 17f); lineTo(4f, 17f); lineTo(2f, 21f); lineTo(4f, 28f)
+        lineTo(0f, 34f); lineTo(-4f, 28f); lineTo(-2f, 21f); close()
+    }, Coral)
+    val bow = sin(progress * PI).toFloat()
+    translate(0f, bow * 3f) {
+        rotate(-5f + bow * 12f, Offset.Zero) { face(progress) }
+    }
+}
+
+// A small seal for completed work. Keep it still inside scrolling lists.
+@Composable internal fun PressSeal(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        withTransform({ translate(center.x, center.y); scale(size.minDimension / 80, size.minDimension / 80, Offset.Zero) }) {
+            drawCircle(Butter, 33f, Offset.Zero)
+            rotate(-10f, Offset.Zero) { face(1f) }
+            spark(31f, -25f, 8f, BrandMint)
+            spark(-30f, 23f, 6f, Coral)
+        }
+    }
+}
