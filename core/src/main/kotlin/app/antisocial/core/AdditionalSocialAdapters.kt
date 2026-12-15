@@ -1,7 +1,7 @@
 /* AntiSocial, GPL-3.0-or-later. Independently written public data readers.
  * LinkedIn JSON-LD discovery informed by RSSHub's AGPL-3.0 linkedin/posts.ts
  * and linkedin/utils.ts: https://github.com/DIYgod/RSSHub/tree/master/lib/routes/linkedin
- * Snapchat field names verified against its public __NEXT_DATA__ payload; no
+ * Snapchat field names verified against public __NEXT_DATA__ and JSON-LD; no
  * application scripts are executed. Truth shares Mastodon-shaped read requests,
  * not an assumption that its live deployment allows anonymous access.
  */
@@ -10,8 +10,13 @@ package app.antisocial.core
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import java.io.StringReader
 import java.net.URI
 import java.time.Instant
 
@@ -111,13 +116,103 @@ object AdditionalSocialParsing {
         val profile=if(!selected&&name!=null)Profile(target,text(name),text(organisation?.s("description").orEmpty()),safe(organisation?.s("logo").orEmpty()),links=listOfNotNull(safe(organisation?.s("sameAs").orEmpty())))else null
         return Page(if(profileOnly)emptyList()else posts,profile=profile,provenance=provenance,notice="Public company-page snapshot; comments, personal profiles and further pages are unavailable through this reader.")
     }
-    private fun snapchatData(payload: Payload): JsonObject {
-        val document=Jsoup.parse(payload.text,payload.finalUrl)
-        val data=runCatching {JsonParser.parseString(document.selectFirst("script#__NEXT_DATA__")?.data().orEmpty()).asJsonObject}.getOrNull() ?: fail(payload,"This source did not return structured public Snapchat data")
-        return data.at("props","pageProps").obj() ?: fail(payload,"This source did not return a public Snapchat profile")
+    // Only the top-level records describe the selected page. ItemList and
+    // nested recommendations may describe someone else's work.
+    private fun snapRecord(json:String):JsonObject?=try {
+        JsonReader(StringReader(json)).use { reader->
+            reader.strictness=Strictness.STRICT
+            reader.nestingLimit=24
+            val node=JsonParser.parseReader(reader)
+            node.obj()?.takeIf {reader.peek()==JsonToken.END_DOCUMENT && it.s("@context")=="https://schema.org"}
+        }
+    }catch(_:Exception){null}
+
+    private fun snapPath(value:String)=value.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.port==443 && it.username.isEmpty() && it.password.isEmpty() &&
+            it.host in setOf("www.snapchat.com","snapchat.com")
+    }?.pathSegments?.dropLastWhile(String::isEmpty)
+
+    private fun snapMedia(value:String)=value.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.port==443 && it.username.isEmpty() && it.password.isEmpty() &&
+            it.host.endsWith(".sc-cdn.net") && it.encodedPath!="/"
+    }?.toString()
+
+    private fun snapchatRecords(document:Document,payload:Payload,target:Target,source:Source,profileOnly:Boolean):Page {
+        val path=snapPath(target.canonicalUrl) ?: fail(payload,"Invalid Snapchat address")
+        val selected=target.kind in setOf(TargetKind.POST,TargetKind.THREAD)
+        fun owner(parts:List<String>?):String?=when {
+            parts==null -> null
+            parts.size==2 && parts.first()=="add" -> parts.last()
+            parts.size==1 && parts.first().startsWith('@') -> parts.first().drop(1)
+            else -> null
+        }?.takeIf {it.matches(Regex("[A-Za-z0-9_.-]{1,64}"))}
+        val landing=snapPath(payload.finalUrl) ?: fail(payload,"The Snapchat page changed hosts")
+        fun spotlight(parts:List<String>)=parts.size in 2..3 && parts[parts.size-2]=="spotlight" &&
+            (parts.size==2 || owner(parts.take(1))!=null)
+        val wanted=if(selected)path.lastOrNull()else null
+        val requested=if(selected) {
+            if(!spotlight(path) || !spotlight(landing) || landing.last()!=wanted)
+                fail(payload,"The requested Spotlight post changed")
+            val named=owner(path.dropLast(2))
+            val finalOwner=owner(landing.dropLast(2))
+            if(named!=null && finalOwner!=null && !named.equals(finalOwner,true))
+                fail(payload,"The Snapchat creator changed")
+            named ?: finalOwner
+        }else {
+            val named=owner(path) ?: fail(payload,"Unsupported Snapchat page")
+            if(!named.equals(owner(landing),true))fail(payload,"The Snapchat profile changed")
+            named
+        }
+        var budget=384*1024
+        val records=document.select("script[type=application/ld+json]").asSequence().take(80).mapNotNull {
+            val json=it.data()
+            if(json.length !in 1..minOf(24*1024,budget))return@mapNotNull null
+            budget-=json.length
+            snapRecord(json)
+        }.toList()
+        val provenance=Provenance(source,System.currentTimeMillis(),payload.finalUrl)
+        val profile=if(selected)null else {
+            val entity=records.singleOrNull {it.s("@type")=="ProfilePage"}?.at("mainEntity").obj()
+                ?: fail(payload,"This page did not identify a public Snapchat profile")
+            if(entity.s("@type") !in setOf("Person","Organization") ||
+                !requested.equals(owner(snapPath(entity.s("url"))),true) ||
+                entity.s("identifier","propertyID")=="Username" && !requested.equals(entity.s("identifier","value"),true))
+                fail(payload,"This page identified a different Snapchat profile")
+            val followers=entity.array("interactionStatistic").mapNotNull {it.obj()}.firstOrNull {
+                it.s("interactionType","@type")=="FollowAction"
+            }?.s("userInteractionCount")?.toLongOrNull()?.takeIf {it>=0}
+            Profile(target,entity.s("name").take(256).ifBlank {requireNotNull(requested)},entity.s("description").take(4096),
+                snapMedia(entity.s("image")),followers,entity.array("sameAs").take(12).mapNotNull {safe(it.string())})
+        }
+        val posts=if(profileOnly && profile!=null)emptyList() else records.mapNotNull {video->
+            if(video.s("@type")!="VideoObject" || video.s("encodingFormat")!="video/mp4" || video.s("isAccessibleForFree")=="false")return@mapNotNull null
+            val user=owner(snapPath(video.s("creator","url"))) ?: return@mapNotNull null
+            if(requested!=null && !user.equals(requested,true))return@mapNotNull null
+            val videoPath=snapPath(video.s("url")) ?: return@mapNotNull null
+            val id=videoPath.lastOrNull()?.takeIf {it.matches(Regex("[A-Za-z0-9_-]{1,256}"))} ?: return@mapNotNull null
+            if(videoPath!=listOf("@$user","spotlight",id) || (selected && id!=wanted) ||
+                snapPath(video.s("mainEntityOfPage","@id"))!=videoPath)return@mapNotNull null
+            val url=snapMedia(video.s("contentUrl")) ?: return@mapNotNull null
+            val published=runCatching {Instant.parse(video.s("uploadDate")).toEpochMilli()}.getOrNull()?.takeIf {it>0} ?: return@mapNotNull null
+            val canonical="https://www.snapchat.com/@$user/spotlight/$id"
+            val media=Media(url,"video",snapMedia(video.s("thumbnailUrl")),mimeType="video/mp4")
+            // Snapchat's page title and search description aren't a verbatim caption.
+            Post(key(Platform.SNAPCHAT,canonical),Platform.SNAPCHAT,canonical,
+                profile?.name ?: video.s("creator","name").take(256).ifBlank {user},"",title=video.s("name").take(512),
+                publishedAt=published,avatar=profile?.avatar ?: snapMedia(video.s("creator","image")),
+                media=listOf(media),provenance=provenance)
+        }.distinctBy {it.id}.sortedByDescending {it.publishedAt}.take(60)
+        if((selected && posts.size!=1) || (!profileOnly && posts.isEmpty()))
+            fail(payload,"This page did not return the requested dated Snapchat highlights")
+        return Page(posts,profile=profile,provenance=provenance,limitedTimeline=!selected,
+            notice="Public Spotlight snapshot with Snapchat page titles. Highlights can be old and do not cover the full timeline.")
     }
     fun snapchat(payload: Payload,target: Target,source: Source,profileOnly: Boolean=false): Page {
-        val data=snapchatData(payload)
+        val document=Jsoup.parse(payload.text,payload.finalUrl)
+        val legacy=document.selectFirst("script#__NEXT_DATA__") ?: return snapchatRecords(document,payload,target,source,profileOnly)
+        val parsed=runCatching {JsonParser.parseString(legacy.data()).asJsonObject}.getOrNull()
+            ?: fail(payload,"This source did not return structured public Snapchat data")
+        val data=parsed.at("props","pageProps").obj() ?: fail(payload,"This source did not return a public Snapchat profile")
         val selected=target.kind in setOf(TargetKind.POST,TargetKind.THREAD)
         val path=target.canonicalUrl.toHttpUrlOrNull()?.pathSegments.orEmpty().filter(String::isNotBlank)
         val wanted=if(selected)path.lastOrNull()else null

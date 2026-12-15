@@ -21,9 +21,17 @@ class ReaderRoutingLiveTest {
         val args=InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("antisocialReaderRoutingLive")=="true"&&args.getString("antisocialIsolatedFixtureDevice")=="true")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val input=File(context.filesDir,"reader-routing-live.json")
-        require(input.isFile&&input.length() in 1..32768)
-        val requests=JsonParser.parseReader(input.reader()).asJsonArray
+        // Release fixtures cannot use run-as. Only explicit synthetic public controls
+        // belong in instrumentation arguments. Keep private inputs in the internal file.
+        val supplied=args.getString("antisocialPublicControls")
+        val requests=if(supplied!=null) {
+            require(supplied.length in 1..8192)
+            JsonParser.parseString(supplied).asJsonArray
+        }else {
+            val input=File(context.filesDir,"reader-routing-live.json")
+            require(input.isFile&&input.length() in 1..32768)
+            input.reader().use {JsonParser.parseReader(it).asJsonArray}
+        }
         require(requests.size() in 1..8)
         val repo=(context.applicationContext as AntiSocialApplication).repo;repo.awaitReady()
         val before=repo.prefs.export().toString()

@@ -319,8 +319,13 @@ class SourcePool(private val gateway: NetworkGateway, private val routes: Darwin
         var last: Exception?=null
         try {
             gateway.prepare()
-            val paths=sourcesFor(target,Capability.MEDIA,originalFallback).filter {it.frontend in setOf("invidious","piped","original")&&learning.eligible(it,Capability.MEDIA,mode.tor,target)&&(it.role==SourceRole.ORIGINAL||learning.eligible(it,Capability.POST,mode.tor,target))}
-                .sortedWith(compareBy<Source> {it.role==SourceRole.ORIGINAL}.thenBy {routeTier(it,Capability.MEDIA)}.thenBy {learning.score(it,Capability.MEDIA,mode.tor)})
+            // Use the reader's cold-start priorities and learned winners for playback too.
+            // A metadata API on cooldown cannot resolve a stream for this target.
+            val paths=requestedOrder(sourcesFor(target,Capability.MEDIA,originalFallback).filter {
+                it.frontend in setOf("invidious","piped","original") &&
+                    learning.eligible(it,Capability.MEDIA,mode.tor,target) &&
+                    (it.role==SourceRole.ORIGINAL || learning.eligible(it,Capability.POST,mode.tor,target))
+            },Capability.MEDIA)
             for(tier in listOf(false,true)) {
                 val selected=paths.filter {(it.role==SourceRole.ORIGINAL)==tier}.take(if(tier)1 else 5)
                 for(batch in selected.chunked(2)) {

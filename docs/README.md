@@ -32,7 +32,7 @@ and [business and social connections](BUSINESS_SOCIAL_BRIDGES.md).
 [article validation](ARTICLE_VALIDATION.md), [article source research](ARTICLE_ROUTE_RESEARCH.md),
 [scientific full text](SCIENTIFIC_FULL_TEXT.md), and [signal discovery](SIGNAL_DISCOVERY.md).
 
-**Routing and publishers.** [Source inventory](DISCOVERY_SOURCES.md), [route scheduling](ROUTE_SCHEDULING.md),
+**Routing and publishers.** [December live checks](ROUTING_CHECK_2026_12.md), [source inventory](DISCOVERY_SOURCES.md), [route scheduling](ROUTE_SCHEDULING.md),
 [latency observations](ROUTE_LATENCY.md), [routing and refresh maintenance](ROUTING_OPTIMIZATION.md),
 and [source privacy](SOURCE_PRIVACY_REVISION.md).
 Platform notes cover [Instagram previews](INSTAGRAM_PUBLIC_PREVIEWS.md),

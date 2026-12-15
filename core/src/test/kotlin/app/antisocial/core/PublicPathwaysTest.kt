@@ -57,7 +57,8 @@ class PublicPathwaysTest {
         for(entry in pathways.entries) {
             val source=entry.source
             val reader=protocolDiscoveryAdapter(source,gateway,routes) ?: largePlatformDiscoveryAdapter(source,gateway,routes) ?: otherDiscoveryAdapter(source,gateway,routes) ?: publicFeedPathwayAdapter(source,gateway,routes)
-            assertTrue("Missing specific reader: ${source.key}",reader!=null||source.frontend in setOf("nitter","kittygram","painterest","redlib"))
+            val youtube=source.platform==Platform.YOUTUBE && source.frontend=="invidious" && pool.sourceReader(source).capabilities==Capability.entries.toSet()
+            assertTrue("Missing specific reader: ${source.key}",youtube||reader!=null||source.frontend in setOf("nitter","kittygram","painterest","redlib"))
             if(source.role==SourceRole.CACHE)assertFalse(Capability.FEED in pool.sourceReader(source).capabilities)
         }
         val covered=asset("source-discovery.json").getAsJsonArray("platforms").map {it.asJsonObject["id"].asString}.toSet()

@@ -1,5 +1,14 @@
 anti social public pathway research and native adapters — 2026-10-17
 
+December 2026 additions
+Public Invidious and Redlib instances were checked through the existing readers.
+https://docs.invidious.io/instances/
+https://github.com/redlib-org/redlib-instances/blob/main/instances.json
+https://github.com/libredirect/instances/blob/main/data.json
+Snapchat's public ProfilePage and VideoObject records inform the Spotlight reader.
+https://schema.org/ProfilePage
+https://schema.org/VideoObject
+
 anti social is GPL-3.0-or-later. Darwin remains the rebuilt routing donor; existing donor
 assets, provenance hashes and GPL notices remain intact. New Kotlin data readers
 are independently implemented contracts. No third-party server runtime, remote

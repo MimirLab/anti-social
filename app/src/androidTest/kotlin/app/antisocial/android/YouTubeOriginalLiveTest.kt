@@ -64,6 +64,64 @@ class YouTubeOriginalLiveTest {
         ui.waitForIdle();val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         File(directory,"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
+    /** The ordinary stream check may only have fetched a playlist. Require actual
+     * decoding on the same alternate with original fallback disabled. */
+    @Test fun alternateRoutePlaysNativeFramesAndAudioWithoutOriginalFallback() {
+        val args=InstrumentationRegistry.getArguments()
+        Assume.assumeTrue(args.getString("antisocialIsolatedFixtureDevice")=="true" &&
+            args.getString("antisocialLiveYouTubeAlternate")=="true")
+        runBlocking {withTimeout(30_000){repo.awaitReady()}}
+        preferences=repo.prefs.export().toString()
+        policy=repo.gateway.currentPolicy()
+        oldEvents=repo.gateway.onNetworkEvent
+        repo.prefs.intervalMinutes=0
+        repo.prefs.archiveChecks=false
+        repo.prefs.archiveRecovery=false
+        repo.prefs.originalFallback=false
+        repo.prefs.sponsorBlockEnabled=false
+        repo.prefs.videoCacheMb=0
+        repo.applyNetworkSettings()
+        val id="jNQXAC9IVRw"
+        val target=requireNotNull(YouTubeUrls.recognize(YouTubeUrls.canonical(id)))
+        val pair=runBlocking(Dispatchers.IO) {withTimeout(65_000) {
+            val stream=repo.pool.youtubePlayback(id,originalFallback=false)
+            assertEquals(SourceRole.ALTERNATE,stream.source.role)
+            val metadata=repo.pool.sourceReader(stream.source).fetch(target).posts.single()
+            assertEquals(target.canonicalUrl,metadata.canonicalUrl)
+            stream to metadata.copy(media=listOf(stream.media))
+        }}
+        val (stream,post)=pair
+        ui.runOnIdle {ui.activity.setContent {
+            MaterialTheme(colorScheme=darkColorScheme()) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                    Text(post.title)
+                    VideoCard(stream.media,post,repo)
+                }
+            }
+        }}
+        ui.waitUntil(10_000){ui.onAllNodes(hasText("Play video") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Play video").performClick()
+        try {
+            ui.waitUntil(60_000) {
+                val playing=ui.runOnIdle {
+                    val player=playerView()?.player ?: return@runOnIdle false
+                    player.currentPosition>=1000 && player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+                        player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                }
+                playing && ui.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Video ready")).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.runOnIdle {
+                val player=requireNotNull(playerView()?.player)
+                player.pause()
+                assertNull(player.playerError)
+                assertTrue("A different stream replaced the selected alternate",
+                    stream.media.url==player.currentMediaItem?.localConfiguration?.uri?.toString())
+                File(directory,"alternate-result.json").writeText(JSONObject()
+                    .put("source",stream.source.root).put("positionMs",player.currentPosition).toString())
+            }
+        }finally {screenshot("alternate-playback")}
+    }
+
     @Test fun publicOriginalMetadataAndCombinedStreamRenderNativeFramesWithAudio() {
         Assume.assumeTrue("Explicit live case: use -e antisocialLiveYouTubeOriginal true",InstrumentationRegistry.getArguments().getString("antisocialLiveYouTubeOriginal")=="true")
         runBlocking {withTimeout(30_000){repo.awaitReady()}}

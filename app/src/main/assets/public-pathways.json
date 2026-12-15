@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedOn": "2026-10-24",
+  "reviewedOn": "2026-12-14",
   "donor": "Darwin",
   "policy": "Alternate live paths, optional accountless originals, then independent historical recovery. All networking through NetworkGateway; health is learned from content, never bundled.",
   "sourceInventory": "source-discovery.json",
@@ -600,6 +600,54 @@
         "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
       ],
       "limitations": "Maintainer-listed public deployment of an existing Darwin reader format. Sample was unavailable, blocked, timed out or target-missing on the audit connection. Candidate only; normal failure backoff and TLS checks apply."
+    },
+    {
+      "platform": "youtube",
+      "frontend": "invidious",
+      "root": "https://yt.chocolatemoo53.com",
+      "role": "ALTERNATE",
+      "scope": "static",
+      "priority": -6,
+      "fallbackOnly": false,
+      "enabled": true,
+      "initialHealth": "UNKNOWN",
+      "sourceReferences": [
+        "https://docs.invidious.io/instances/",
+        "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
+      ],
+      "limitations": "Two public video IDs and stream samples, one channel, one comment page and one search checked. Availability and formats vary by video. Playback still requires a successful stream sample."
+    },
+    {
+      "platform": "reddit",
+      "frontend": "redlib",
+      "root": "https://redlib.utilibre.org",
+      "role": "ALTERNATE",
+      "scope": "static",
+      "priority": -6,
+      "fallbackOnly": false,
+      "enabled": true,
+      "initialHealth": "UNKNOWN",
+      "sourceReferences": [
+        "https://github.com/redlib-org/redlib-instances/blob/main/instances.json",
+        "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
+      ],
+      "limitations": "Two public communities and a search checked. A continuation delivered additional posts on one community. Pinned posts can precede newer posts."
+    },
+    {
+      "platform": "reddit",
+      "frontend": "redlib",
+      "root": "https://redlib.hbubli.cc",
+      "role": "ALTERNATE",
+      "scope": "static",
+      "priority": -3,
+      "fallbackOnly": false,
+      "enabled": true,
+      "initialHealth": "UNKNOWN",
+      "sourceReferences": [
+        "https://github.com/redlib-org/redlib-instances/blob/main/instances.json",
+        "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
+      ],
+      "limitations": "Two public communities and a search checked. The sampled feeds had no continuation. A feed head cannot establish complete history."
     },
     {
       "platform": "reddit",

@@ -13,7 +13,7 @@ fun main()=runBlocking {
     val evidence=File(System.getProperty("antisocial.evidenceRoot")).apply {mkdirs()}
     val gson=GsonBuilder().setPrettyPrinting().create();val results=mutableListOf<Map<String,Any?>>()
     NativeFilter.restore(loader.getResourceAsStream("/network-rules.compiled")!!.use {it.readBytes()}).use {filter->
-        val gateway=NetworkGateway(cleaner,filter);val pool=SourcePool(gateway,routes)
+        val gateway=NetworkGateway(cleaner,filter);val pool=SourcePool(gateway,routes,PublicPathways(asset("public-pathways.json")))
         val mode=System.getProperty("antisocial.youtubeAuditMode","all")
         suspend fun check(name: String,read: suspend (MutableMap<String,Any?>)->Unit) {
             val row=linkedMapOf<String,Any?>("case" to name);val started=System.nanoTime()
