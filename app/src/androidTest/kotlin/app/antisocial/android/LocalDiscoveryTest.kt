@@ -241,7 +241,9 @@ class LocalDiscoveryTest {
         val calendar="https://arts.fixture.invalid/events"
         ui.runOnIdle {
             model.localSearch.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
-                override suspend fun discover(query:LocalDiscoveryQuery)=listOf(LocalWebHit(calendar,"Arts events"))
+                override suspend fun discover(query:LocalDiscoveryQuery,onHits:suspend(List<LocalWebHit>)->Unit) {
+                    onHits(listOf(LocalWebHit(calendar,"Arts events")))
+                }
                 override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
                     requests+=query.window
                     return LocalExtraction(events=listOf(session,later))
