@@ -256,6 +256,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
     LaunchedEffect(state.platform){if(ReaderScope.isFeedSource(state.platform)&&state.platform !in selected){selected=selected+state.platform;repo.prefs.selected=selected;repo.routeHeartbeat.changed()}}
     var showFollow by remember {mutableStateOf(false)}
     var showSearch by remember {mutableStateOf(false)}
+    var discoveryPanel by rememberSaveable(state.section) { mutableStateOf<DiscoveryPanel?>(null) }
     var showConnection by rememberSaveable {mutableStateOf(false)}
     var showChannels by remember {mutableStateOf(false)}
     var showFeedChooser by remember {mutableStateOf(false)}
@@ -298,7 +299,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                                 Text(activeChannel?.name ?: "Following",style=MaterialTheme.typography.headlineSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))
                                 Icon(Icons.Rounded.ExpandMore,"Choose feed",Modifier.padding(start=4.dp).size(23.dp),tint=BrandMint)
                             }
-                        }else if(state.section=="discover")Text("Search",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f).padding(start=4.dp))
+                        }else if(state.section=="discover") DiscoveryHeading(vm.localSearch) { discoveryPanel = it }
                         else Box(Modifier.weight(1f)){BrandWordmark(height=21.dp,tint=Color.White)}
                         IconButton(onClick={showConnection=true},modifier=Modifier.testTag("Connection status")) {
                             Icon(if(tor.enabled)Icons.Rounded.Shield else Icons.Rounded.Public,if(tor.allTraffic)"Tor for all traffic"else if(tor.enabled)"Tor for search engines; content connects directly"else "Direct connection",
@@ -348,7 +349,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                 when(state.section) {
                     "settings"->SettingsScreen(vm,selected,{selected=it;repo.prefs.selected=it;repo.routeHeartbeat.changed();if(state.platform !in it&&it.isNotEmpty()){repo.prefs.activePlatform=it.first();vm.screen.value=vm.screen.value.copy(platform=it.first())};settingsRevision++},{settingsRevision++})
                     "follows"->SubscriptionsScreen(vm,follows){showFollow=true}
-                    "discover"->LocalDiscoveryScreen(vm)
+                    "discover" -> LocalDiscoveryScreen(vm, discoveryPanel) { discoveryPanel = it }
                     "image-search"->ImageSearchScreen(vm,savedKeys)
                     "subscription"->if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
                     "saved"->LibraryScreen(repo,onOpenOriginal={post->vm.open(repo.postTarget(post) ?: Target(post.platform,TargetKind.POST,post.id,post.canonicalUrl))},onStorage={vm.settings(SettingsPage.STORAGE)},onOpenLink=vm::openLink,onReadLink=vm.articles::open,onReadEvent=vm.articles::open)

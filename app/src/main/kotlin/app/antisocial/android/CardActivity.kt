@@ -40,7 +40,7 @@ private enum class CardPhase(val caption: String, val working: Boolean = false) 
     AVAILABLE("New details"), PAUSED("Paused")
 }
 
-@Composable internal fun CardActivity(work:CardWork,keys:Set<String>,tag:String,compact:Boolean=false,discoveryPending:Boolean=false,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null) {
+@Composable internal fun CardActivity(work:CardWork,keys:Set<String>,tag:String,compact:Boolean=false,discoveryPending:Boolean=false,onShowUpdate:(()->Unit)?=null,comparisonPause:VideoComparisonPause?=null,local:Boolean=false) {
     // A reused slot must not render the previous owner's tasks, even for one frame.
     val tasks=key(work,keys) {
         val flow=remember {work.activity(keys)}
@@ -62,16 +62,21 @@ private enum class CardPhase(val caption: String, val working: Boolean = false) 
     // Changing the set of editions needn't restart an animation on the same
     // card. Changing owners or revealing an actionable state must be immediate.
     key(work,tag,updateReady,phase==CardPhase.PAUSED) {
-        val shown=settledStatus(phase, if (busy) 140L else 450L)
+        // Local cards share a terminal transition with the results header.
+        val shown=if(local && !phase.working) phase else settledStatus(phase, if (busy) 140L else 450L)
         // A fixed footprint avoids changing card geometry when status changes.
         Row(Modifier.width(88.dp).heightIn(min=if(compact)22.dp else 44.dp).testTag("Card activity $tag")
-            .background(if(updateReady)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+            .background(when {
+                updateReady -> MaterialTheme.colorScheme.secondaryContainer
+                local -> androidx.compose.ui.graphics.Color.Transparent
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }, CircleShape)
             .semantics {stateDescription=if(updateReady)"New details ready"else label.removeSuffix("…")}
             .clickable(role=Role.Button,onClickLabel=if(updateReady)"Review captured details"else "Inspect card activity"){inspectedPause=comparisonPause;details=true},
             horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
             // Only the parent announces state. Never announce two labels mid-roll.
             Row(Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(start=8.dp),
-                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp, if(local) Alignment.End else Alignment.Start)) {
                 when {
                     updateReady -> Icon(Icons.Rounded.ExpandMore,null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.primary)
                     shown==CardPhase.PAUSED ->

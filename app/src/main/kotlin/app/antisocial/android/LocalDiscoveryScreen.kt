@@ -37,13 +37,11 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun LocalDiscoveryScreen(vm:AntiSocialViewModel) {
+@Composable internal fun LocalDiscoveryScreen(vm:AntiSocialViewModel, panel:DiscoveryPanel?, showPanel:(DiscoveryPanel?)->Unit) {
     val controller=vm.localSearch;val state by controller.state.collectAsState();val context=LocalContext.current
     val focus=LocalFocusManager.current;val scope=rememberCoroutineScope()
     LaunchedEffect(controller){if(controller.state.value.savedOnly)controller.saved(false)}
     DisposableEffect(controller){onDispose {controller.stop();vm.repo.localSearchConnection(false)}}
-    var chooseArea by rememberSaveable {mutableStateOf(false)}
-    var showCoverage by rememberSaveable {mutableStateOf(false)}
     var selectedPlatform by remember {mutableStateOf(vm.repo.prefs.activePlatform)}
     var business by remember {mutableStateOf<LocalBusiness?>(null)}
     var event by remember {mutableStateOf<LocalEvent?>(null)}
@@ -58,26 +56,13 @@ import java.time.format.DateTimeFormatter
         focus.clearFocus()
         if(state.mode==LocalSearchMode.POSTS) {
             val text=state.text.trim();if(text.isNotBlank()){if(text.startsWith("https://",true)||text.startsWith("http://",true))vm.openLink(text)else vm.open(vm.repo.routes.search(selectedPlatform,text),true)}
-        }else if(state.area==null&&!state.savedOnly)chooseArea=true else controller.search()
+        }else if(state.area==null&&!state.savedOnly)showPanel(DiscoveryPanel.SEARCH_IN_AREA) else controller.search()
     }
     Column(Modifier.fillMaxSize().testTag("Discovery screen")) {
-        val localIntro = state.mode != LocalSearchMode.POSTS && state.area == null && !state.savedOnly
-        Column(Modifier.padding(horizontal=16.dp).padding(top=if(localIntro)10.dp else 14.dp,
-            bottom=if(localIntro)0.dp else 14.dp),verticalArrangement=Arrangement.spacedBy(if(localIntro)6.dp else 10.dp)) {
-            val colors=MaterialTheme.colorScheme
-            Row(Modifier.fillMaxWidth().selectableGroup()
-                .background(colors.surfaceContainerHighest, RoundedCornerShape(18.dp)).padding(3.dp)
-                .selectionTrack(state.mode.ordinal, List(LocalSearchMode.entries.size) { 1f }, colors.surface, 15.dp)) {
-                for(mode in LocalSearchMode.entries) {
-                    val active=state.mode==mode
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
-                        .selectable(selected=active,role=Role.Tab,onClick={controller.mode(mode)})
-                        .testTag("Search mode ${mode.name}").heightIn(min=44.dp),contentAlignment=Alignment.Center) {
-                        Text(mode.name.lowercase().replaceFirstChar(Char::titlecase),style=MaterialTheme.typography.labelLarge,
-                            color=if(active)colors.primary else colors.onSurfaceVariant)
-                    }
-                }
-            }
+        DiscoveryModes(state.mode) { mode -> focus.clearFocus(); controller.mode(mode) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val colors = MaterialTheme.colorScheme
             if(state.mode==LocalSearchMode.POSTS) {
                 val sites=vm.repo.prefs.selected.filter(ReaderScope::isFeedSource)
                 val siteList=rememberLazyListState(initialFirstVisibleItemIndex=sites.indexOf(selectedPlatform).coerceAtLeast(0))
@@ -94,50 +79,16 @@ import java.time.format.DateTimeFormatter
                         }
                     }
                 }
-            }else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                if (localIntro) {
-                    FilledTonalButton(onClick={chooseArea=true},
-                        modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("Discovery area")) {
-                        Icon(Icons.Rounded.LocationOn, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Choose an area")
-                        Spacer(Modifier.weight(1f))
-                        Icon(Icons.Rounded.ExpandMore,null,Modifier.size(19.dp))
-                    }
-                } else {
-                    val area = state.area
-                    AssistChip(enabled=!state.savedOnly,onClick={chooseArea=true},label={
-                        if (!state.savedOnly && area != null) Column(Modifier.padding(vertical=3.dp)) {
-                            Text(area.name,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(state.unit.radius(area.radiusKm),fontSize=11.sp)
-                        } else Text("All saved areas",maxLines=1)
-                    },leadingIcon={Icon(Icons.Rounded.LocationOn,null,Modifier.size(17.dp))},
-                        modifier=Modifier.weight(1f,false).testTag("Discovery area"))
-                }
-                IconButton(onClick={showCoverage=true}){Icon(Icons.Rounded.Info,"Search coverage and sources")}
             }
-            OutlinedTextField(state.text,controller::text,shape=MaterialTheme.shapes.medium,colors=readerQueryColors(),label={Text(when(state.mode){LocalSearchMode.POSTS->"Search posts or paste a link";LocalSearchMode.BUSINESSES->"Name, service or interest";LocalSearchMode.EVENTS->"What would you like to do?"})},singleLine=true,
-                keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}),
-                trailingIcon={
-                    FilledIconButton(onClick={submit()},modifier=Modifier.padding(end=4.dp).testTag("Run discovery search")) {
-                        Icon(Icons.Rounded.Search,"Search",Modifier.size(21.dp))
-                    }
-                },modifier=Modifier.fillMaxWidth().testTag("Discovery query"))
-            if(state.mode==LocalSearchMode.EVENTS&&!state.savedOnly)LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(LocalEventWindow.entries){window->FilterChip(selected=state.window==window,onClick={controller.window(window)},label={Text(window.label)})}
-                item {FilterChip(selected=state.freeOnly,onClick={controller.free(!state.freeOnly)},label={Text("Free")})}
+            val hint = when (state.mode) {
+                LocalSearchMode.POSTS -> "Search posts or paste a link"
+                LocalSearchMode.BUSINESSES -> "Name, service or cuisine"
+                LocalSearchMode.EVENTS -> "What would you like to do?"
             }
+            DiscoveryQuery(state.text, hint, controller::text, ::submit)
         }
-        if(state.mode!=LocalSearchMode.POSTS&&state.area!=null)Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=20.dp).testTag("Local search progress"),verticalAlignment=Alignment.CenterVertically) {
-            val busy=state.loading||state.enriching
-            ReaderActivityMark(busy,Modifier.size(18.dp).then(if(state.enriching)Modifier.testTag("Enriching discovery details")else Modifier))
-            val phase=when(state.phase){LocalSearchPhase.FINDING->"Finding public information…";LocalSearchPhase.ENRICHING->"Adding details…";LocalSearchPhase.COMPLETE->"Search complete";LocalSearchPhase.STOPPED->"Search stopped";LocalSearchPhase.IDLE->"Ready to search"}
-            ReaderStatusLabel(phase,Modifier.weight(1f).padding(start=8.dp)) {
-                Text(it,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if(busy)TextButton(onClick=controller::stop){Text("Stop")}
-        }
-        state.message?.let {Text(it,Modifier.padding(horizontal=20.dp,vertical=8.dp).testTag("Discovery status"),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        if (state.mode == LocalSearchMode.EVENTS && !state.savedOnly) LocalDateControls(state, controller)
+        if (state.mode != LocalSearchMode.POSTS && state.area != null) LocalResultStatus(state, controller::stop)
         val resultList=key(state.mode,state.area?.id,state.text,state.window,state.freeOnly,state.savedOnly){rememberLazyListState()}
         when(state.mode) {
             LocalSearchMode.POSTS->ReaderWelcome(
@@ -146,64 +97,49 @@ import java.time.format.DateTimeFormatter
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),
                 scene=ReaderScene.SEARCH
             )
-            else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=20.dp,end=20.dp,top=8.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=4.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                state.message?.let { message -> item {
+                    Text(message, Modifier.padding(horizontal=4.dp,vertical=8.dp).testTag("Discovery status"),
+                        style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                } }
                 if((state.mode==LocalSearchMode.BUSINESSES&&state.businesses.isEmpty())||
                     (state.mode==LocalSearchMode.EVENTS&&state.events.isEmpty()))item {
-                    val events=state.mode==LocalSearchMode.EVENTS
-                    if(state.loading && !state.savedOnly && state.area!=null) {
-                        ReaderWait(if(events)"Touching grass. Soon." else "Shopping local. Digitally.",
-                            "Checking local sources for ${if(events) "events" else "businesses"}…")
-                        return@item
-                    }
-                    val title=when {
-                        state.savedOnly -> "Your saved discoveries"
-                        state.area==null -> if(events)"Introducing Outside™" else "Shop outside the feed."
-                        state.phase==LocalSearchPhase.COMPLETE -> "No matches in this area"
-                        events -> "Find a local event"
-                        else -> "Explore this area"
-                    }
-                    val help=when {
-                        state.savedOnly -> "Saved places and events stay here until you remove them."
-                        state.area==null -> if(events)"Pick an area to find local events. No background location tracking."
-                            else "Pick an area to find local businesses. No background location tracking."
-                        events -> "Try a topic like live music, or change the dates or search area."
-                        else -> "Try a name, a service or a type of food, or change the search area."
-                    }
-                    ReaderWelcome(title, help,
-                        scene=if(events) ReaderScene.EVENTS else ReaderScene.BUSINESSES,
-                        showArtwork=localIntro,
-                        action=if(localIntro || state.savedOnly || state.loading) null else ({
-                            Button(onClick={submit()},modifier=Modifier.heightIn(min=48.dp)) {
-                                Text(if(events)"Find events"else "Find businesses")
-                            }
-                        })
-                    )
+                    DiscoveryStart(state, onSearch = ::submit, onArea = {
+                        focus.clearFocus()
+                        showPanel(if (state.text.isBlank()) DiscoveryPanel.AREA else DiscoveryPanel.SEARCH_IN_AREA)
+                    },
+                        onExample = { topic -> controller.text(topic); submit() })
                 }
                 if(state.mode==LocalSearchMode.BUSINESSES)items(state.groups,key={it.id}) {group->val place=group.primary
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
                     BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial=vm::openLink,locations=group.locations.size,label=group.title,
-                        activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,discoveryPending=state.loading||state.enriching)})}
-                if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,discoveryPending=state.loading||state.enriching)})}
+                        activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,local=true,discoveryPending=state.loading||state.enriching)})}
+                if(state.mode==LocalSearchMode.EVENTS)items(state.events,key={it.id}) {session->EventCard(session,state.area,session.id in state.saved,unknowns=state.eventUnknowns[session.id].orEmpty(),onOpen={event=session},onSave={controller.save(session)},activity={CardActivity(vm.repo.cardWork,eventWorkKeys(session),session.id,local=true,discoveryPending=state.loading||state.enriching)})}
                 if(state.mode==LocalSearchMode.EVENTS&&state.announcements.isNotEmpty()) {
                     item {TextButton(onClick={showPossible=!showPossible},modifier=Modifier.testTag("Possible events toggle")){Icon(if(showPossible)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null);Text("Possible events · ${state.announcements.size}")}}
                     if(showPossible)items(state.announcements,key={"possible:"+it.id}) {item->OutlinedCard(onClick={candidate=item},modifier=Modifier.fillMaxWidth().testTag("Possible event ${item.id}")) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(item.title,fontWeight=FontWeight.SemiBold);Text(item.missing.joinToString(" · "),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
                 }
                 if(state.more&&!state.loading&&!state.enriching&&!state.savedOnly)item {TextButton(onClick={controller.search(more=true)},modifier=Modifier.fillMaxWidth()){Text("Check more public sources")}}
-                if(state.coverage.isNotEmpty()&&!state.loading)item {TextButton(onClick={showCoverage=true}){Text("Source details",fontSize=12.sp)}}
+                if(state.coverage.isNotEmpty()&&!state.loading)item {TextButton(onClick={showPanel(DiscoveryPanel.COVERAGE)}){Text("Source details",fontSize=12.sp)}}
                 if(state.businesses.isNotEmpty()||state.events.isNotEmpty())item {Text("Public records can be incomplete or out of date. Check the linked source before travelling.",fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             }
         }
     }
-    if(chooseArea)AreaPicker(controller,onClose={chooseArea=false},onImport={importer.launch("application/*")})
-    if(showCoverage)ModalBottomSheet(onDismissRequest={showCoverage=false}) {Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    if (panel == DiscoveryPanel.AREA || panel == DiscoveryPanel.SEARCH_IN_AREA) AreaPicker(controller,
+        onClose = { showPanel(null) }, onImport = { importer.launch("application/*") },
+        onSelected = {
+            showPanel(null)
+            if (panel == DiscoveryPanel.SEARCH_IN_AREA) controller.search()
+        })
+    if(panel==DiscoveryPanel.COVERAGE)ModalBottomSheet(onDismissRequest={showPanel(null)}) {Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text("Public sources",style=MaterialTheme.typography.headlineSmall)
         Text("Directories connect places to their websites and social accounts. We read public calendars and structured page information, then keep the discoveries locally. A reachable page does not guarantee readable content.")
         Text("Place records: Overture Maps via Fused; © OpenStreetMap contributors via Overpass and Photon (ODbL); published AllThePlaces brand data (CC0). Area names: GeoNames via Open-Meteo. Regional lookup and search requests travel through Tor. Private.coffee’s provider privacy policy is available at overpass.private.coffee. Selected websites follow your reading connection settings.",fontSize=13.sp)
         Text("Each search checks a small batch and reuses recent discoveries. Name and category searches cover your chosen radius. Precise results connect to nearby identity records; publisher pages fill the missing details. Incomplete announcements stay under Possible events until their date and venue can be established.",fontSize=13.sp)
         Text("${state.checked} public pages checked in this search",fontWeight=FontWeight.SemiBold)
-        if(state.enriching)TextButton(onClick={controller.stop();showCoverage=false}){Text("Pause background details")}
+        if(state.enriching)TextButton(onClick={controller.stop();showPanel(null)}){Text("Pause background details")}
         state.coverage.forEach {Text(it,fontSize=12.sp)}
-        TextButton(onClick={showCoverage=false;controller.search(force=true)}){Text("Refresh public sources")}
+        TextButton(onClick={showPanel(null);controller.search(force=true)}){Text("Refresh public sources")}
         Spacer(Modifier.height(24.dp))
     }}
     LaunchedEffect(business?.id){business?.let {controller.menu(it)} ?: controller.stopMenu()}
@@ -212,12 +148,12 @@ import java.time.format.DateTimeFormatter
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
         BusinessDetails(value,state.area,state.unit,value.id in state.saved,menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
             onSocial={business=null;vm.openLink(it)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
-            activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,discoveryPending=state.loading||state.enriching)})
+            activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
     event?.let {selected->
         val value=state.events.firstOrNull {it.id==selected.id} ?: state.events.firstOrNull {LocalDiscoveryMerge.sameEvent(selected,it)} ?: selected
         EventDetails(value,state.area,state.text,onDismiss={event=null},saved=value.id in state.saved,onSave={controller.save(value)},onRead={url->event=null;if(vm.repo.routes.recognize(url)!=null)vm.openLink(url)else vm.articles.open(url,value)},onImage={url,source->flyer=url to source},repo=vm.repo,
-            activity={CardActivity(vm.repo.cardWork,eventWorkKeys(value),value.id,discoveryPending=state.loading||state.enriching)})
+            activity={CardActivity(vm.repo.cardWork,eventWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
     candidate?.let {value->LocalDetailSheet(onDismiss={candidate=null}) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text(value.title,style=MaterialTheme.typography.headlineSmall)
@@ -232,28 +168,7 @@ import java.time.format.DateTimeFormatter
     importError?.let {error->AlertDialog(onDismissRequest={importError=null},text={Text(error)},confirmButton={TextButton(onClick={importError=null}){Text("Close")}})}
 }
 
-@Composable internal fun BusinessCard(place:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,onOpen:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,activity:(@Composable ()->Unit)?=null,locations:Int=1,label:String=place.name) {
-    val locale=LocalConfiguration.current.locales[0]
-    OutlinedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Business ${place.id}"),shape=MaterialTheme.shapes.medium,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text(label,fontSize=19.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.4).sp);if(place.category.isNotBlank())Text(LocalBusinessContact.category(place.category),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved $label"else "Save $label")}}
-        if(locations>1)Text("$locations nearby locations",fontSize=13.sp,color=MaterialTheme.colorScheme.primary)
-        else if(place.address.isNotBlank())Text(place.address,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-        area?.let {a->place.point?.let {p->Text(unit.away(a.point.distanceKm(p),locale),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
-        Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){SocialAccounts(place.socials,onSocial)};activity?.invoke()}
-    }}
-}
-@Composable internal fun EventCard(event:LocalEvent,area:LocalArea?,saved:Boolean,unknowns:List<String> = emptyList(),onOpen:()->Unit,onSave:()->Unit,activity:(@Composable ()->Unit)?=null) {
-    OutlinedCard(onClick=onOpen,modifier=Modifier.fillMaxWidth().testTag("Event ${event.id}"),shape=MaterialTheme.shapes.medium,border=BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surface)) {Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {Text(eventTime(event,area),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=13.sp,color=MaterialTheme.colorScheme.primary);IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved ${event.title}"else "Save ${event.title}")}}
-        Text(event.title,fontSize=19.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.4).sp)
-        if(unknowns.isNotEmpty())Text(unknowns.joinToString(" · "),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        if(event.status!="scheduled")Text(event.status.replaceFirstChar(Char::titlecase),color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.SemiBold)
-        Text(listOf(event.venue,event.locality,event.price).filter(String::isNotBlank).distinct().joinToString(" · "),fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-        if(event.description.isNotBlank())Text(event.description,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
-        activity?.let {Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){it()}}
-    }}
-}
-@Composable private fun SocialAccounts(urls:List<String>,onOpen:(String)->Unit) {
+@Composable internal fun SocialAccounts(urls:List<String>,onOpen:(String)->Unit) {
     val accounts=urls.mapNotNull {url->SocialLinkHosts.platform(url)?.takeIf(ReaderScope::isFeedSource)?.let {it to url}}.distinctBy {it.second.trimEnd('/')}.take(8)
     if(accounts.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)) {accounts.forEach {(platform,url)->IconButton(onClick={onOpen(url)}){PlatformMark(platform,25.dp,"Open ${platform.label} account")}}}
 }
@@ -274,14 +189,15 @@ import java.time.format.DateTimeFormatter
         try {context.startActivity(android.content.Intent(action,android.net.Uri.parse(uri)))}
         catch(_:android.content.ActivityNotFoundException){android.widget.Toast.makeText(context,"No app is available for this contact action",android.widget.Toast.LENGTH_SHORT).show()}
     }
-    LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).testTag("Business details"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment=Alignment.Top) {
+    LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).testTag("Business details"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            ShopStamp()
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(value.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold)
+                Text(value.name,style=MaterialTheme.typography.titleLarge)
                 val subtitle=listOf(LocalBusinessContact.category(value.category).takeUnless {it in setOf("Local Business","Organization","Place")}.orEmpty(),area?.let {a->value.point?.let {unit.away(a.point.distanceKm(it))}}.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
                 if(subtitle.isNotBlank())Text(subtitle,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick=onSave){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"Remove saved copy"else "Save local copy")}
+            DiscoveryBookmark(saved, if(saved) "Remove saved copy" else "Save local copy", onSave)
         }
         if(locations.size>1&&onLocation!=null) {
             TextButton(onClick={chooseLocation=!chooseLocation;locationCount=12},modifier=Modifier.testTag("Choose business location")){Icon(Icons.Rounded.LocationOn,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("${locations.size} nearby locations");Icon(if(chooseLocation)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)}
@@ -297,7 +213,7 @@ import java.time.format.DateTimeFormatter
             Text("Selected location",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(value.status.isNotBlank())Text(value.status,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainerLow) {Column {
+        Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface) {Column {
             if(value.address.isNotBlank())BusinessContactRow(Icons.Rounded.LocationOn,"Address",value.address)
             value.phones.distinctBy {LocalBusinessContact.phoneKey(it) ?: it}.take(3).forEach {phone->val dial=LocalBusinessContact.phone(phone)
                 BusinessContactRow(Icons.Rounded.Call,"Phone",LocalBusinessContact.displayPhone(phone,area?.countryCode),if(dial==null)null else ({contact(android.content.Intent.ACTION_DIAL,"tel:$dial")}))}
@@ -341,8 +257,8 @@ import java.time.format.DateTimeFormatter
     }}
 }
 @Composable private fun BusinessContactRow(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,value:String,onClick:(()->Unit)?=null) {
-    Row(Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClickLabel="$label: $value",onClick=onClick)else Modifier).padding(16.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
-        Icon(icon,null,Modifier.size(21.dp),tint=MaterialTheme.colorScheme.primary)
+    Row(Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClickLabel="$label: $value",onClick=onClick)else Modifier).padding(horizontal=14.dp,vertical=11.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Icon(icon,null,Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(13.dp)).padding(8.dp),tint=MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,style=MaterialTheme.typography.bodyLarge,color=if(onClick!=null)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)}
         if(onClick!=null)Icon(Icons.Rounded.ChevronRight,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -361,19 +277,22 @@ import java.time.format.DateTimeFormatter
         if(available==null||status?.state !in setOf(LocalLinkState.UNAVAILABLE,LocalLinkState.CHECKING))TextButton(onClick={onOpen(status?.destination ?: source.url)}){Text(IdentityDisplay.domain(source.url)+(if(available!=null&&status?.state!=LocalLinkState.AVAILABLE)" · open source"else ""),maxLines=1,overflow=TextOverflow.Ellipsis)}
     }}
 }
-internal fun eventTime(event:LocalEvent,area:LocalArea?):String {
+internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):String {
     val zone=area?.zoneId ?: event.start.zoneId
     val currentYear=LocalDate.now(ZoneId.of(zone ?: "UTC")).year
-    fun date(day:LocalDate)=day.format(DateTimeFormatter.ofPattern(if(day.year==currentYear)"EEE, d MMM"else "EEE, d MMM uuuu"))
+    fun date(day:LocalDate,first:Boolean=false):String {
+        val pattern=if(compact && first) "EEEE" else "EEE, d MMM"
+        return day.format(DateTimeFormatter.ofPattern(if(day.year==currentYear)pattern else "$pattern uuuu"))
+    }
     fun local(time:LocalEventTime)=time.instant()?.atZone(ZoneId.of(zone ?: "UTC"))?.toLocalDateTime() ?: LocalDateTime.parse(time.value)
     return runCatching {
         if(event.start.allDay) {
             val start=event.start.date()!!;val end=event.end?.date()
-            date(start)+(if(end!=null&&end!=start)" – "+date(end)else "")+" · All day"
+            date(start,true)+(if(end!=null&&end!=start)" – "+date(end)else "")+" · All day"
         }else {
             val start=local(event.start);val end=event.end?.takeUnless {it.allDay}?.let(::local)
             val clock=DateTimeFormatter.ofPattern("HH:mm")
-            date(start.toLocalDate())+" · "+start.format(clock)+(if(end!=null&&end!=start) {
+            date(start.toLocalDate(),true)+" · "+start.format(clock)+(if(end!=null&&end!=start) {
                 if(end.toLocalDate()==start.toLocalDate())"–"+end.format(clock)else " – "+date(end.toLocalDate())+" · "+end.format(clock)
             }else "")+(if(zone==null)if(event.start.instant()==null)" · Local time"else " · UTC"else "")
         }
@@ -381,42 +300,148 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?):String {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun AreaPicker(controller:LocalDiscoveryController,onClose:()->Unit,onImport:()->Unit) {
-    val state by controller.state.collectAsState();var text by rememberSaveable {mutableStateOf("")}
-    DisposableEffect(controller){onDispose {controller.cancelAreaLookup()}}
-    ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {LazyColumn(contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(10.dp),modifier=Modifier.testTag("Area picker")) {
-        item {
+@Composable private fun AreaPicker(
+    controller: LocalDiscoveryController, onClose: () -> Unit, onImport: () -> Unit, onSelected: () -> Unit
+) {
+    val state by controller.state.collectAsState()
+    var text by rememberSaveable { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    DisposableEffect(controller) { onDispose { controller.cancelAreaLookup() } }
+    ModalBottomSheet(onDismissRequest = onClose, dragHandle = null, sheetGesturesEnabled = false,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        val focus = LocalFocusManager.current
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Choose your area", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close area picker") }
             }
-            Text("Remembered here. No location tracking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Remembered here. No location tracking.", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+            DiscoveryQuery(text, "City or area, country", onChange = {
+                controller.cancelAreaLookup()
+                text = it.take(160)
+            }, onSearch = {
+                focus.clearFocus()
+                controller.findArea(text)
+            }, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp), tag = "Area lookup query", action = "Find area")
         }
-        item {OutlinedTextField(text,{controller.cancelAreaLookup();text=it.take(160)},label={Text("City or area, country")},shape=MaterialTheme.shapes.medium,colors=readerQueryColors(),singleLine=true,modifier=Modifier.fillMaxWidth().testTag("Area lookup query"),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={controller.findArea(text)}),trailingIcon={IconButton(onClick={controller.findArea(text)}){Icon(Icons.Rounded.Search,"Find area")}})}
-        if(state.lookingUpArea)item {ReaderWorking("Looking up the area…")}
-        state.areaMessage?.let {item {Text(it,fontSize=12.sp)}}
-        items(state.choices,key={"choice:"+it.id}) {area->TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.fillMaxWidth()){Text(area.label,Modifier.fillMaxWidth())}}
-        if(state.areas.isNotEmpty())item {Text("Saved areas",fontWeight=FontWeight.SemiBold)}
-        items(state.areas,key={"saved:"+it.id}) {area->Row(verticalAlignment=Alignment.CenterVertically) {TextButton(onClick={controller.area(area);onClose()},modifier=Modifier.weight(1f)){Text(area.label,Modifier.fillMaxWidth())};IconButton(onClick={controller.removeArea(area.id)}){Icon(Icons.Rounded.Close,"Forget ${area.name}")}}}
-        item {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("Distance",fontWeight=FontWeight.SemiBold)
-            SingleChoiceSegmentedButtonRow {LocalDistanceUnit.entries.forEachIndexed {i,unit->SegmentedButton(selected=state.unit==unit,onClick={controller.unit(unit)},shape=SegmentedButtonDefaults.itemShape(i,2),label={Text(unit.symbol)},modifier=Modifier.testTag("Distance unit ${unit.id}"))}}
-        }}
-        state.area?.let {area->item {Text("Search radius · ${state.unit.radius(area.radiusKm)}",fontWeight=FontWeight.SemiBold);Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){state.unit.presets.forEach {value->FilterChip(selected=area.radiusKm==state.unit.toKm(value),onClick={controller.area(area.copy(radiusKm=state.unit.toKm(value)))},label={Text("$value ${state.unit.symbol}")})}}}}
-        item {Text("Area lookup uses GeoNames through Open-Meteo over Tor.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        if(state.area!=null)item {TextButton(onClick={onClose();onImport()}){Text("Import a regional place pack")}}
-        item {Spacer(Modifier.height(24.dp))}
-    }}
+        val results = rememberLazyListState()
+        LaunchedEffect(state.choices, state.lookingUpArea, state.areaMessage) { results.scrollToItem(0) }
+        LazyColumn(state = results, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("Area picker")) {
+            if (state.lookingUpArea) item { ReaderWorking("Looking up the area…") }
+            state.areaMessage?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+            items(state.choices, key = { "choice:" + it.id }) { area ->
+                AreaOption(area, selected = false, onPick = { controller.area(area); onSelected() })
+            }
+            if (state.areas.isNotEmpty()) item { Text("Saved areas", style = MaterialTheme.typography.titleSmall) }
+            items(state.areas, key = { "saved:" + it.id }) { area ->
+                AreaOption(area, selected = area.id == state.area?.id, onPick = { controller.area(area); onSelected() },
+                    onForget = { controller.removeArea(area.id) })
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Distance", style = MaterialTheme.typography.titleSmall)
+                    SingleChoiceSegmentedButtonRow {
+                        LocalDistanceUnit.entries.forEachIndexed { index, unit ->
+                            SegmentedButton(selected = state.unit == unit, onClick = { controller.unit(unit) },
+                                shape = SegmentedButtonDefaults.itemShape(index, LocalDistanceUnit.entries.size),
+                                label = { Text(unit.symbol) }, modifier = Modifier.testTag("Distance unit ${unit.id}"))
+                        }
+                    }
+                }
+            }
+            state.area?.let { area ->
+                item {
+                    Text("Search radius · ${state.unit.radius(area.radiusKm)}", style = MaterialTheme.typography.titleSmall)
+                    Column(Modifier.selectableGroup().padding(top = 6.dp)) {
+                        val presets = state.unit.presets
+                        val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f) 3 else 4
+                        presets.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (value in row) {
+                                    val radius = state.unit.toKm(value)
+                                    val selected = area.radiusKm == radius
+                                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                                        .selectable(selected, role = Role.RadioButton, onClick = {
+                                            if (!selected) controller.area(area.copy(radiusKm = radius))
+                                        }), contentAlignment = Alignment.Center) {
+                                        Text("$value ${state.unit.symbol}", Modifier.fillMaxWidth()
+                                            .background(if (selected) BrandMint else colors.surfaceVariant, RoundedCornerShape(14.dp))
+                                            .padding(vertical = 9.dp), style = MaterialTheme.typography.labelLarge,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            color = if (selected) BrandInk else colors.onSurfaceVariant)
+                                    }
+                                }
+                                if (row.size < columns) Spacer(Modifier.weight((columns-row.size).toFloat()))
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Text("Area lookup uses GeoNames through Open-Meteo over Tor.", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+            if (state.area != null) item {
+                TextButton(onClick = { onClose(); onImport() }) { Text("Import a regional place pack") }
+            }
+        }
+    }
+}
+
+@Composable private fun AreaOption(area: LocalArea, selected: Boolean, onPick: () -> Unit, onForget: (() -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .background(if (selected) colors.secondaryContainer else colors.surface), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min = 50.dp).clickable(role = Role.Button, onClick = onPick)
+            .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.LocationOn,
+                if (selected) "Current area" else null, Modifier.size(19.dp), tint = colors.primary)
+            Text(area.label, style = MaterialTheme.typography.labelLarge)
+        }
+        if (onForget != null) IconButton(onClick = onForget) {
+            Icon(Icons.Rounded.Close, "Forget ${area.name}", Modifier.size(18.dp))
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun EventDetails(value:LocalEvent,area:LocalArea?,query:String="",saved:Boolean,onDismiss:()->Unit,onSave:()->Unit,onRead:(String)->Unit,onImage:(String,String)->Unit,repo:Repository?=null,activity:(@Composable ()->Unit)?=null) {
         val checks=repo?.localLinks?.state?.collectAsState()?.value
         val scope=rememberCoroutineScope()
-        LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("Event details"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Text(value.title,style=MaterialTheme.typography.headlineSmall);Text(eventTime(value,area),fontWeight=FontWeight.SemiBold)
+        LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).testTag("Event details"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            EventStamp(value, area)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(value.title, style = MaterialTheme.typography.titleLarge)
+                Text(eventTime(value,area), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            DiscoveryBookmark(saved, if (saved) "Remove saved copy" else "Save local copy", onSave)
+        }
+        if (value.status != "scheduled" && value.status.isNotBlank()) {
+            Text(value.status, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+        }
         if(repo!=null)EventAnnouncementLinks(value,repo,onRead)else LocalDiscoveryPresentation.eventLinks(value).take(1).forEach {link->TextButton(onClick={onRead(link.url)}){Text(if(link.registration)"Registration & details"else IdentityDisplay.domain(link.url))}}
-        listOf(value.status.takeUnless {it=="scheduled"}.orEmpty(),value.venue,value.address,value.price,value.age.takeIf(String::isNotBlank)?.let {"Ages $it"}.orEmpty(),value.organizer).filter(String::isNotBlank).distinct().forEach {Text(it)}
+        val facts = listOf(
+            Icons.Rounded.Place to value.venue,
+            Icons.Rounded.Map to value.address,
+            Icons.Rounded.LocalActivity to value.price,
+            Icons.Rounded.People to value.age.takeIf(String::isNotBlank)?.let { "Ages $it" }.orEmpty(),
+            Icons.Rounded.Person to value.organizer
+        ).filter { it.second.isNotBlank() }.distinctBy { it.second }
+        if (facts.isNotEmpty()) Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                facts.forEach { (icon, text) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
         LocalEventIntent.parse(query).match(value).let {match->(match.reasons+match.unknowns).distinct().forEach {Text(it,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
         if(value.description.isNotBlank())Text(value.description)
         EvidenceDetails(value.evidence,onOpen={onRead(it)},onImage={url,source->onImage(url,source)},clean=repo?.cleaner?.let {it::clean} ?: {it},available=repo?.localLinks?.let {links->{url->links.check(url,value,checks.orEmpty())}},onExpand=repo?.let {{scope.launch {it.localLinks.inspect(value,includeSources=true)}}})

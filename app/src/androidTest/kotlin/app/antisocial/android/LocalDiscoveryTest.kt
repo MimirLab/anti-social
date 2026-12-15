@@ -84,6 +84,82 @@ class LocalDiscoveryTest {
         }
     }
 
+    @Test fun localSearchFromAreaToAResultKeepsTheDeckWithinReach() {
+        val cafe = place.copy(id="fixture-spot", name="Copper Cup", category="cafe", socials=emptyList(),
+            websites=emptyList(), sourceIds=listOf("fixture-spot"))
+        val release = CompletableDeferred<Unit>()
+        val received = CompletableDeferred<LocalDiscoveryQuery>()
+        ui.runOnIdle {
+            model.localSearch.state.value.areas.forEach { model.localSearch.removeArea(it.id) }
+            model.localSearch.backend = object : LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun directory(query: LocalDiscoveryQuery): LocalExtraction {
+                    received.complete(query)
+                    release.await()
+                    return LocalExtraction(businesses=listOf(cafe))
+                }
+            }
+        }
+        try {
+            show()
+            evidence("choose-business-area")
+            ui.onNodeWithTag("Search mode EVENTS").performClick()
+            LocalEventWindow.entries.forEach { window ->
+                ui.onNodeWithTag("Event window ${window.name}").assertIsDisplayed()
+            }
+            ui.onNodeWithText("Free").performClick()
+            assertTrue(model.localSearch.state.value.freeOnly)
+            ui.onNodeWithText("Free").performClick()
+            evidence("choose-event-area")
+            ui.onNodeWithTag("Search mode BUSINESSES").performClick()
+            ui.onNodeWithTag("Discovery query").performTextInput("coffee")
+            ui.onNodeWithTag("Discovery query").performImeAction()
+            ui.onNodeWithTag("Area lookup query").performTextInput(area.name)
+            ui.onNodeWithTag("Area lookup query").performImeAction()
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(area.label).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(area.label).performClick()
+            ui.waitUntil(5_000) { received.isCompleted }
+            assertEquals("coffee", runBlocking { received.await() }.text)
+            ui.onNodeWithText("Stop").assertIsDisplayed()
+            evidence("finding-local-results")
+            release.complete(Unit)
+            ui.waitUntil(10_000) { model.localSearch.state.value.phase == LocalSearchPhase.COMPLETE }
+            ui.onNodeWithTag("Business ${cafe.id}").assertIsDisplayed()
+            ui.onNodeWithTag("Card activity ${cafe.id}").assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Ready"))
+            ui.onNodeWithText("Search complete").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Clear search").performClick()
+            ui.runOnIdle { assertEquals("", model.localSearch.state.value.text) }
+            ui.onNodeWithTag("Discovery area").performClick()
+            ui.onNodeWithTag("Distance unit mi").performClick()
+            ui.onNodeWithText("30 mi").assertIsDisplayed().performClick()
+            assertEquals(LocalDistanceUnit.MILES.toKm(30),model.localSearch.state.value.area?.radiusKm)
+            ui.onNodeWithContentDescription("Close area picker").performClick()
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test fun suggestedSearchUsesTheVisibleTopicAndCurrentArea() {
+        val topic = CompletableDeferred<LocalDiscoveryQuery>()
+        ui.runOnIdle {
+            model.localSearch.backend = object : LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun directory(query: LocalDiscoveryQuery): LocalExtraction {
+                    topic.complete(query)
+                    return LocalExtraction(validEmpty=true)
+                }
+            }
+        }
+        show()
+        evidence("business-shortcuts")
+        ui.onNodeWithText("Coffee").performClick()
+        ui.waitUntil(5_000) { topic.isCompleted }
+        val query = runBlocking { topic.await() }
+        assertEquals(area,query.area)
+        assertEquals("Coffee",query.text)
+        ui.waitUntil(10_000) { model.localSearch.state.value.phase == LocalSearchPhase.COMPLETE }
+        evidence("empty-business-search")
+    }
+
     @Test fun nativeSearchConnectsBusinessesToSocialAccountsAndDisplaysDatedEvents() {
         val session=LocalEvent("fixture-event","Puppet storytime",LocalEventTime(area.today().plusDays(1).toString(),allDay=true),description="A family puppet workshop with practical activities.",venue=place.name,address=place.address,locality=area.name,point=area.point,urls=listOf("https://library.fixture.invalid/events/puppets"),price="Free",checkedAt=System.currentTimeMillis())
         ui.runOnIdle {model.localSearch.backend=object:LocalDiscoveryBackend {
