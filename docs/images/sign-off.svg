@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="288" viewBox="0 0 1600 288" role="img" aria-labelledby="title">
+  <title id="title">We value your continued absence. Signed, the Department of Disengagement.</title>
+  <defs>
+    <path id="glint" d="M0-30Q1-1 29 0Q1 1 0 30Q-1 1-29 0Q-1-1 0-30Z"/>
+  </defs>
+  <!-- A perforated exit ticket and the seal from the end of the feed. -->
+  <path fill="#182633" d="M38 0H1290a18 18 0 0 0 36 0H1562q38 0 38 38v212q0 38-38 38H1326a18 18 0 0 0-36 0H38q-38 0-38-38V38Q0 0 38 0Z"/>
+  <path d="M1308 34V254" stroke="#8de5ba" stroke-dasharray="10 12" stroke-width="4"/>
+  <g font-family="Noto Sans, sans-serif">
+    <text x="68" y="132" font-weight="900" font-size="73" letter-spacing="-3" fill="#fffdf6">We value your continued absence.</text>
+    <text x="73" y="207" font-weight="800" font-size="34" letter-spacing="4" fill="#8de5ba">THE DEPARTMENT OF DISENGAGEMENT</text>
+  </g>
+  <g transform="translate(1454 144) scale(3.1)">
+    <circle r="33" fill="#ffde86"/>
+    <g transform="rotate(-10)" fill="#111315" stroke="#111315">
+      <path d="M0-13V-21" stroke-width="2.8"/>
+      <circle cy="-22" r="4.6" stroke="none"/><circle cy="-22" r="2.55" fill="#ff897b" stroke="none"/>
+      <rect x="-24" y="-15" width="48" height="31" rx="11" fill="#8de5ba" stroke-width="2.2"/>
+      <rect x="-18" y="-9" width="36" height="19" rx="7" stroke="none"/>
+      <path d="M-7-4V5M7-4V5" stroke="#8de5ba" stroke-width="3.8" stroke-linecap="round"/>
+    </g>
+    <use xlink:href="#glint" transform="translate(31 -25) scale(.34)" fill="#8de5ba"/>
+    <use xlink:href="#glint" transform="translate(-30 23) scale(.23)" fill="#ff897b"/>
+  </g>
+</svg>

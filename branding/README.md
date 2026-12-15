@@ -13,11 +13,23 @@ external build volume. The PNG is retained unchanged as a reproducible reference
 This artwork is part of the project's GPL-3.0-or-later distribution; third-party
 platform icons retain their separate notices.
 
-The repository's `docs/images/repo-hero.svg` composes those same approved emblem
-and wordmark paths with the reader's mint/charcoal palette and separate headline
-type. The PNG is its rendered counterpart for consistent GitHub display; the
-Android download button likewise has SVG source and a PNG rendering. These are
-repository presentation assets, not app screenshots or replacement app branding.
+The repository banner in `docs/images/repo-hero.svg` uses those same emblem and
+wordmark paths. The executive, city and exit seal follow the native artwork in
+[`PressIllustration.kt`](../app/src/main/kotlin/app/antisocial/android/PressIllustration.kt)
+and [`ReaderMotion.kt`](../app/src/main/kotlin/app/antisocial/android/ReaderMotion.kt).
+Render the three README graphics from the repository root with Noto Sans
+(including Black and ExtraBold) and librsvg installed.
+
+```sh
+for name in repo-hero download-android sign-off; do
+  rsvg-convert -o "docs/images/$name.png" "docs/images/$name.svg"
+done
+```
+
+The light and dark images in the [screen tour](../docs/SCREENS.md) are Android
+captures from the 0.38.123 design. Use a fresh test profile without subscriptions,
+saved items, personal notifications or a selected area when replacing them.
+Check both themes and the PNG metadata before publishing.
 
 Release identity: `app.antisocial.android`. Kotlin packages are
 `app.antisocial.android` and `app.antisocial.core`. Own native libraries, JNI entry

@@ -1,144 +1,85 @@
 <p align="center">
-  <img src="docs/images/repo-hero.png" width="100%" alt="anti social — Your attention. Returned. Get the post. Get the point. Get out.">
+  <img src="docs/images/repo-hero.png" width="100%" alt="anti social — Your attention. Refunded. Thank you for your disloyalty.">
 </p>
 
 <p align="center">
-  <strong>The social media app with a deeply questionable growth strategy:<br>you leave.</strong>
+  <strong>The social media app that wants you to leave.</strong><br>
+  Follow public accounts across platforms. Read in order. Reach the end.<br>
+  No social login required.
 </p>
 
 <p align="center">
-  <a href="https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk"><img src="docs/images/download-android.png" width="290" alt="Download for Android — latest APK"></a>
+  <a href="https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk"><img src="docs/images/download-android.png" width="320" alt="Download anti social for Android — latest official APK"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/MimirLab/anti-social/releases">Release notes &amp; source</a> &nbsp;·&nbsp;
-  <a href="docs/READER_GUIDE.md">Take a look around</a> &nbsp;·&nbsp;
-  <a href="docs/CAPABILITIES.md">What works today</a>
+  Android 8+ &nbsp;·&nbsp; <a href="https://github.com/MimirLab/anti-social/releases/latest">Releases</a> &nbsp;·&nbsp; <a href="docs/READER_GUIDE.md">Guide</a> &nbsp;·&nbsp; <a href="docs/CAPABILITIES.md">Coverage</a>
 </p>
 
-## Social media, minus the hostage situation.
+## We’ve promoted you to algorithm.
 
-The café put its hours on Facebook. Your friend sent an Instagram link. The event details are buried three apps deep. You wanted some information. Somehow that became an onboarding funnel.
+Your favorite band posts the same flyer on Instagram, Facebook and X. One caption adds **“Moved indoors.”** You need those two words. You probably don’t need three copies of the flyer.
 
-**anti social gets the useful stuff out of social media—and gets you out of social media.** Public posts, linked articles, local businesses, events and communities, brought into a native Android reader you control. No social account required.
-
-Anti social media. Pro having a life.
-
-## Meet the features our imaginary investors hate.
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Read once. Collect the rest.
-
-The same announcement on three platforms can become one collected post. Repeated text and pictures fold together; original editions and their comment streams stay within reach. Cleaner captions. Readable names. Less link confetti.
-
-</td>
-<td width="50%" valign="top">
-
-### A feed that can be finished.
-
-Chronological posts. A remembered reading position. New arrivals wait for you to adopt them. Continue where you left off, jump to newest, and reach an actual caught-up boundary.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### Open the link. Skip the initiation.
-
-Someone sends a social post. You open it in the reader. Public routes and surviving archive copies help recover the information, with the original source kept attached. Your friend's meme should not require a new digital identity.
-
-</td>
-<td width="50%" valign="top">
-
-### Discover on purpose.
-
-Explore related accounts through public connections and creator recommendations. Follow those connections across platforms. Build channels with your own rules. Decide what deserves your attention.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### Find something worth leaving for.
-
-Nearby businesses, the right restaurant branch, menus, workshops and dated events. Public information gathered into useful cards, with more details filling in as they're found. The internet can be a way to get somewhere.
-
-</td>
-<td width="50%" valign="top">
-
-### Save means keep.
-
-Preserve local copies of posts and selected media. Organize collections. Search retained material. Export your subscriptions and reader state. When a frontend disappears, your saved recipe should still be a recipe.
-
-</td>
-</tr>
-</table>
-
-## We repurposed the engagement funnel.
-
-Public routes race to find useful content. The first usable results arrive first; slower enrichment fills in behind them. Cross-posts collect, clutter folds away, and deeper material waits where you can choose to inspect it.
-
-All that machinery has one very unfashionable purpose: **help you get informed, then give you your time back.**
-
-| The pitch | The anti social interpretation |
-| :--- | :--- |
-| **Engagement** | Get what you came for. Close the app. |
-| **Retention** | Keep an actual local copy. |
-| **Personalization** | Rules you can inspect, change and export. |
-| **The algorithm** | Chronological order. A difficult innovation. |
-| **Growth strategy** | Go outside. We'll cope. |
-
-## Optional AI. Entirely your call.
-
-Ordinary reading, search, filters and local discovery work without a language model. Enable AI if you want Context briefs across a collected post, its linked material and available discussions. Use local models, your own server, or cloud credentials you choose. Local text components install on demand and can be removed separately.
-
-The app is the product. AI is an option in the settings.
-
----
+**anti social** is a native Android reader that can collect matching posts into one card. Read the common wording once. Colored marks show who said what differently. Tap through to the original posts, pictures and discussions.
 
 <p align="center">
-  <strong>“Slop consumed, go be productive.”</strong><br>
-  <sub>An actual message in the app. We mean it.</sub>
+  <a href="docs/SCREENS.md#following"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/feed-dark.png"><img width="32%" src="docs/images/feed-light.png" alt="Following with the All platforms tab selected and a button to add a subscription"></picture></a>
+  <a href="docs/SCREENS.md#search"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png"><img width="32%" src="docs/images/search-light.png" alt="Search a public platform, paste a link or switch to businesses and events"></picture></a>
+  <a href="docs/SCREENS.md#library"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png"><img width="32%" src="docs/images/library-light.png" alt="Your Library with local search across posts, businesses, events and history"></picture></a>
+  <br><sub><a href="docs/SCREENS.md">Tour all six screens in light and dark</a> · Preview from main. The latest release may look different.</sub>
 </p>
 
-<p align="center">
-  <a href="https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk"><img src="docs/images/download-android.png" width="290" alt="Download anti social for Android"></a>
-</p>
+## A breakthrough in user retention. You keep things.
 
-<p align="center">
-  Android 8+ · No social login · Open source<br>
-  <sub>Install the APK. Install future updates over it to keep your local state. This link always follows the latest official release.</sub>
-</p>
+**Keep your place.** Pick public profiles or RSS feeds. Link a creator’s accounts across platforms. Your feed runs in chronological order, remembers where you stopped and waits for you to bring in new posts.
+
+**Keep the good stuff.** Save a post, a restaurant branch or an event to your Library. Search by a detail you remember, or put an exact phrase in quotes. Clearing the ordinary cache leaves your saves and offline downloads alone.
+
+**Keep your afternoon.** When you’re caught up, the feed says so. If a source didn’t answer, you can see what’s still pending. Somewhere, an engagement dashboard is crying.
+
+## Introducing Outside™
+
+The café put its menu on Facebook. The venue changed the set time on Instagram. The entire farmers market schedule is a JPEG.
+
+Choose an area in **Search → Businesses** or **Events**. As public sources answer, cards fill in with branch details, menus, dates and links to the people who posted them. You can check where each detail came from. Announcements with missing dates or venues stay under **Possible events**.
 
 <details>
-<summary><strong>Under the hood, the fine print, and how to contribute</strong></summary>
+<summary><strong>How did you find that?</strong> &nbsp; Public sources, related accounts and optional AI</summary>
 
-### Your reader, your records
+Open a shared link or paste it into Search. The reader tries alternate public sources, checks that they returned usable content and can look for archived copies. A login wall or empty page counts as a failed attempt. Private posts stay private.
 
-Settings, subscriptions and reading history stay local. **Settings → Privacy & connection → Tor for all traffic** puts the app's reading, photos, videos and updates through embedded Tor on stock Android. Selected Tor fails closed. Regional lookup and public-index searches also have their own Tor-required connection. All app requests use the same protection gateway, including redirects. See the [connection modes and protection layers](docs/ARCHITECTURE.md); direct reading exposes your IP to the destination.
+**Discover related** follows public connections and creator recommendations, including on linked platforms. Each suggestion tells you why it showed up. [See how discovery works](docs/ADJACENT_DISCOVERY.md).
 
-Public-source access varies. A login wall, an empty frontend and unavailable comments remain failures. Collection and AI briefs can miss information; original sources remain available for inspection. The app works on stock, unrooted Android phones; current optional local text, translation and OCR tools require a supported 64-bit device. See [capabilities and limits](docs/CAPABILITIES.md) and [release qualification](docs/RELEASE_QUALIFICATION.md).
-
-### For the curious and the builders
-
-- [Reader guide](docs/READER_GUIDE.md)
-- [Engineering guide](docs/README.md)
-- [Architecture and protection layers](docs/ARCHITECTURE.md)
-- [Review the implementation and its evidence](docs/REVIEWING.md)
-- [Related-account discovery](docs/ADJACENT_DISCOVERY.md)
-- [Public Instagram preview route and limits](docs/INSTAGRAM_PUBLIC_PREVIEWS.md)
-- [Build from a clean checkout](docs/BUILDING.md)
-- [Feed performance](docs/FEED_PERFORMANCE.md)
-- [Development evidence](docs/DEVELOPMENT_HISTORY.md)
-- [Source and publishing](docs/PUBLISHING.md)
-
-Contributions should make useful content easier to reach and easier to leave. Start with a failing public-source fixture or a reader journey. Preserve source evidence and keep slow enrichment behind the first useful results. Repository instructions live in [AGENTS.md](AGENTS.md).
-
-### Credit where it's due
-
-anti social uses Darwin's rebuilt and expanded routing system. Darwin provenance, upstream notices and corresponding native source are preserved. GPL-3.0-or-later; see [LICENSE](LICENSE). Releases include the matching source and checksums.
+**Context** can pull together a post, its linked material and available discussions. Briefs can miss details, so the sources stay close. Choose an on-device model, your own server or a cloud provider. Local text components install on demand and can be removed separately. Ordinary reading, search and post collection work with AI off. [Explore Context](docs/CONTEXT.md).
 
 </details>
+
+<details>
+<summary><strong>What leaves my phone?</strong> &nbsp; Local records, network protection and Tor</summary>
+
+Subscriptions, settings and reading history live on your device. Direct requests expose your IP address to the destination. Remote AI sends the material it processes to the provider you choose.
+
+**Settings → Privacy &amp; connection → Tor for all traffic** routes the app’s requests through embedded Tor, including photos, video and updates. If Tor is unavailable, those requests pause. Regional discovery and commercial public-index searches already require Tor. No root or separate Tor app is needed.
+
+Every app request passes through the same protection gateway, including redirects. Links you open in another app use that app’s connection. [Review the connection modes](docs/ARCHITECTURE.md#connection-modes-and-app-wide-tor) or [report a security issue](SECURITY.md).
+
+</details>
+
+<details>
+<summary><strong>Can I see the machinery?</strong> &nbsp; Build, test and contribute</summary>
+
+Start with the [engineering guide](docs/README.md), [clean build instructions](docs/BUILDING.md) and [project guidelines](AGENTS.md). For a bug report, a public example and the steps to reproduce it help. Keep private reader data out of reports.
+
+Check [how to review the implementation](docs/REVIEWING.md), [feed performance](docs/FEED_PERFORMANCE.md), [release qualification](docs/RELEASE_QUALIFICATION.md) and [publishing](docs/PUBLISHING.md). Source coverage varies and collection can miss a match. Some optional on-device tools require supported 64-bit hardware. See [capabilities and limits](docs/CAPABILITIES.md).
+
+anti social uses Darwin’s rebuilt and expanded routing system. The project preserves Darwin provenance, upstream notices and corresponding native source. Licensed under [GPL-3.0-or-later](LICENSE).
+
+</details>
+
+<p align="center">
+  <a href="https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk"><strong>Download the Android APK</strong></a><br>
+  <a href="https://github.com/MimirLab/anti-social/releases">All releases, source and checksums</a><br>
+  <sub>Install updates over your existing copy to keep your local data.</sub>
+</p>
+
+<img src="docs/images/sign-off.png" width="100%" alt="We value your continued absence. Signed, the Department of Disengagement.">
