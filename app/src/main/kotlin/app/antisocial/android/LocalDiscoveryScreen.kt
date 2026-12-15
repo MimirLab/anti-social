@@ -34,15 +34,23 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun LocalDiscoveryScreen(vm:AntiSocialViewModel, panel:DiscoveryPanel?, showPanel:(DiscoveryPanel?)->Unit) {
-    val controller=vm.localSearch;val state by controller.state.collectAsState();val context=LocalContext.current
+    val controller=vm.localSearch
+    // Read one immutable snapshot. Lazy content can be measured between
+    // emissions, including while a new date filter replaces the entire deck.
+    val state=controller.state.collectAsState().value
+    val context=LocalContext.current
     val focus=LocalFocusManager.current;val scope=rememberCoroutineScope()
     val outings=state.mode==LocalSearchMode.EVENTS && state.events.isNotEmpty() && !state.savedOnly
     val now=rememberOutingTime(outings)
     val today=if(outings)state.area?.today(now)else null
-    val days=remember(state.events,state.area,today) {
-        state.events.map {event->LocalEventTiming.date(event.start,state.area)?.let {start->
+    val outingRows=remember(state.events,state.area,today,state.window) {
+        val dates=state.events.map {event->LocalEventTiming.date(event.start,state.area)?.let {start->
             if(today!=null&&start<today)today else start
         }}
+        val headings=state.window==LocalEventWindow.TONIGHT||dates.firstOrNull()!=dates.lastOrNull()
+        state.events.mapIndexed {index,event->
+            event to dates[index]?.takeIf {headings && it!=dates.getOrNull(index-1)}
+        }
     }
     // No network poll. Reproject only at a day boundary or a known end.
     LaunchedEffect(today,now,outings) {
@@ -130,10 +138,8 @@ import java.time.format.DateTimeFormatter
                     val activityKeys=remember(group.locations){group.locations.flatMap(::businessWorkKeys).toSet()}
                     BusinessCard(place,state.area,state.unit,group.locations.all {it.id in state.saved},onOpen={business=place},onSave={controller.save(group)},onSocial={vm.openBusinessLink(it)},locations=group.locations.size,label=group.title,
                         activity={CardActivity(vm.repo.cardWork,activityKeys,place.id,local=true,discoveryPending=state.loading||state.enriching)})}
-                if(state.mode==LocalSearchMode.EVENTS)itemsIndexed(state.events,key={_,it->it.id}) {index,session->
-                    val day=days[index]
-                    if(day!=null && day!=days.getOrNull(index-1) &&
-                        (state.window==LocalEventWindow.TONIGHT||days.first()!=days.last())) {
+                if(state.mode==LocalSearchMode.EVENTS)items(outingRows,key={it.first.id}) {(session,day)->
+                    if(day!=null) {
                         OutingDay(day,today,state.window==LocalEventWindow.TONIGHT)
                         Spacer(Modifier.height(8.dp))
                     }
