@@ -20,11 +20,12 @@ internal enum class ReaderScene { FEED, SEARCH, SUBSCRIPTIONS, LIBRARY, HISTORY,
     modifier: Modifier = Modifier,
     scene: ReaderScene = ReaderScene.FEED,
     showArtwork: Boolean = true,
+    searchPlatform: app.antisocial.core.Platform? = null,
     action: (@Composable () -> Unit)? = null
 ) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (showArtwork) {
-            PressIllustration(scene)
+            PressIllustration(scene, searchPlatform)
             Spacer(Modifier.height(if (scene == ReaderScene.EVENTS) 10.dp else 16.dp))
         }
         Text(title, Modifier.widthIn(max = 336.dp).semantics { heading() },

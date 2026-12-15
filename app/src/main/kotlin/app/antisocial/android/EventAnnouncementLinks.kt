@@ -2,6 +2,7 @@
 package app.antisocial.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -26,8 +27,11 @@ import java.time.ZoneId
         .distinctBy {it.second.destination}
     val checking=links.any {repo.localLinks.check(it.url,event,checks)?.state==LocalLinkState.CHECKING}
     Column(verticalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.testTag("Event announcements")) {
-        readable.take(if(expanded)12 else 1).forEach {(link,result)->
-            OutlinedButton(onClick={onRead(result.destination)},modifier=Modifier.fillMaxWidth().testTag("Announcement ${link.url}")) {
+        readable.take(if(expanded)12 else 1).forEachIndexed { index, (link,result) ->
+            val colors = if(index == 0) ButtonDefaults.buttonColors(containerColor=BrandMint,contentColor=BrandInk)
+                else ButtonDefaults.filledTonalButtonColors()
+            Button(onClick={onRead(result.destination)}, modifier=Modifier.fillMaxWidth().testTag("Announcement ${link.url}"),
+                shape=RoundedCornerShape(14.dp), colors=colors, contentPadding=PaddingValues(horizontal=14.dp,vertical=10.dp)) {
                 Icon(if(link.registration)Icons.Rounded.EventAvailable else Icons.Rounded.Article,null,Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {

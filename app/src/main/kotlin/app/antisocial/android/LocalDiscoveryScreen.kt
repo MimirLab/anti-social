@@ -62,7 +62,7 @@ import java.time.format.DateTimeFormatter
             if(state.mode==LocalSearchMode.POSTS) {
                 val sites=vm.repo.prefs.selected.filter(ReaderScope::isFeedSource)
                 val siteList=rememberLazyListState(initialFirstVisibleItemIndex=sites.indexOf(selectedPlatform).coerceAtLeast(0))
-                LazyRow(state=siteList,horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.selectableGroup()) {
+                LazyRow(state=siteList,horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.selectableGroup().testTag("Post search platforms")) {
                     items(sites,key={it.id}) {p->
                         val active=selectedPlatform==p
                         val shape=RoundedCornerShape(16.dp)
@@ -81,18 +81,24 @@ import java.time.format.DateTimeFormatter
                 LocalSearchMode.BUSINESSES -> "Name, service or cuisine"
                 LocalSearchMode.EVENTS -> "What would you like to do?"
             }
-            DiscoveryQuery(state.text, hint, controller::text, ::submit)
+            val localDeck = state.mode != LocalSearchMode.POSTS && (state.phase != LocalSearchPhase.IDLE ||
+                state.groups.isNotEmpty() || state.events.isNotEmpty() || state.announcements.isNotEmpty())
+            DiscoveryQuery(state.text, hint, controller::text, ::submit,
+                clearable = state.text.isNotEmpty() || localDeck,
+                onClear = { focus.clearFocus(); showPossible = false; controller.clearQuery() })
         }
         if (state.mode == LocalSearchMode.EVENTS && !state.savedOnly) LocalDateControls(state, controller)
     }) {
         if (state.mode != LocalSearchMode.POSTS && state.area != null) LocalResultStatus(state, controller::stop)
-        val resultList=key(state.mode,state.area?.id,state.text,state.window,state.freeOnly,state.savedOnly){rememberLazyListState()}
+        val resultList=key(state.cleared,state.mode,state.area?.id,state.text,state.window,state.freeOnly,state.savedOnly){rememberLazyListState()}
         when(state.mode) {
             LocalSearchMode.POSTS->ReaderWelcome(
                 "Search ${selectedPlatform.label}",
-                "We’ve personalized search by letting you type. Try a topic, an account or a public link.",
-                Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),
-                scene=ReaderScene.SEARCH, showArtwork=LocalConfiguration.current.screenHeightDp>=500
+                searchSpot(selectedPlatform).line,
+                Modifier.verticalScroll(key(selectedPlatform, state.cleared) { rememberScrollState() })
+                    .padding(horizontal=16.dp,vertical=12.dp),
+                scene=ReaderScene.SEARCH, showArtwork=LocalConfiguration.current.screenHeightDp>=500,
+                searchPlatform=selectedPlatform
             )
             else->LazyColumn(Modifier.fillMaxSize().testTag("Local discovery results"),state=resultList,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=4.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 state.message?.let { message -> item {
@@ -173,11 +179,8 @@ import java.time.format.DateTimeFormatter
 @Composable internal fun BusinessDetails(value:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,menuLoading:Boolean,onMenuRefresh:(()->Unit)?,onDismiss:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,onRead:(String)->Unit,
     locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
-    var relatedSources by remember(value.id) {mutableStateOf(false)}
-    var visitDetails by remember(value.id) {mutableStateOf(false)}
-    var menuOpen by remember(value.id) {mutableStateOf(false)}
-    var chooseLocation by remember {mutableStateOf(false)}
-    var locationCount by remember {mutableIntStateOf(12)}
+    var menuOpen by remember(value.id) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     if(menuOpen) {
         RestaurantMenuSheet(value,menuLoading,onRefresh=onMenuRefresh,onDismiss={menuOpen=false},onRead=onRead)
         return
@@ -186,93 +189,137 @@ import java.time.format.DateTimeFormatter
         try {context.startActivity(android.content.Intent(action,android.net.Uri.parse(uri)))}
         catch(_:android.content.ActivityNotFoundException){android.widget.Toast.makeText(context,"No app is available for this contact action",android.widget.Toast.LENGTH_SHORT).show()}
     }
-    LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).testTag("Business details"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            ShopStamp(value.category)
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(value.name,style=MaterialTheme.typography.titleLarge)
-                val subtitle=listOf(LocalBusinessContact.category(value.category).takeUnless {it in setOf("Local Business","Organization","Place")}.orEmpty(),placeDistance(value, area, unit).orEmpty()).filter(String::isNotBlank).joinToString(" · ")
-                if(subtitle.isNotBlank())Text(subtitle,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    val facts = remember(value) { LocalBusinessDetails.facts(value) }
+    val category = LocalBusinessContact.category(value.category)
+        .takeUnless { it in setOf("Local Business", "Organization", "Place") }
+    val subtitle = listOfNotNull(category, placeDistance(value, area, unit)).filter(String::isNotBlank).joinToString(" · ")
+    LocalDetailSheet(onDismiss, activity, action = { DetailSave(saved, onSave) }) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal=16.dp)
+            .testTag("Business details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            DetailPass(value.name, subtitle, value.status, event=false, badge={ ShopStamp(value.category) }) {
+                if (locations.size > 1 && onLocation != null) PlaceLocations(value, locations, area, unit, onLocation)
+                if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
+                else if (value.locality.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Area", value.locality)
+                PlaceHours(value, facts.firstOrNull { it.field == "special hours" }?.value)
+                val hasMenu = !value.menus.isNullOrEmpty() || menuLoading
+                val links = facts.filter { it.field in LocalBusinessDetails.links && LocalDiscoveryIdentity.url(it.value)!=null }
+                    .filterNot { hasMenu && it.field in setOf("menu","branch menu") }.distinctBy { it.value }.take(8)
+                if (hasMenu || links.isNotEmpty()) {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=6.dp),
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        if (hasMenu) Button(onClick={ menuOpen=true }, modifier=Modifier.testTag("Read restaurant menu"),
+                            shape=RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Rounded.RestaurantMenu,null,Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Menu")
+                        }
+                        links.forEach { link ->
+                            FilledTonalButton(onClick={ onRead(link.value) }, shape=RoundedCornerShape(14.dp)) {
+                                Text(LocalBusinessDetails.links.getValue(link.field))
+                            }
+                        }
+                    }
+                }
             }
-            DiscoveryBookmark(saved, if(saved) "Remove saved copy" else "Save local copy", onSave)
-        }
-        if(locations.size>1&&onLocation!=null) {
-            TextButton(onClick={chooseLocation=!chooseLocation;locationCount=12},modifier=Modifier.testTag("Choose business location")){Icon(Icons.Rounded.LocationOn,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("${locations.size} nearby locations");Icon(if(chooseLocation)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)}
-            if(chooseLocation) {
-                locations.take(locationCount).forEach {location->OutlinedCard(onClick={onLocation(location);chooseLocation=false},modifier=Modifier.fillMaxWidth().testTag("Business location ${location.id}")) {Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(location.address.ifBlank {location.locality.ifBlank {location.name}},fontWeight=FontWeight.SemiBold)
-                if(location.name!=value.name)Text(location.name,fontSize=12.sp)
-                placeDistance(location, area, unit)?.let { Text(it, fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant) }
-                location.phones.map {LocalBusinessContact.displayPhone(it,area?.countryCode)}.distinct().take(2).forEach {Text(it,fontSize=12.sp)}
-                }}}
-                if(locationCount<locations.size)TextButton(onClick={locationCount=(locationCount+12).coerceAtMost(locations.size)}){Text("Show more locations")}
+            val phones = value.phones.distinctBy { LocalBusinessContact.phoneKey(it) ?: it }.take(3)
+            val emails = value.emails.orEmpty().mapNotNull(LocalBusinessContact::email).distinct().take(3)
+            val sites = value.websites.sortedBy { LocalBusinessDetails.websitePriority(value,it) }
+                .distinctBy { runCatching { java.net.URI(it).host.removePrefix("www.") }.getOrDefault(it) }.take(3)
+            if (phones.isNotEmpty() || emails.isNotEmpty() || sites.isNotEmpty() || value.socials.isNotEmpty()) {
+                DetailGroup("Get in touch") {
+                    phones.forEach { phone ->
+                        val dial = LocalBusinessContact.phone(phone)
+                        DetailRow(Icons.Rounded.Call, "Phone", LocalBusinessContact.displayPhone(phone,area?.countryCode),
+                            onClick=dial?.let { { contact(android.content.Intent.ACTION_DIAL,"tel:$it") } })
+                    }
+                    emails.forEach { email ->
+                        DetailRow(Icons.Rounded.Email,"Email",email,
+                            onClick={ contact(android.content.Intent.ACTION_SENDTO,"mailto:$email") })
+                    }
+                    sites.forEachIndexed { index, url ->
+                        val label = when {
+                            LocalBusinessDetails.directorySite(value,url) -> "Directory entry"
+                            index == 0 -> "Website"
+                            else -> "Related website"
+                        }
+                        DetailRow(Icons.Rounded.Language,label,IdentityDisplay.domain(url).removePrefix("www."),onClick={ onRead(url) })
+                    }
+                    if (value.socials.isNotEmpty()) Column(Modifier.padding(horizontal=15.dp, vertical=6.dp)) {
+                        Text("Public accounts",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        SocialAccounts(value.socials,onSocial)
+                    }
+                }
             }
-            Text("Selected location",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val details = facts.filter { it.field in LocalBusinessDetails.text && it.field != "special hours" }
+            if (details.isNotEmpty()) DetailGroup("Visit details") {
+                details.forEach { field ->
+                    Column(Modifier.padding(horizontal=16.dp, vertical=6.dp), verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                        Text(LocalBusinessDetails.text.getValue(field.field),style=MaterialTheme.typography.labelMedium,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(field.value,style=MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            DetailAbout(value.description)
+            val (publishers, related) = value.related.orEmpty().partition { it.role == "source publisher" }
+            related.forEach { entity ->
+                DetailGroup(entity.name) {
+                    Column(Modifier.padding(horizontal=16.dp)) {
+                        Text(if (entity.role=="linked account") "Linked account · identity not yet matched"
+                            else entity.role.replaceFirstChar(Char::titlecase),style=MaterialTheme.typography.labelMedium,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        SocialAccounts(entity.accounts,onSocial)
+                        TextButton(onClick={ onRead(entity.sourceUrl) }) { Text("Source of this association") }
+                    }
+                }
+            }
+            EvidenceDetails(value.evidence,onRead,clean=clean)
+            if (publishers.isNotEmpty()) DetailGroup {
+                var open by remember(value.id) { mutableStateOf(false) }
+                TextButton(onClick={ open=!open }) { Text(if(open) "Hide directory publishers" else "Directory publishers") }
+                if (open) publishers.forEach { entity ->
+                    Column(Modifier.padding(horizontal=16.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text("Directory publisher · ${entity.name}",style=MaterialTheme.typography.bodyMedium)
+                        Text("Publishes this listing. A relationship to the business has not been established.",
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        SocialAccounts(entity.accounts,onSocial)
+                        TextButton(onClick={ onRead(entity.sourceUrl) }) { Text("Read directory entry") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
-        if(value.status.isNotBlank())Text(value.status,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface) {Column {
-            if(value.address.isNotBlank())BusinessContactRow(Icons.Rounded.LocationOn,"Address",value.address)
-            value.phones.distinctBy {LocalBusinessContact.phoneKey(it) ?: it}.take(3).forEach {phone->val dial=LocalBusinessContact.phone(phone)
-                BusinessContactRow(Icons.Rounded.Call,"Phone",LocalBusinessContact.displayPhone(phone,area?.countryCode),if(dial==null)null else ({contact(android.content.Intent.ACTION_DIAL,"tel:$dial")}))}
-            value.emails.orEmpty().mapNotNull(LocalBusinessContact::email).distinct().take(3).forEach {email->BusinessContactRow(Icons.Rounded.Email,"Email",email){contact(android.content.Intent.ACTION_SENDTO,"mailto:$email")}}
-            value.websites.sortedBy {LocalBusinessDetails.websitePriority(value,it)}.distinctBy {runCatching {java.net.URI(it).host.removePrefix("www.")}.getOrDefault(it)}.take(3).forEachIndexed {i,url->BusinessContactRow(Icons.Rounded.Language,if(LocalBusinessDetails.directorySite(value,url))"Directory entry"else if(i==0)"Website"else "Related website",IdentityDisplay.domain(url).removePrefix("www."),onClick={onRead(url)})}
-        }}
-        val facts=LocalBusinessDetails.facts(value)
-        val resources=facts.filter {it.field in LocalBusinessDetails.links&&LocalDiscoveryIdentity.url(it.value)!=null}.distinctBy {it.field+it.value}.take(8)
-        val menus=value.menus.orEmpty()
-        if(resources.isNotEmpty()||menus.isNotEmpty()||menuLoading)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            if(menus.isNotEmpty()||menuLoading)OutlinedButton(onClick={menuOpen=true},modifier=Modifier.testTag("Read restaurant menu")) {Icon(Icons.Rounded.RestaurantMenu,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Menu")}
-            resources.filterNot {it.field in setOf("menu","branch menu")&&(menus.isNotEmpty()||menuLoading)}.distinctBy {it.value}.forEach {field->OutlinedButton(onClick={onRead(field.value)}){Text(LocalBusinessDetails.links.getValue(field.field))}}
-        }
-        val details=facts.filter {it.field in LocalBusinessDetails.text}
-        if(details.isNotEmpty()) {
-            TextButton(onClick={visitDetails=!visitDetails}){Text(if(visitDetails)"Hide visit details"else "Visit details")}
-            if(visitDetails)details.forEach {field->Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {Text(LocalBusinessDetails.text.getValue(field.field),style=MaterialTheme.typography.labelLarge);Text(field.value,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
-        }
-        if(value.socials.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {Text("Public accounts",style=MaterialTheme.typography.titleSmall);SocialAccounts(value.socials,onSocial)}
-        value.related.orEmpty().filter {it.role!="source publisher"}.forEach {entity->Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text(if(entity.role=="linked account")"Linked account · identity not yet matched"else entity.role.replaceFirstChar(Char::titlecase),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(entity.name,style=MaterialTheme.typography.bodyLarge)
-            SocialAccounts(entity.accounts,onSocial)
-            TextButton(onClick={onRead(entity.sourceUrl)}){Text("Source of this association")}
-        }}
-        if(value.hours.isNotBlank())Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {Text("Hours",style=MaterialTheme.typography.titleSmall);Text(value.hours.replace(" · ","\n").replace(Regex("(\\d{1,2}:\\d{2}):00"),"$1"),style=MaterialTheme.typography.bodyMedium,lineHeight=23.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-        if(value.description.isNotBlank())Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {Text("About",style=MaterialTheme.typography.titleSmall);Text(value.description,style=MaterialTheme.typography.bodyMedium,lineHeight=23.sp)}
-        HorizontalDivider()
-        EvidenceDetails(value.evidence,onRead,clean=clean)
-        if(value.related.orEmpty().any {it.role=="source publisher"}) {
-            TextButton(onClick={relatedSources=!relatedSources}){Text(if(relatedSources)"Hide directory publishers"else "Directory publishers")}
-            if(relatedSources)value.related.orEmpty().filter {it.role=="source publisher"}.forEach {entity->Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text("Directory publisher · ${entity.name}",style=MaterialTheme.typography.bodyMedium)
-                Text("Publishes this listing. A relationship to the business has not been established.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                SocialAccounts(entity.accounts,onSocial)
-                TextButton(onClick={onRead(entity.sourceUrl)}){Text("Read directory entry")}
-            }}
-        }
-        TextButton(onClick=onSave){Text(if(saved)"Remove saved copy"else "Save local copy")}
-        Spacer(Modifier.height(24.dp))
-    }}
-}
-@Composable private fun BusinessContactRow(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,value:String,onClick:(()->Unit)?=null) {
-    Row(Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable(onClickLabel="$label: $value",onClick=onClick)else Modifier).padding(horizontal=14.dp,vertical=11.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-        Icon(icon,null,Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(13.dp)).padding(8.dp),tint=MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,style=MaterialTheme.typography.bodyLarge,color=if(onClick!=null)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)}
-        if(onClick!=null)Icon(Icons.Rounded.ChevronRight,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 @Composable private fun EvidenceDetails(evidence:List<LocalFieldEvidence>,onOpen:(String)->Unit,onImage:((String,String)->Unit)?=null,clean:(String)->String={it},available:((String)->LocalLinkCheck?)?=null,onExpand:(()->Unit)?=null) {
-    var expanded by remember {mutableStateOf(false)}
-    TextButton(onClick={expanded=!expanded;if(expanded)onExpand?.invoke()}){Icon(Icons.Rounded.Info,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(if(expanded)"Hide sources"else "Where this information came from")}
-    if(expanded)LocalDiscoveryPresentation.sources(evidence,clean).take(12).forEach {source->Column(verticalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.testTag("Discovery source ${source.url}")) {
-        Text(source.fields.joinToString(" · "){it.replaceFirstChar(Char::titlecase)},fontWeight=FontWeight.SemiBold,fontSize=12.sp)
-        Text("Retrieved "+Instant.ofEpochMilli(source.checkedAt).atZone(ZoneId.systemDefault()).toLocalDate(),fontSize=11.sp)
-        source.excerpts.forEach {Text(it,fontSize=12.sp)}
-        source.images.forEach {image->if(onImage!=null)TextButton(onClick={onImage(image,source.url)}){Text("Inspect source flyer")}}
-        source.licenses.forEach {Text(it,fontSize=11.sp)}
-        val status=available?.invoke(source.url)
-        if(available!=null&&status?.state!=LocalLinkState.AVAILABLE)Text(IdentityDisplay.domain(source.url)+when(status?.state){LocalLinkState.UNAVAILABLE->" · unavailable";LocalLinkState.CHECKING->" · checking";else->" · not checked"},fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        if(available==null||status?.state !in setOf(LocalLinkState.UNAVAILABLE,LocalLinkState.CHECKING))TextButton(onClick={onOpen(status?.destination ?: source.url)}){Text(IdentityDisplay.domain(source.url)+(if(available!=null&&status?.state!=LocalLinkState.AVAILABLE)" · open source"else ""),maxLines=1,overflow=TextOverflow.Ellipsis)}
-    }}
+    if (evidence.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    DetailGroup {
+        Row(Modifier.fillMaxWidth().clickable(role=Role.Button) {
+            expanded=!expanded
+            if (expanded) onExpand?.invoke()
+        }.heightIn(min=48.dp).padding(horizontal=15.dp, vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Rounded.Info,null,Modifier.size(19.dp),tint=MaterialTheme.colorScheme.primary)
+            Text(if (expanded) "Hide sources" else "Where this information came from",
+                Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+            Icon(if(expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,null)
+        }
+        if (expanded) LocalDiscoveryPresentation.sources(evidence,clean).take(12).forEach { source ->
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+            Column(verticalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.padding(horizontal=16.dp, vertical=10.dp)
+                .testTag("Discovery source ${source.url}")) {
+                Text(source.fields.joinToString(" · "){it.replaceFirstChar(Char::titlecase)},fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+                Text("Retrieved "+Instant.ofEpochMilli(source.checkedAt).atZone(ZoneId.systemDefault()).toLocalDate(),fontSize=11.sp)
+                source.excerpts.forEach {Text(it,fontSize=12.sp)}
+                source.images.forEach {image->if(onImage!=null)TextButton(onClick={onImage(image,source.url)}){Text("Inspect source flyer")}}
+                source.licenses.forEach {Text(it,fontSize=11.sp)}
+                val status=available?.invoke(source.url)
+                if(available!=null&&status?.state!=LocalLinkState.AVAILABLE)Text(IdentityDisplay.domain(source.url)+when(status?.state){LocalLinkState.UNAVAILABLE->" · unavailable";LocalLinkState.CHECKING->" · checking";else->" · not checked"},fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(available==null||status?.state !in setOf(LocalLinkState.UNAVAILABLE,LocalLinkState.CHECKING))TextButton(onClick={onOpen(status?.destination ?: source.url)}){Text(IdentityDisplay.domain(source.url)+(if(available!=null&&status?.state!=LocalLinkState.AVAILABLE)" · open source"else ""),maxLines=1,overflow=TextOverflow.Ellipsis)}
+            }
+        }
+    }
 }
 internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):String {
     val zone=area?.zoneId ?: event.start.zoneId
@@ -407,41 +454,46 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun EventDetails(value:LocalEvent,area:LocalArea?,query:String="",saved:Boolean,onDismiss:()->Unit,onSave:()->Unit,onRead:(String)->Unit,onImage:(String,String)->Unit,repo:Repository?=null,activity:(@Composable ()->Unit)?=null) {
-        val checks=repo?.localLinks?.state?.collectAsState()?.value
-        val scope=rememberCoroutineScope()
-        LocalDetailSheet(onDismiss,activity) {Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).testTag("Event details"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            EventStamp(value, area)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(value.title, style = MaterialTheme.typography.titleLarge)
-                Text(eventTime(value,area), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            DiscoveryBookmark(saved, if (saved) "Remove saved copy" else "Save local copy", onSave)
-        }
-        if (value.status != "scheduled" && value.status.isNotBlank()) {
-            Text(value.status, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-        }
-        if(repo!=null)EventAnnouncementLinks(value,repo,onRead)else LocalDiscoveryPresentation.eventLinks(value).take(1).forEach {link->TextButton(onClick={onRead(link.url)}){Text(if(link.registration)"Registration & details"else IdentityDisplay.domain(link.url))}}
-        val facts = listOf(
-            Icons.Rounded.Place to value.venue,
-            Icons.Rounded.Map to value.address,
-            Icons.Rounded.LocalActivity to value.price,
-            Icons.Rounded.People to value.age.takeIf(String::isNotBlank)?.let { "Ages $it" }.orEmpty(),
-            Icons.Rounded.Person to value.organizer
-        ).filter { it.second.isNotBlank() }.distinctBy { it.second }
-        if (facts.isNotEmpty()) Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                facts.forEach { (icon, text) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(text, style = MaterialTheme.typography.bodyMedium)
+    val checks=repo?.localLinks?.state?.collectAsState()?.value
+    val scope=rememberCoroutineScope()
+    LocalDetailSheet(onDismiss, activity, action={ DetailSave(saved, onSave) }) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp)
+            .testTag("Event details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            DetailPass(value.title, eventTime(value,area), value.status.takeUnless { it=="scheduled" }.orEmpty(),
+                event=true, badge={ EventStamp(value,area) }) {
+                val address = value.address.ifBlank { value.locality }
+                if (value.venue.isNotBlank()) DetailRow(Icons.Rounded.Place,"Venue",value.venue)
+                if (address.isNotBlank() && !value.venue.equals(address, ignoreCase=true))
+                    DetailRow(Icons.Rounded.Map, if (value.address.isBlank()) "Area" else "Address", address)
+                if (value.online) DetailRow(Icons.Rounded.Language, "Attendance", "Online")
+                Admission(value)
+                if (value.urls.isNotEmpty() || !value.registrationUrl.isNullOrBlank()) {
+                    TicketTear()
+                    Column(Modifier.fillMaxWidth().padding(horizontal=15.dp, vertical=10.dp)) {
+                        if (repo != null) EventAnnouncementLinks(value,repo,onRead)
+                        else LocalDiscoveryPresentation.eventLinks(value).firstOrNull()?.let { link ->
+                            TextButton(onClick={ onRead(link.url) }) {
+                                Text(if(link.registration) "Registration & details" else IdentityDisplay.domain(link.url))
+                            }
+                        }
                     }
                 }
             }
+            DetailAbout(value.description)
+            if (value.organizer.isNotBlank()) DetailGroup {
+                DetailRow(Icons.Rounded.Person, "Organizer", value.organizer)
+            }
+            val context = remember(query,value) {
+                LocalEventIntent.parse(query).match(value).let { (it.reasons + it.unknowns).distinct() }
+            }
+            if (context.isNotEmpty()) DetailGroup("Your search") {
+                context.forEach { reason -> Text(reason, Modifier.padding(start=16.dp,end=16.dp,bottom=8.dp),
+                    style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            EvidenceDetails(value.evidence, onOpen=onRead, onImage=onImage, clean=repo?.cleaner?.let {it::clean} ?: {it},
+                available=repo?.localLinks?.let { links->{url->links.check(url,value,checks.orEmpty())} },
+                onExpand=repo?.let { { scope.launch { it.localLinks.inspect(value,includeSources=true) } } })
+            Spacer(Modifier.height(20.dp))
         }
-        LocalEventIntent.parse(query).match(value).let {match->(match.reasons+match.unknowns).distinct().forEach {Text(it,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
-        if(value.description.isNotBlank())Text(value.description)
-        EvidenceDetails(value.evidence,onOpen={onRead(it)},onImage={url,source->onImage(url,source)},clean=repo?.cleaner?.let {it::clean} ?: {it},available=repo?.localLinks?.let {links->{url->links.check(url,value,checks.orEmpty())}},onExpand=repo?.let {{scope.launch {it.localLinks.inspect(value,includeSources=true)}}})
-        TextButton(onClick={onSave()}){Text(if(saved)"Remove saved copy"else "Save local copy")};Spacer(Modifier.height(24.dp))
-    }}
+    }
 }

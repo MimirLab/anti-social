@@ -14,6 +14,9 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import app.antisocial.core.Platform
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -24,9 +27,12 @@ private val Midnight = Color(0xFF182633)
 
 // The little machine from the refresh gesture, on its best corporate behaviour.
 // A single bow and blink. Read the animation in draw only, never while laying out text.
-@Composable internal fun PressIllustration(scene: ReaderScene) {
+@Composable internal fun PressIllustration(scene: ReaderScene, searchPlatform: Platform? = null) {
+    val spot = remember(searchPlatform) { searchPlatform?.let(::searchSpot) }
+    val prop = spot?.let { rememberVectorPainter(it.prop) }
+    val reaction = spot?.let { rememberVectorPainter(it.reaction) }
     val motion = motionEnabled()
-    val entry = remember(scene, motion) { Animatable(if (motion) 0f else 1f) }
+    val entry = remember(scene, motion, searchPlatform) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(entry) {
         if (motion) entry.animateTo(1f, tween(820, easing = LinearEasing))
     }
@@ -36,7 +42,7 @@ private val Midnight = Color(0xFF182633)
             val nod = sin(t * PI).toFloat()
             val night = scene == ReaderScene.FEED || scene == ReaderScene.EVENTS || scene == ReaderScene.HISTORY
             val sky = when (scene) {
-                ReaderScene.SEARCH -> Lilac
+                ReaderScene.SEARCH -> spot?.sky ?: Lilac
                 ReaderScene.SUBSCRIPTIONS -> Butter
                 ReaderScene.BUSINESSES -> Color(0xFFA5DEEF)
                 ReaderScene.LIBRARY -> BrandMint
@@ -71,7 +77,12 @@ private val Midnight = Color(0xFF182633)
                         heart(270f, 32f)
                     }
                 }
-                ReaderScene.SEARCH, ReaderScene.HISTORY -> {
+                ReaderScene.SEARCH, ReaderScene.HISTORY -> if (prop != null && reaction != null) {
+                    sticker(prop, 51f, 55f - 6f * nod, 51f, -13f + nod * 8f, Cream)
+                    sticker(reaction, 269f, 53f + 4f * nod, 42f, 15f - nod * 10f, Butter)
+                    spark(80f, 83f, 6f, BrandInk)
+                    spark(290f, 19f, 5f, BrandInk)
+                } else {
                     rotate(-20f, Offset(53f, 49f)) {
                         drawCircle(Coral, 23f, Offset(53f, 49f))
                         drawCircle(BrandInk, 23f, Offset(53f, 49f), style = Stroke(2f))
@@ -130,6 +141,18 @@ private val Midnight = Color(0xFF182633)
                     drawCircle(BrandInk, 12f, Offset(19f, 3f), style = Stroke(3f))
                 }
             }
+        }
+    }
+}
+
+private fun DrawScope.sticker(icon: Painter, x: Float, y: Float, width: Float, angle: Float, fill: Color) {
+    rotate(angle, Offset(x, y)) {
+        val r = width / 2
+        panel(x - r + 2f, y - r + 3f, width, width, 13f, BrandInk, BrandInk)
+        panel(x - r, y - r, width, width, 13f, fill, BrandInk)
+        val side = width * .63f
+        translate(x - side / 2, y - side / 2) {
+            with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(BrandInk)) }
         }
     }
 }
@@ -220,6 +243,54 @@ private fun DrawScope.executive(progress: Float) {
                     drawCircle(when (i % 3) { 0 -> Butter; 1 -> Coral; else -> Cream }, radius, c)
                 }
             }
+        }
+    }
+}
+
+/** A short, edge-to-edge scene for an opened pass. The data below stays still as it fills in. */
+@Composable internal fun DetailStrip(event: Boolean, modifier: Modifier = Modifier) {
+    val motion = motionEnabled()
+    val entry = remember(event, motion) { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(entry) { if (motion) entry.animateTo(1f, tween(760, easing = LinearEasing)) }
+    Canvas(modifier) {
+        val t = entry.value
+        val pop = sin(t * PI).toFloat()
+        val unit = size.height / 74f
+        val width = size.width / unit
+        withTransform({ scale(unit, unit, Offset.Zero) }) {
+            val x = width * .63f
+            drawRect(if (event) Midnight else Color(0xFF9BDDF5), size = Size(width, 74f))
+            drawCircle(if (event) Butter else Cream, 51f, Offset(x, 65f))
+            for (i in 0..(width / 24f).toInt()) {
+                val left = i * 24f - 4f
+                val top = 33f + i * 17 % 27
+                panel(left, top, 26f, 50f, 2f, if (i % 2 == 0) Pine else BrandInk, BrandInk)
+                repeat(3) { a -> repeat(3) { b ->
+                    if ((a+b+i)%3 != 0) drawRect(BrandMint, Offset(left+4+a*7, top+6+b*8), Size(3f,4f))
+                } }
+            }
+            if (event) {
+                for (cx in listOf(x - 81f, width - 35f)) {
+                    repeat(12) { i ->
+                        rotate(i * 30f + 8f * pop, Offset(cx, 25f)) {
+                            drawLine(if (i%2 == 0) Coral else Butter, Offset(cx, 15f),
+                                Offset(cx, (if (i%2 == 0) 6f else 10f) - pop*3f), 2.5f, StrokeCap.Round)
+                        }
+                    }
+                }
+            } else {
+                for (left in listOf(x-133f, width-63f)) {
+                    panel(left, 41f, 63f, 43f, 2f, Cream, BrandInk)
+                    panel(left+8, 52f, 47f, 25f, 2f, Pine, BrandInk)
+                    repeat(6) { i -> panel(left-2+i*11f, 29f, 11f, 20f, 5f,
+                        if (i%2 == 0) Coral else Butter, BrandInk) }
+                }
+            }
+            val ink = if (event) Cream else BrandInk
+            spark(x-48f, 19f, 5f+pop*3f, ink)
+            spark(x+44f, 25f, 8f-3f*pop, ink)
+            spark(x+53f, 10f, 3f, ink)
+            withTransform({ translate(x,40f+6f*(1f-t)); scale(1.17f,1.17f,Offset.Zero) }) { executive(t) }
         }
     }
 }

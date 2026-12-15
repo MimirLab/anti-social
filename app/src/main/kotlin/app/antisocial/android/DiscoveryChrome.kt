@@ -99,7 +99,8 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
 /** Keep focus and typing on the same node while local results stream in. */
 @Composable internal fun DiscoveryQuery(
     text: String, hint: String, onChange: (String) -> Unit, onSearch: () -> Unit,
-    modifier: Modifier = Modifier, tag: String = "Discovery query", action: String = "Search"
+    modifier: Modifier = Modifier, tag: String = "Discovery query", action: String = "Search",
+    clearable: Boolean = text.isNotEmpty(), onClear: () -> Unit = { onChange("") }
 ) {
     val colors = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
@@ -120,7 +121,7 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     field()
                 }
-                if (text.isNotEmpty()) IconButton(onClick = { onChange("") }) {
+                if (clearable) IconButton(onClick = onClear) {
                     Icon(Icons.Rounded.Cancel, "Clear search", Modifier.size(19.dp), tint = colors.onSurfaceVariant)
                 }
                 IconButton(onClick = onSearch, modifier = Modifier.testTag(if (action == "Search") "Run discovery search" else action)) {
@@ -236,8 +237,9 @@ internal enum class DiscoveryPanel { AREA, SEARCH_IN_AREA, COVERAGE }
         else -> ReaderWelcome(
             if (events) "Your next offline activity." else "Real places. Zero ad spend.",
             if (events) "Search by interest or leave it blank to see what’s on." else "Search for a place by name or try a category.",
-            inset, scene = scene, showArtwork = artwork
+            inset.testTag("Discovery welcome"), scene = scene, showArtwork = artwork
         ) {
+            if (!artwork && state.cleared) PressSeal(Modifier.size(46.dp))
             if (state.text.isBlank()) Row(Modifier.readerScroll(MaterialTheme.colorScheme.background),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val topics = if (events) listOf("Live music", "Markets", "Kids") else listOf("Coffee", "Pizza", "Books")

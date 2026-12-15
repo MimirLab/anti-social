@@ -132,6 +132,9 @@ class LocalDiscoveryTest {
             ui.onNodeWithText("Search complete").assertIsDisplayed()
             ui.onNodeWithContentDescription("Clear search").performClick()
             ui.runOnIdle { assertEquals("", model.localSearch.state.value.text) }
+            ui.onNodeWithTag("Discovery welcome").assertIsDisplayed()
+            ui.onNodeWithTag("Business ${cafe.id}").assertDoesNotExist()
+            evidence("cleared-business")
             ui.onNodeWithTag("Discovery area").performClick()
             ui.onNodeWithTag("Distance unit mi").performClick()
             ui.onNodeWithText("30 mi").assertIsDisplayed().performClick()
@@ -161,6 +164,104 @@ class LocalDiscoveryTest {
         assertEquals("Coffee",query.text)
         ui.waitUntil(10_000) { model.localSearch.state.value.phase == LocalSearchPhase.COMPLETE }
         evidence("empty-business-search")
+    }
+
+    @Test fun deletingTheEventQueryLeavesTheWelcomeUpEvenAfterACacheRefresh() {
+        val event = LocalEvent("fixture-art", "Printing workshop",
+            LocalEventTime(area.today().plusDays(1).toString(), allDay=true), locality=area.name, point=area.point,
+            checkedAt=System.currentTimeMillis())
+        runBlocking(Dispatchers.IO) { repo.localDiscovery.ingest(LocalExtraction(events=listOf(event)),area) }
+        ui.runOnIdle {
+            model.localSearch.backend = fixture(LocalExtraction(validEmpty=true))
+            model.localSearch.mode(LocalSearchMode.EVENTS)
+        }
+        ui.onNodeWithTag("Discovery query").performTextInput("workshop")
+        ui.waitUntil(5_000) { model.localSearch.state.value.events.any { it.id == event.id } }
+        ui.onNodeWithTag("Discovery query").performTextClearance()
+        ui.waitUntil { model.localSearch.state.value.cleared }
+        runBlocking { model.localSearch.publish() }
+        ui.onNodeWithTag("Discovery welcome").assertIsDisplayed()
+        ui.onNodeWithTag("Event ${event.id}").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        evidence("cleared-event")
+        ui.onNodeWithTag("Run discovery search").performClick()
+        ui.waitUntil(10_000) { model.localSearch.state.value.events.any { it.id == event.id } }
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithTag("Discovery welcome").assertIsDisplayed()
+        ui.onNodeWithTag("Event ${event.id}").assertDoesNotExist()
+        assertEquals(area, model.localSearch.state.value.area)
+        evidence("cleared-blank-event")
+    }
+
+    @Test fun postSearchKeepsTheDestinationAndDraftWithEveryRobotCostume() {
+        val sites = ReaderScope.platforms
+        assertEquals(sites.size, sites.map { searchSpot(it).line }.distinct().size)
+        ui.runOnIdle {
+            repo.prefs.selected = sites
+            model.localSearch.mode(LocalSearchMode.POSTS)
+            model.localSearch.text("first draft")
+        }
+        val picker = ui.onNodeWithTag("Post search platforms")
+        sites.forEach { site ->
+            val tag = "Search site ${site.id}"
+            picker.performScrollToNode(hasTestTag(tag))
+            ui.onNodeWithTag(tag).performClick().assertIsSelected()
+            ui.onNodeWithText("Search ${site.label}").assertIsDisplayed()
+            ui.onNodeWithText(searchSpot(site).line).assertExists()
+            ui.onNodeWithTag("Discovery query").assertTextContains("first draft")
+            if (site in setOf(Platform.FACEBOOK, Platform.REDDIT, Platform.LINKEDIN, Platform.INSTAGRAM)) {
+                evidence("satire-${site.id}")
+            }
+        }
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText(searchSpot(sites.last()).line).assertIsDisplayed()
+    }
+
+    @Test fun passesPrioritizeTheScheduleAndKeepActionsReachable() {
+        val now = System.currentTimeMillis()
+        val site = "https://coppercup.fixture.invalid"
+        val cafe = place.copy(id="fixture-cafe",name="Copper Cup", category="cafe",
+            description="A courtyard café serving hand-roasted coffee and pastries from the bakery next door.",
+            websites=listOf(site), phones=listOf("+61 3 5550 0142"), emails=listOf("hello@coppercup.fixture.invalid"),
+            hours="Mon–Fri  7 am – 5 pm · Sat–Sun  8 am – 3 pm",
+            menus=listOf(LocalMenu("$site/menu","Breakfast",checkedAt=now,items=listOf(LocalMenuItem("Brioche")))),
+            evidence=listOf(LocalFieldEvidence("booking","$site/book",site,now,LocalEvidenceKind.PUBLISHER)))
+        var destination = ""
+        ui.runOnIdle {
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    BusinessDetails(cafe,area,LocalDistanceUnit.KILOMETRES,false,false,null,{},{},{},{destination=it})
+                }
+            }
+        }
+        ui.onNodeWithTag("Read restaurant menu").assertExists()
+        ui.onNodeWithText("Hours").assertExists()
+        evidence("place-pass")
+        ui.onNodeWithText("Reservations").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals("$site/book",destination) }
+        ui.onNodeWithText("Where this information came from").performScrollTo().performClick()
+        ui.onNodeWithTag("Discovery source ${LocalDiscoveryPresentation.url(site)}").performScrollTo().assertIsDisplayed()
+        evidence("place-sources")
+        val url = "$site/tickets"
+        val event = LocalEvent("fixture-jazz","Jazz in the courtyard",
+            LocalEventTime(area.today().plusDays(2).toString()+"T18:30",area.zoneId),
+            description="The house trio opens the night with a set of standards. Doors open at 6 pm.",
+            venue=cafe.name,address=cafe.address,locality=area.name,point=area.point,organizer="Courtyard Sessions",
+            registrationUrl=url,price="$12",age="12+",checkedAt=now)
+        repo.localLinks.rememberReadable(url, "Get tickets",event)
+        ui.runOnIdle {
+            val repository=repo
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    EventDetails(event,area,saved=false,onDismiss={},onSave={},onRead={destination=it},onImage={_,_->},repo=repository)
+                }
+            }
+        }
+        ui.onNodeWithText("$12").assertExists()
+        ui.onNodeWithText("Ages 12+").assertExists()
+        evidence("event-pass")
+        ui.onNodeWithTag("Announcement $url").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(url,destination) }
     }
 
     @Test fun nativeSearchConnectsBusinessesToSocialAccountsAndDisplaysDatedEvents() {
@@ -464,7 +565,7 @@ class LocalDiscoveryTest {
         ui.runOnIdle {deliver.complete(Unit)}
         ui.waitUntil(10_000){model.localSearch.state.value.businesses.any {LocalBusinessDetails.facts(it).any {f->f.value==menu}}&&!model.localSearch.state.value.enriching}
         ui.onNodeWithText("Menu").performScrollTo().assertIsDisplayed();evidence("enriched-details")
-        ui.onNodeWithText("Save local copy").performScrollTo().performClick()
+        ui.onNodeWithText("Save local copy").assertIsDisplayed().performClick()
         ui.waitUntil {place.id in model.localSearch.state.value.saved}
         runBlocking(Dispatchers.IO){assertTrue(repo.localDiscovery.businesses(null,true).first {it.id==place.id}.evidence.any {it.field=="menu"&&it.value==menu})}
     }
