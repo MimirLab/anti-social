@@ -20,16 +20,29 @@ object LocalBusinessPhotos {
     private val cdns=setOf("squarespace-cdn.com","squarespace.com","wixstatic.com","cloudfront.net",
         "cloudinary.com","imgix.net","popmenucloud.com","getbento.com","shopify.com","wp.com",
         "webflow.com","website-files.com","cdn-website.com","godaddysites.com","wsimg.com","weebly.com")
+    private val widthSlot=Regex("""(?:\{width\}|%7Bwidth%7D)""",RegexOption.IGNORE_CASE)
+    private val unresolved=Regex("""[{}]|%7[BD]""",RegexOption.IGNORE_CASE)
     private val queryKeys=setOf("w","h","width","height","q","quality","format","auto","fit","crop","v","ver","fm","dpr","resize","ssl","size")
     private fun host(url:String)=url.toHttpUrlOrNull()?.host?.removePrefix("www.")
     private fun image(source:String,raw:String):String? {
-        if(raw.isBlank()||raw.length>1600||raw.startsWith("data:",true))return null
+        if(raw.isBlank()||raw.length>1600||raw.startsWith("data:",true)||unresolved.containsMatchIn(raw))return null
         val link=LocalDiscoveryIdentity.url(raw.trim(),source)?.toHttpUrlOrNull() ?: return null
         if(link.toString().length>1600||!AutomaticLinks.mayRead(link)||!raster.containsMatchIn(link.encodedPath)||
             decoration.containsMatchIn(link.encodedPath)||link.queryParameterNames.any {it.lowercase() !in queryKeys})return null
         val root=host(source) ?: return null
         if(link.host!=root&&!link.host.endsWith(".$root")&&cdns.none {link.host.endsWith(".$it")})return null
         return link.toString()
+    }
+    /** A lazy image address can be a template. Select a size the publisher
+     * actually declares, and leave the host and query untouched. */
+    private fun rendition(raw:String,widths:String):String? {
+        if(raw.isBlank()||raw.length>1600)return null
+        val slot=widthSlot.find(raw) ?: return raw
+        val name=raw.substringBefore('?').substringAfterLast('/')
+        if(!widthSlot.containsMatchIn(name)||widths.length>256)return null
+        val width=widths.trim().removeSurrounding("[","]").split(',').mapNotNull {it.trim().toIntOrNull()}
+            .filter {it in 320..1440}.minByOrNull {kotlin.math.abs(it-960)} ?: return null
+        return raw.replaceRange(slot.range,width.toString())
     }
     private fun identity(p:LocalBusinessPhoto)=p.url.substringBefore('?').replace(resized,"")
     fun merge(a:List<LocalBusinessPhoto>?,b:List<LocalBusinessPhoto>?):List<LocalBusinessPhoto>? {
@@ -104,8 +117,13 @@ object LocalBusinessPhotos {
             val height=img.attr("height").toIntOrNull()
             if(width!=null&&width<180||height!=null&&height<108)continue
             val alt=img.attr("alt").ifBlank {img.attr("title")}
-            val raw=img.attr("data-src").ifBlank {img.attr("data-lazy-src")}.ifBlank {img.attr("src")}
-            offer(raw,alt)
+            val widths=img.attr("data-widths")
+            for(attr in listOf("data-src","data-lazy-src","src")) {
+                val raw=rendition(img.attr(attr),widths) ?: continue
+                val before=offers.size
+                offer(raw,alt)
+                if(offers.size>before)break
+            }
         }
         page.select("meta[property=og:image],meta[name=twitter:image]").take(3).forEach {
             offer(it.attr("content"),declared=true)

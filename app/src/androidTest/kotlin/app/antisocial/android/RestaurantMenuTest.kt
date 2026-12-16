@@ -54,10 +54,11 @@ class RestaurantMenuTest {
     }
 
     @Test fun sitePicturesWorkWithoutAnyYelpListing() {
-        val data=LocalStructuredData.html("<address>12 Main Street, Sampleton</address><img src='/entrance.jpg' alt='Entrance'>",
+        val data=LocalStructuredData.html("<address>12 Main Street, Sampleton</address><img data-src='/entrance_{width}x.jpg' data-widths='[360,900,1800]' alt='Entrance'>",
             place.websites.single(),at,area,place)
         val value=data.businesses.single {it.id==place.id}
         val photo=value.websitePhotos!!.single()
+        assertTrue(photo.url.endsWith("/entrance_900x.jpg"))
         val key=Repository.hash(photo.url)
         val file=File(ui.activity.cacheDir,"fixture-website-entrance.png")
         try {

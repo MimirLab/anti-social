@@ -65,6 +65,22 @@ class LocalBusinessPhotosTest {
         assertFalse(LocalBusinessPhotos.valid(listOf(photo.copy(source="https://other.example/"))))
     }
 
+    @Test fun lazyWidthsUseOnlyPublishedSizesAndUnresolvedTemplatesNeverBecomePhotos() {
+        val page="""
+            <img src="/cup_200x200.jpg" data-src="/cup_{width}x.jpg?v=1" data-widths="[180, 900, 1200, 2048]">
+            <img src="/pastry.jpg" data-src="/pastry_{width}x.jpg">
+            <img data-src="/store_%7Bwidth%7Dx.jpg" data-widths="[360, 720]">
+            <img data-src="/never_{width}x.jpg" data-widths="[80, 5000]">
+            <img data-src="/never_{width}x{height}.jpg" data-widths="[720]">
+            <img data-src="/never.jpg?w={width}" data-widths="[720]">
+            <img src="/never_%7Bwidth%7Dx.jpg">
+        """
+        val photos=read(page)
+        assertEquals(listOf("cup_900x.jpg?v=1","pastry.jpg","store_720x.jpg"),photos.map {it.url.removePrefix(site)})
+        assertTrue(LocalBusinessPhotos.valid(photos))
+        assertTrue(read("<img data-src='/cup_{width}x.jpg'>").isEmpty())
+    }
+
     @Test fun literalImageBelongsToTheMatchingEntityAndSurvivesMenuWashing() {
         val page="""
             <script type="application/ld+json">
