@@ -52,7 +52,8 @@ class LocalGalleryLiveTest {
             }
             override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
                 if(!LocalYelpRoutes.handles(source.url))return backend.read(source,query,business).also {data->
-                    if(data.businesses.any {!it.websitePhotos.isNullOrEmpty()})trace("website photos "+data.businesses.sumOf {it.websitePhotos.orEmpty().size})
+                    if(data.businesses.any {!it.websitePhotos.isNullOrEmpty()})trace("website photos "+data.businesses.sumOf {it.websitePhotos.orEmpty().size}+
+                        " on "+source.url.substringBefore('?').take(150)+" for "+business?.name?.take(100))
                 }
                 trace("read "+source.url)
                 return try {backend.read(source,query,business).also {trace("photos "+it.businesses.sumOf {b->b.yelp?.photos.orEmpty().size})}}

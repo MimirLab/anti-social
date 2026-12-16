@@ -865,6 +865,36 @@ class LocalDiscoveryTest {
         assertTrue(reads.values.all {it.get()==1})
     }
 
+    @Test fun anOpenCardPicksUpAPublisherThatArrivesAfterADirectoryLink() {
+        val url="https://harborbooks.test/"
+        val shop=place.copy(id="fixture-late-site",name="Harbor Books",category="bookstore",phones=emptyList(),
+            sourceIds=listOf("fixture-late-site"),websites=listOf("https://www.yelp.com/biz/harborbooks"),socials=emptyList())
+        val controller=model.localSearch
+        val calls=java.util.Collections.synchronizedList(mutableListOf<String>())
+        ui.runOnIdle {
+            controller.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction(validEmpty=true)) {
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    calls+=source.url
+                    return LocalStructuredData.html("<img alt='Bookshelves' src='/shelves.jpg'>",source.url,
+                        System.currentTimeMillis(),area,business)
+                }
+            }
+            controller.search(force=true)
+        }
+        show()
+        ui.waitUntil(10000){controller.state.value.let {!it.loading&&!it.enriching}}
+        runBlocking(Dispatchers.IO){repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(shop)),area)}
+        ui.waitUntil(8000){controller.state.value.businesses.any {it.id==shop.id}}
+        ui.onNodeWithTag("Business "+shop.id).performClick()
+        ui.onNodeWithTag("Business photos").assertDoesNotExist()
+        runBlocking(Dispatchers.IO) {
+            val copy=shop.copy(websites=listOf(url))
+            repo.localDiscovery.ingest(LocalExtraction(businesses=listOf(copy)),area)
+        }
+        ui.waitUntil(8000){ui.onAllNodesWithTag("Business photos").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(listOf(url),calls)
+    }
+
     @Test fun openingALateShopUsesItsWebsiteThenChecksTheDeclaredProfile() {
         val shop=place.copy(id="fixture-late",name="Harbor Books",category="bookstore",phones=emptyList(),
             sourceIds=listOf("fixture-late"),websites=listOf("https://harborbooks.test/"),socials=emptyList())

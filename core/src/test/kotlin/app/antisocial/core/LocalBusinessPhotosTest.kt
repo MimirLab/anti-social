@@ -21,9 +21,14 @@ class LocalBusinessPhotosTest {
 
     @Test fun upgradeRechecksSuccessfulLegacyReadsOnceAndRespectsBackoff() {
         val old=com.google.gson.Gson().fromJson("""{"checkedAt":100,"nextAt":900}""",LocalRouteYield::class.java)
-        assertTrue(old.needsPhotoCheck())
-        assertFalse(LocalBusinessEnrichment.failed(old,200).needsPhotoCheck())
-        assertFalse(LocalBusinessEnrichment.observe(old,LocalExtraction(),5,200).needsPhotoCheck())
+        assertTrue(old.needsPhotoCheck(shop.id))
+        assertFalse(LocalBusinessEnrichment.failed(old,200).needsPhotoCheck(shop.id))
+        val read=LocalBusinessEnrichment.observe(old,LocalExtraction(),5,200,photoOwner=shop.id)
+        assertFalse(read.needsPhotoCheck(shop.id))
+        assertTrue(read.needsPhotoCheck("other"))
+        val second=LocalBusinessEnrichment.observe(read,LocalExtraction(),5,300,photoOwner="other")
+        assertFalse(second.needsPhotoCheck(shop.id))
+        assertFalse(second.needsPhotoCheck("other"))
     }
 
     @Test fun businessWebsiteIsAnIndependentGalleryWithBranchScopedPictures() {
@@ -50,6 +55,7 @@ class LocalBusinessPhotosTest {
         assertTrue(read(markup+"<address>82 River St, Sampleton</address>").isEmpty())
         assertEquals(listOf("all"),read(markup.replace("<address>80 River St, Sampleton</address>","")).map {it.category})
         val bad="""
+            <meta property="og:image" content="/brand_social_v2_1200x1200.png">
             <img src="/pixel.jpg"><img width="1" src="/thing.jpg">
             <img src="/images/logo.png"><img src="/gift-card.jpg">
             <img src="https://tracking.example/photo.jpg">

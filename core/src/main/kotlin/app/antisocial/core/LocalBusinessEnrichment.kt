@@ -8,10 +8,10 @@ enum class LocalBusinessField(val key:String,val weight:Int) {
     EMAIL("email",2), VISIT("visit",3), ABOUT("about",1), MENU("menu",4)
 }
 data class LocalRouteYield(val fields:List<String> = emptyList(),val fingerprint:String="",val stable:Int=0,
-    val failures:Int=0,val elapsedMs:Long=0,val checkedAt:Long=0,val nextAt:Long=0,val checkedPhotos:Boolean=false) {
-    /** One recheck of a successful website read made before site photos were collected.
-     * An unavailable source keeps its normal retry deadline across an upgrade. */
-    fun needsPhotoCheck()=!checkedPhotos&&failures==0&&checkedAt>0
+    val failures:Int=0,val elapsedMs:Long=0,val checkedAt:Long=0,val nextAt:Long=0,val photoOwners:List<String>?=null) {
+    /** A shared URL previously read for another branch, or without a subject,
+     * does not establish whether this location has pictures. Keep failure backoff. */
+    fun needsPhotoCheck(id:String)=failures==0&&checkedAt>0&&id !in photoOwners.orEmpty()
 }
 
 object LocalBusinessEnrichment {
@@ -56,7 +56,7 @@ object LocalBusinessEnrichment {
         }
         return ("\""+business.name.replace('"',' ').take(160)+"\" "+area.label+" "+terms).take(512)
     }
-    fun observe(old:LocalRouteYield?,data:LocalExtraction,elapsed:Long,at:Long,calendar:Boolean=false):LocalRouteYield {
+    fun observe(old:LocalRouteYield?,data:LocalExtraction,elapsed:Long,at:Long,calendar:Boolean=false,photoOwner:String?=null):LocalRouteYield {
         val fields=data.businesses.flatMap {snapshot(it).filterValues(String::isNotBlank).keys}.map {it.key}.distinct().sorted()
         val content=data.businesses.sortedBy {it.id}.joinToString("\n") {it.id+snapshot(it).values.joinToString("|")}+
             data.events.sortedBy {it.id}.joinToString("\n"){listOf(it.id,it.title,it.start.identity,it.end?.identity,it.status,it.description,it.venue,it.address,it.locality,it.point,it.price,it.age,it.registrationUrl,it.organizer,it.organizerUrl).joinToString("|")}+
@@ -67,7 +67,8 @@ object LocalBusinessEnrichment {
         val menu=data.businesses.any {it.menus.orEmpty().isNotEmpty()}
         val base=if(calendar)30L*60000 else 6L*3600000
         val delay=(base*(1L shl stable.coerceIn(0,5))).coerceAtMost(if(calendar)6L*3600000 else if(menu)86400000 else 7L*86400000)
-        return LocalRouteYield(fields,fingerprint,stable.coerceAtMost(12),0,elapsed.coerceIn(0,120000),at,at+delay,checkedPhotos=true)
+        return LocalRouteYield(fields,fingerprint,stable.coerceAtMost(12),0,elapsed.coerceIn(0,120000),at,at+delay,photoOwners=
+            if(photoOwner==null)old?.photoOwners else (listOf(photoOwner)+old?.photoOwners.orEmpty()).distinct().take(8))
     }
     fun failed(old:LocalRouteYield?,at:Long):LocalRouteYield {
         val failures=((old?.failures ?: 0)+1).coerceAtMost(12)

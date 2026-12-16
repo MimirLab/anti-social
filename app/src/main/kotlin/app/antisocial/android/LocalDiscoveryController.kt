@@ -356,7 +356,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     val source=routes.filter {it.url !in visited}.sortedBy {LocalMenuRouting.priority(it,owner)}.firstOrNull {candidate->
                         val history=store.cache(LocalBusinessEnrichment.key(candidate))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
                         force||history==null||history.nextAt<=System.currentTimeMillis()||
-                            (history.needsPhotoCheck()&&owner.websitePhotos.isNullOrEmpty()&&candidate.url in owner.websites)
+                            (history.needsPhotoCheck(owner.id)&&owner.websitePhotos.isNullOrEmpty()&&candidate.url in owner.websites)
                     } ?: return@withContext
                     visited+=source.url
                     val old=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
@@ -366,7 +366,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         if(data.businesses.isEmpty()&&data.sources.isEmpty())throw SourceFailure(HealthStatus.EMPTY,"No readable menu was supplied")
                         currentCoroutineContext().ensureActive();if(!current())return@withContext
                         store.ingest(data,area,::current)
-                        val observed=LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-before,System.currentTimeMillis())
+                        val observed=LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-before,System.currentTimeMillis(),photoOwner=owner.id)
                         store.sourceResult(area,source.copy(checkedAt=observed.checkedAt,nextCheckAt=observed.nextAt),observed,admit=::current)
                         publish()
                         if(data.businesses.flatMap {it.menus.orEmpty()}.any {m->m.title!="Menu highlights"&&(m.items.isNotEmpty()||m.text.isNotBlank())&&(m.sourceUrl==source.url||m.checkedAt>=before)})return@withContext
@@ -519,28 +519,35 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     private suspend fun selectedWebsite(id:String,area:LocalArea,current:()->Boolean) {
         withTimeoutOrNull(1200){state.first {!it.loading&&!it.enriching}}
         if(!current())return
-        if(store.business(id)?.websites.isNullOrEmpty()&&(state.value.loading||state.value.enriching)) {
-            withTimeoutOrNull(8000) {store.revision.first {!store.business(id)?.websites.isNullOrEmpty()}}
+        // A directory or social link can arrive long before the actual
+        // website. Wait for an eligible page without polling or reserving a
+        // network slot. Closing the card cancels this subscription.
+        val (initial,url)=store.revision.mapNotNull {
+            val b=store.business(id)?.let(LocalBusinessOwnership::repairLegacy) ?: return@mapNotNull null
+            val url=b.websites.sortedBy {LocalBusinessDetails.websitePriority(b,it)}.firstOrNull {
+                !LocalYelpRoutes.handles(it)&&!LocalBusinessDetails.directorySite(b,it)&&
+                    !LocalBusinessOwnership.directoryLink(b,it)&&SocialLinkHosts.platform(it)==null&&
+                    LocalDiscoveryIdentity.url(it)==it
+            } ?: return@mapNotNull null
+            b to url
+        }.first()
+        val keys=localSourceWorkKeys(url)
+        repo.cardWork.active.first {tasks->tasks.none {task->keys.any {it in task.keys}}}
+        if(state.value.menuLoading==id&&LocalMenuRouting.restaurant(initial)) {
+            val menus=LocalMenuRouting.known(initial)
+            if(menus.any {it.url==url}||menus.isEmpty()&&initial.websites.firstOrNull { !LocalBusinessOwnership.directoryLink(initial,it) }==url)
+                state.first {it.menuLoading!=id}
         }
         if(!current())return
         val owner=store.business(id)?.let(LocalBusinessOwnership::repairLegacy) ?: return
+        if(url !in owner.websites)return
         val needsPhotos=owner.websitePhotos.isNullOrEmpty()&&owner.yelp?.photos.isNullOrEmpty()
         if(!needsPhotos&&(owner.socials.any(::readableProfile)||LocalMenuRouting.restaurant(owner)))return
-        val url=owner.websites.sortedBy {LocalBusinessDetails.websitePriority(owner,it)}.firstOrNull {
-            !LocalBusinessDetails.directorySite(owner,it)&&!LocalBusinessOwnership.directoryLink(owner,it)&&
-                SocialLinkHosts.platform(it)==null&&LocalDiscoveryIdentity.url(it)==it
-        } ?: return
-        val keys=localSourceWorkKeys(url)
-        if(repo.cardWork.active.value.any {task->keys.any {it in task.keys}})return
-        if(state.value.menuLoading==id&&LocalMenuRouting.restaurant(owner)) {
-            val menus=LocalMenuRouting.known(owner)
-            if(menus.any {it.url==url}||menus.isEmpty()&&owner.websites.firstOrNull { !LocalBusinessOwnership.directoryLink(owner,it) }==url)return
-        }
         val query=LocalDiscoveryQuery(area)
         val source=LocalPublisherSource(url,businessId=owner.id,label=owner.name)
         if(!LocalOpportunityRouting.allowed(source,query))return
         val old=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
-        if(old!=null&&old.nextAt>System.currentTimeMillis()&&!(needsPhotos&&old.needsPhotoCheck()))return
+        if(old!=null&&old.nextAt>System.currentTimeMillis()&&!(needsPhotos&&old.needsPhotoCheck(owner.id)))return
         repo.cardWork.track(listOf(businessWorkKey(id))+keys,"Website") {
             repo.gateway.discoveryRead {readAdmission.read({false}) {
                 if(!current())return@read
@@ -550,7 +557,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     currentCoroutineContext().ensureActive()
                     if(!current())return@read
                     if(data.businesses.isNotEmpty())store.ingest(data,area,current)
-                    LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-start,System.currentTimeMillis())
+                    LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-start,System.currentTimeMillis(),photoOwner=owner.id)
                 }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
                 catch(e:CancellationException){throw e}
                 catch(_:Exception){LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
@@ -780,7 +787,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                                     // can be read in this same bounded request.
                                     data.sources.forEach {currentSources.add(it.url)}
                                     if(data.sources.any {it.url !in visited})followup.set(true)
-                                    val observed=LocalBusinessEnrichment.observe(previous,data,System.currentTimeMillis()-before,System.currentTimeMillis(),calendar=query.mode==LocalSearchMode.EVENTS)
+                                    val observed=LocalBusinessEnrichment.observe(previous,data,System.currentTimeMillis()-before,System.currentTimeMillis(),calendar=query.mode==LocalSearchMode.EVENTS,photoOwner=owners[source.businessId]?.id)
                                     store.sourceResult(area,source.copy(checkedAt=observed.checkedAt,nextCheckAt=observed.nextAt,failures=0,window=LocalCalendarPlatforms.window(source,query)),observed,admit=::current)
                                 }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();val failed=LocalBusinessEnrichment.failed(previous,System.currentTimeMillis());store.sourceResult(area,source.copy(nextCheckAt=failed.nextAt,failures=failed.failures),failed,admit=::current);throw SourceFailure(HealthStatus.UNAVAILABLE,"This source timed out")}
                                 catch(e:CancellationException){throw e}

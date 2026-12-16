@@ -13,7 +13,7 @@ data class LocalBusinessPhoto(val url:String,val thumbnail:String,val category:S
 object LocalBusinessPhotos {
     private const val limit=8
     private val raster=Regex("""\.(?:jpe?g|webp|png)$""",RegexOption.IGNORE_CASE)
-    private val decoration=Regex("""(?:logo|icon|avatar|favicon|sprite|pixel|placeholder|spacer|badge|loader|spinner|blank[._-]|tracking|tracker|qr[-_ ]?code|gift[-_ ]?card|on amazon|shop now|buy now|add to cart|wordmark|watermark|social[-_ ]?share|\.gif\b)""",RegexOption.IGNORE_CASE)
+    private val decoration=Regex("""(?:logo|icon|avatar|(?:^|[/_. -])(?:social|opengraph|og[-_]?image|share[-_]?image|brandmark)(?:[/_. -]|$)|favicon|sprite|pixel|placeholder|spacer|badge|loader|spinner|blank[._-]|tracking|tracker|qr[-_ ]?code|gift[-_ ]?card|on amazon|shop now|buy now|add to cart|wordmark|watermark|social[-_ ]?share|\.gif\b)""",RegexOption.IGNORE_CASE)
     private val streetView=Regex("""\b(?:entrance|storefront|exterior|outside|facade|front door)\b""")
     private val menu=Regex("""\b(?:menu|menus|price list)\b""")
     private val resized=Regex("""-\d{2,4}x\d{2,4}(?=\.[^.]+$)""")
