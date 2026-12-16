@@ -30,6 +30,8 @@ class LocalGalleryLiveTest {
         val model=ViewModelProvider(ui.activity,AntiSocialViewModel.Factory(repo))[AntiSocialViewModel::class.java]
         val controller=model.localSearch
         val backend=controller.backend
+        val savedAreas=repo.prefs.localAreas
+        val selectedArea=repo.prefs.localArea
         val dir=File(ui.activity.getExternalFilesDir("validation"),"gallery-live").apply {mkdirs()}
         val report=File(dir,"routes.txt").apply {writeText("")}
         val start=android.os.SystemClock.elapsedRealtime()
@@ -76,6 +78,8 @@ class LocalGalleryLiveTest {
                 ui.waitUntil(34000){exists("Business photos")}
             } finally {
                 trace("published "+controller.state.value.businesses.firstOrNull {it.id==owner.id}?.yelp?.photos?.size)
+                ui.waitForIdle()
+                android.os.SystemClock.sleep(300)
                 screen("details")
             }
             ui.onNodeWithTag("Business photos").assertTextContains("Photos").performScrollTo().performClick()
@@ -96,7 +100,12 @@ class LocalGalleryLiveTest {
             screen("image")
             trace("decoded")
         } finally {
-            ui.runOnIdle {controller.stop();controller.backend=backend}
+            ui.runOnIdle {
+                controller.stop()
+                controller.backend=backend
+                repo.prefs.localAreas=savedAreas
+                repo.prefs.localArea=selectedArea
+            }
         }
     }
 }

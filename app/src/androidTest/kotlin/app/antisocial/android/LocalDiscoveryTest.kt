@@ -818,8 +818,11 @@ class LocalDiscoveryTest {
     @Test fun unitSwitchPreservesRadiusAndPersistsAcrossControllerRecreation() {
         ui.runOnIdle {model.localSearch.area(area.copy(radiusKm=25));model.localSearch.unit(LocalDistanceUnit.KILOMETRES)}
         show();ui.onNodeWithTag("Discovery area").performClick()
+        // Remembered areas may fill the lazy list above the distance controls.
+        ui.onNodeWithTag("Area picker").performScrollToNode(hasTestTag("Distance unit mi"))
         ui.onNodeWithTag("Distance unit mi").performClick()
-        ui.onNodeWithText("Search radius · 15.5 mi").assertExists();evidence("miles")
+        ui.onNodeWithTag("Area picker").performScrollToNode(hasText("Search radius · 15.5 mi"))
+        ui.onNodeWithText("Search radius · 15.5 mi").assertIsDisplayed();evidence("miles")
         assertEquals(25,model.localSearch.state.value.area!!.radiusKm)
         assertEquals(LocalDistanceUnit.MILES,repo.prefs.localDistanceUnit)
         repo.prefs.validate(JSONObject().put("localDistanceUnit","mi"))
