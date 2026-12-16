@@ -5,6 +5,22 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 object LocalYelpRoutes {
     const val LIMIT=5
+
+    /** A verification redirect can return 200. Pause this transport briefly
+     * in memory instead of trying more aliases or caching branch failures. */
+    class Availability {
+        private val resume=java.util.concurrent.atomic.AtomicLongArray(2)
+        fun check(tor:Boolean,nowMs:Long,finalUrl:String?=null) {
+            val lane=if(tor)1 else 0
+            if(finalUrl!=null) {
+                if(finalUrl.substringBefore('?').trimEnd('/')!="https://www.yelp.com/visit_captcha")return
+                resume.set(lane,nowMs+300_000L)
+            }
+            val left=resume.get(lane)-nowMs
+            if(left>0)throw SourceFailure(HealthStatus.CHALLENGE,"Yelp requested verification",retryAfterMs=left)
+        }
+    }
+
     fun partnerQuery(place:LocalBusiness,area:LocalArea):String =
         listOfNotNull("\""+place.name.replace('"',' ').take(120)+"\"",
             LocalDiscoveryMerge.street(place.address)?.take(90),place.locality.ifBlank {area.name}.take(80),

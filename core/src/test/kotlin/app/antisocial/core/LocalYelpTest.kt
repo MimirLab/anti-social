@@ -182,6 +182,17 @@ class LocalYelpTest {
         assertNull(read(request,body.replace("encidOrAlias","unrelated")))
     }
 
+    @Test fun verificationRedirectPausesOnlyItsTransportAndExpires() {
+        val routes=LocalYelpRoutes.Availability()
+        routes.check(false,at,LocalYelp.gallery(alias))
+        routes.check(false,at,"https://example.invalid/visit_captcha")
+        val wall=assertFailsWith<SourceFailure> {routes.check(false,at,"https://www.yelp.com/visit_captcha?return_url=test")}
+        assertEquals(HealthStatus.CHALLENGE,wall.status)
+        routes.check(true,at+1000)
+        assertEquals(1000L,assertFailsWith<SourceFailure> {routes.check(false,at+299000)}.retryAfterMs)
+        routes.check(false,at+300000)
+    }
+
     @Test fun addressWordsAreNotSuiteNumbersButRealUnitsRemainDistinct() {
         fun unit(address:String)=LocalBusinessIdentity.prepare(owner.copy(address=address)).unit
         assertNull(unit("18 Stevens St, Sampleton, United States"))

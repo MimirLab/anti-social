@@ -48,6 +48,7 @@ internal class YelpCardReader(
                 null
             } catch(e:CancellationException){throw e}
             catch(e:Exception) {
+                if(e is SourceFailure&&e.status==HealthStatus.CHALLENGE&&!LocalYelp.yahoo(url))throw e
                 missed=true
                 // A rejected or empty page is local to this route. Never
                 // poison a different tab or enter it as a successful read.

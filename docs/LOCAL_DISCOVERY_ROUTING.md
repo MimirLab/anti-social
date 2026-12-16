@@ -813,7 +813,10 @@ Disabling original fallback blocks Yelp and its photo CDN.
 
 Coverage depends on public responses. Gateway samples yielded readable partner
 listings, organic results, galleries and structured menus. Some pages instead
-returned refusals, redirects or empty application shells. Those do not qualify.
+returned refusals, verification redirects or empty application shells. Those
+do not qualify. An explicit Yelp verification redirect pauses directory reads
+on the affected connection mode for five minutes. Partner reads and pictures
+already matched to a branch remain available.
 The gallery keeps up to six photos per view, deduplicated by photo ID across
 views. Large albums can contain more photos than this selection.
 The opt-in LocalGalleryLiveTest uses privately supplied searches on an isolated

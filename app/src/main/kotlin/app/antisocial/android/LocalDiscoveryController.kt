@@ -30,6 +30,7 @@ internal interface LocalDiscoveryBackend {
 }
 internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDiscoveryBackend {
     private val announcementReader=LocalAnnouncementReader(repo)
+    private val yelpAvailability=LocalYelpRoutes.Availability()
     override suspend fun poster(task:LocalPosterSource,query:LocalDiscoveryQuery)=announcementReader.read(task,query)
     private data class Venue(val point:LocalPoint,val locality:String,val sourceUrl:String,val checkedAt:Long)
     private suspend fun protected() {
@@ -91,12 +92,16 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
         val url=LocalYelpRoutes.resolve(source.url,owner,area)
             ?: throw SourceFailure(HealthStatus.UNSUPPORTED,"No supported listing for this area")
         val search=url.startsWith("https://www.yelp.com/search?")
-        if(!repo.prefs.originalFallback&&!LocalYelp.yahoo(url))
+        val original=!LocalYelp.yahoo(url)
+        if(original&&!repo.prefs.originalFallback)
             throw SourceFailure(HealthStatus.UNSUPPORTED,"Original-site access is disabled")
+        val tor=search||repo.prefs.tor
+        if(original)yelpAvailability.check(tor,android.os.SystemClock.elapsedRealtime())
         if(search)protected()
         val raw=repo.gateway.extractorDocument(url,headers=mapOf("Accept" to "text/html,application/xhtml+xml,application/ld+json,application/json;q=0.8,*/*;q=0.5"),
             sameOrigin=true,maxBytes=LocalStructuredData.MAX_DOCUMENT.toLong(),purpose=FetchPurpose.SUPPLEMENTAL,
             route=if(search)NetworkRoute.TOR else NetworkRoute.DEFAULT)
+        if(original)yelpAvailability.check(tor,android.os.SystemClock.elapsedRealtime(),raw.finalUrl)
         if(raw.status!=200)throw SourceFailure(if(raw.status==429)HealthStatus.RATE_LIMITED else HealthStatus.UNAVAILABLE,
             "This directory page is unavailable",httpStatus=raw.status)
         val page=Payload(raw.text,raw.finalUrl,"text/html",raw.status)
