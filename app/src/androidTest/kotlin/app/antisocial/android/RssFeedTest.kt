@@ -63,6 +63,11 @@ class RssFeedTest {
             // This fixture tests cached RSS/card navigation, not the independent
             // deferred name lookup for the accompanying social account.
             repo.prefs.mentionLookups=false;repo.mentionNames.changed()
+            // MainActivity can start a search-only Tor preconnect before
+            // @Before runs. Pause both routes before observing these reads.
+            repo.prefs.searchProvider=SearchProvider.DARWIN
+            repo.cancelSearchPreparation()
+            repo.tor.enable(false)
             repo.prefs.selected=listOf(Platform.X);repo.prefs.activePlatform=Platform.X
             Platform.entries.forEach {repo.prefs.lastUrl(it,"")}
             repo.gateway.configure(NetworkPolicy(tor=true,ready=false))
