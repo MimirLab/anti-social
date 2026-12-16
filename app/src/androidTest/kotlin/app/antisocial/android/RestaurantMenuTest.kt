@@ -173,7 +173,14 @@ class RestaurantMenuTest {
             store.save(owner.copy(yelp=listing))
             val exported=LocalDiscoveryPortability.encode(store)
             assertEquals(listing,LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
-            val photos=exported["businesses"].asJsonArray[0].asJsonObject["yelp"].asJsonObject["photos"].asJsonArray
+            val record=exported["businesses"].asJsonArray[0].asJsonObject
+            val metadata=record.remove("yelp").asJsonObject
+            assertNull(LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
+            metadata.remove("rating")
+            metadata.remove("reviews")
+            record.add("yelp",metadata)
+            assertEquals(listing.copy(rating=null,reviews=null),LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
+            val photos=metadata["photos"].asJsonArray
             photos[0].asJsonObject.addProperty("thumbnail","https://example.invalid/profile")
             try {LocalDiscoveryPortability.decode(exported);fail("Foreign thumbnail accepted")}catch(_:IllegalArgumentException){}
         }
