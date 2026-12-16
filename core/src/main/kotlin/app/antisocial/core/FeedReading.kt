@@ -33,7 +33,12 @@ object FeedReading {
      * share identities intact. The digest covers the entire platform key,
      * including query and fragment. Its prefix cannot be a platform ID. */
     fun key(value:String):String {
-        if(value.length<=MAX_KEY||value.any(Char::isISOControl))return value
+        if(value.length<=MAX_KEY)return value
+        // Only compact platform-qualified post identities. Hashing arbitrary
+        // oversized input would make damaged ledger entries look valid.
+        val split=value.indexOf(':')
+        if(split<=0||Platform.entries.none {it.id.length==split&&value.startsWith(it.id)}||
+            value.any {it.isISOControl()||it.isWhitespace()})return value
         return "#sha256:"+feedDigest(value)
     }
     private fun valid(key: String?)=key!=null&&key.isNotBlank()&&key.length<=MAX_KEY&&!key.any(Char::isISOControl)

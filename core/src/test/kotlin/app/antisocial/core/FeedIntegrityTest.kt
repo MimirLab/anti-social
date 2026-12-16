@@ -94,6 +94,15 @@ class FeedIntegrityTest {
         val sorted=sequence {yield(root);yield(undated);error("Read past the newest timestamp")}
         assertEquals(listOf(root.identityKey),FeedRefresh.previousHead(sorted,Platform.RSS))
     }
+    @Test fun invalidLongKeysCannotCrowdOutAnActualLongPost() {
+        val suffix="q".repeat(600)
+        val post=story("https://journal.example/$suffix").posts.single()
+        val input=listOf(suffix,"unknown:$suffix","rss:\n$suffix","rss: $suffix",post.identityKey)
+        val expected=listOf(post.readingKey)
+        assertEquals(expected,FeedReading.enterSession(FeedMemory(),input,1).acceptedKeys)
+        val restored=RefreshLedger.restore(FollowRefresh(catchUpHead=input),2)
+        assertEquals(expected,restored.catchUpHead)
+    }
     @Test fun theFirstOverBudgetPermalinkCannotEraseThePreviousWindow():Unit=runBlocking {
         for(length in listOf(512,513,4096)) {
             val url="https://journal.example/".padEnd(length-4,'a')
