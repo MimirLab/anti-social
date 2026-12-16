@@ -213,6 +213,12 @@ private fun DrawScope.executive(progress: Float, props: LocalProps? = null) {
         for (side in -1..1 step 2) drawLine(BrandInk, Offset(0f,19f), Offset(side*3f,29f), 1.6f)
         drawCircle(BrandInk, 5f, Offset(0f,19f))
         spark(0f,19f,4.5f,Butter)
+    } else if (props?.bowTie != null) {
+        for (side in -1..1 step 2) rotate(side*18f, Offset(0f,21f)) {
+            panel(if (side < 0) -10f else 0f,17f,10f,8f,3f,props.bowTie,BrandInk)
+        }
+        drawCircle(BrandInk,3.8f,Offset(0f,21f))
+        drawCircle(Cream,1.8f,Offset(0f,21f))
     } else {
         drawPath(Path().apply {
             moveTo(-4f, 17f); lineTo(4f, 17f); lineTo(2f, 21f); lineTo(4f, 28f)
@@ -323,8 +329,8 @@ private fun DrawScope.season(motif: LocalMotif, width: Float, x: Float, pop: Flo
     }
 }
 
-internal fun DrawScope.town(motif: LocalMotif, width: Float, x: Float, pop: Float, event: Boolean, showProp: Boolean): Color {
-    val sky = when (motif) {
+internal fun DrawScope.town(motif: LocalMotif, width: Float, x: Float, pop: Float, event: Boolean, showProp: Boolean, tint: Color?): Color {
+    val sky = tint ?: when (motif) {
         LocalMotif.HALLOWEEN -> Lilac
         LocalMotif.YULE -> Color(0xFF144A40)
         LocalMotif.WINTER -> Color(0xFF3A5984)
@@ -370,9 +376,9 @@ private fun DrawScope.pin(prop: LocalProps, x: Float, y: Float, angle: Float, po
  * the prop without restarting the entry animation or moving the text. */
 @Composable internal fun DetailStrip(event: Boolean, look: LocalLook, modifier: Modifier = Modifier) {
     val motif = look.motif
-    val scene = LocalScenery.of(look.occasion)
+    val scene = remember(look) { LocalScenery.forLook(look) }
     val props = remember(motif, look.hat, look.occasion) {
-        if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look.copy(extras = emptyList()))
+        if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look.copy(extras = emptyList(), light = null))
     }
     val pins = remember(look.extras) { look.extras.map { LocalProps.forLook(LocalLook(it)) } }
     val motion = motionEnabled()
@@ -388,7 +394,7 @@ private fun DrawScope.pin(prop: LocalProps, x: Float, y: Float, angle: Float, po
             // The date / shop stamp occupies the first 66 dp. On narrow
             // sheets move the mascot over, then omit just the tray if needed.
             val x = if (showProp) maxOf(157f, width*.63f) else width*.63f
-            val ink = scenery(scene, look.occasion, width, x, pop, event, showProp)
+            val ink = scenery(scene, look.occasion, width, x, pop, event, showProp, look.light)
             spark(x-46f, if (showProp) 12f else 19f, 5f+pop*2f, ink)
             spark(x+44f, 24f, 7f-3f*pop, ink)
             spark(x+53f, 10f, 3f, ink)
@@ -411,7 +417,7 @@ private fun DrawScope.pin(prop: LocalProps, x: Float, y: Float, angle: Float, po
                     val shoulderFits = shoulderX + 17f <= width
                     val trayFirst = trayFits && (motif.food || !shoulderFits ||
                         scene == LocalScenery.ORBIT || scene == LocalScenery.REEF || scene == LocalScenery.STANDS)
-                    val next = if (pins.size > 1 && width >= 282f) pins[1] else null
+                    val next = if (pins.size > 1 && trayFits && shoulderFits) pins[1] else null
                     val aboveTray = if (trayFirst) pins.first() else next
                     val shoulder = if (trayFirst) next else pins.first()
                     if (trayFits && aboveTray != null) pin(aboveTray, trayX, 17f - pop, -12f, pop)

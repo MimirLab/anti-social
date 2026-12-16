@@ -10,6 +10,31 @@ class LocalMotifTest {
     private fun place(type: String, name: String = "Copper Cup") = LocalBusiness("fixture", name, category=type)
     private fun cuisine(value: String) = LocalFieldEvidence("cuisine", value, "https://fixture.invalid/", 1, LocalEvidenceKind.PUBLISHER)
 
+    @Test fun detailsCombineLightingActivityAndSidePropsFromSeparateFields() {
+        fun outing(label: String, body: String = "") =
+            LocalEvent("fixture",label,LocalEventTime("2032-04-24",allDay=true),description=body)
+        val market=outing("Night market","🥟").copy(evidence=listOf(
+            cuisine("MusicEvent").copy(field="event category")))
+        assertEquals(LocalLook(MARKET,extras=listOf(MUSIC,DUMPLING),light=LocalLight.MOON),LocalMotif.look(market))
+        assertEquals(LocalLook(YOGA,extras=listOf(BEACH),light=LocalLight.SUNSET),LocalMotif.look(outing("Sunset yoga on the beach")))
+        assertEquals(LocalLight.SUNRISE, LocalMotif.look(outing("Hiking","Meet us at the trail 🌄")).light)
+        assertEquals(LocalLight.NEON, LocalMotif.look(outing("#SilentDisco2032")).light)
+        assertEquals(LocalLight.MOON, LocalMotif.look(outing("Book club","🌙")).light)
+        assertEquals(YARN,LocalMotif.stamp(outing("Workshop","🧶")))
+        assertEquals(MUSIC,LocalMotif.stamp(outing("Candlelight concert")))
+        assertEquals(LocalLook(MUSIC,extras=listOf(CANDLE)),LocalMotif.look(outing("Candlelight concert")))
+        assertEquals(LocalLook(PLAIN),LocalMotif.look(outing("Meeting","Next to the night market 🥟")))
+        assertEquals(LocalLook(BURGER,extras=listOf(FRIES)),LocalMotif.look(place("Restaurant")
+            .copy(keywords=listOf("cuisine","burger;fries"))))
+        assertEquals(LocalLook(FRIES),LocalMotif.look(place("Restaurant","French Fries")))
+        assertEquals(LocalLook(BOOKS),LocalMotif.look(outing("Book club","https://example.invalid/disco🌙")
+            .copy(venue="Sunrise Cafe", evidence=listOf(cuisine("disco").copy(field="address")))))
+        assertEquals(LocalLook(BOOKS),LocalMotif.look(outing("Book club","Next to the night market 🥟")))
+        assertEquals(null,LocalMotif.look(outing("Santa on skates","🌙")).light)
+        assertEquals(LocalLook(YOGA,extras=listOf(MUSIC,BEES),light=LocalLight.SUNRISE),
+            LocalMotif.look(outing("Yoga 🎸🐝🦋🪴","At dawn")))
+    }
+
     @Test fun stylesFollowTheListingThroughEnrichment() {
         val shop = place("FastFoodRestaurant")
         assertEquals(DINING, LocalMotif.place(shop))
@@ -67,7 +92,7 @@ class LocalMotifTest {
             "Winter workshop" to WINTER, "New Year’s Eve concert" to FIREWORKS, "Fireworks display" to FIREWORKS,
             "Egg hunt" to EASTER, "Valentine’s Day" to HEART, "Harvest festival" to HARVEST,
             "Jazz night" to MUSIC, "Farmers’ market" to MARKET, "Open-air film" to FILM,
-            "Pottery class" to ART, "5k" to RUN).forEach { (title,expected) ->
+            "Pottery class" to POTTERY, "5k" to RUN).forEach { (title,expected) ->
             assertEquals(expected, LocalMotif.event(title), title)
         }
     }
@@ -186,7 +211,10 @@ class LocalMotifTest {
         for (title in listOf("St Patrick’s Day", "Fun run", "Pub quiz", "Halloween parade", "Yoga class",
             "Egg hunt", "Christmas tree lighting", "Soccer match", "Farmers’ market", "Harvest festival",
             "Chess night", "Baseball game", "Valentine’s Day", "Summer fireworks", "Pancake breakfast",
-            "Salad workshop")) {
+            "Salad workshop", "Dumpling class", "Matcha", "Juice bar", "Cookie swap", "Loaded fries",
+            "Vinyl night", "Silent disco", "Crochet circle", "Pottery class", "Roller derby", "Basketball",
+            "Fishing derby", "Pollinator workshop", "Butterfly garden", "Fossil dig", "Magic show",
+            "Pinball league", "Picnic", "Candle making")) {
             reached += LocalMotif.look(LocalEvent("fixture", title, date)).motif
         }
         assertEquals(emptySet(), LocalMotif.entries.toSet() - reached, "Unreachable illustrations")

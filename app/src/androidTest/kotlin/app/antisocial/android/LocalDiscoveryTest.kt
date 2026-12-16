@@ -300,6 +300,42 @@ class LocalDiscoveryTest {
         assertFalse(text.contains(firstDeckArea.name))
     }
 
+    @Test fun scenesBorrowSignalsFromActualCards() {
+        fun show(name: String, detail: String = "") =
+            LocalEvent("fixture",name,LocalEventTime("2032-04-24",allDay=true),description=detail)
+        val market=show("Night market","🥟").copy(evidence=listOf(
+            LocalFieldEvidence("event category","MusicEvent","https://fixture.invalid",1,LocalEvidenceKind.PUBLISHER)))
+        val events=listOf(market,show("Butterfly garden","🐝"),show("Silent disco 🛼"),
+            show("Dino dig"),show("Sunset yoga on the beach"))
+        val look=events.map { LocalMotif.look(it) }
+        assertEquals(listOf(LocalScenery.FETE,LocalScenery.HOTHOUSE,LocalScenery.GROOVE,
+            LocalScenery.JURASSIC,LocalScenery.COAST),look.map(LocalScenery::forLook))
+        val cafe=LocalBusiness("fixture-cafe","Sunrise Coffee","Cafe","Fresh cookies 🍪")
+        val diner=LocalBusiness("fixture-diner","Burgers & Fries","Restaurant","Live music 🎸")
+        ui.runOnIdle {
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    Column(Modifier.fillMaxWidth().testTag("Scenes"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        val cards=listOf(placeLook(cafe,true),placeLook(diner,true))+look
+                        cards.forEachIndexed { index, style ->
+                            val event=events.getOrNull(index-2)
+                            Box(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(18.dp))) {
+                                DetailStrip(event!=null,style,Modifier.fillMaxSize())
+                                Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) {
+                                    if(event==null) PlacePassStamp(style.motif) else EventStamp(event,null)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+        val dir=File(ui.activity.getExternalFilesDir("validation"),"illustrations").apply { mkdirs() }
+        val bitmap=ui.onNodeWithTag("Scenes").captureToImage().asAndroidBitmap()
+        File(dir,"scene-sampler.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+    }
+
     @Test fun everyLocalIllustrationDrawsAtPhoneSize() {
         val selected = mutableStateOf(LocalMotif.PLAIN)
         ui.runOnIdle {

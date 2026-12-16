@@ -180,6 +180,16 @@ and the tray and scene determine which props fit. The date stamp and result
 icons stay still and the header respects reduced motion. Artwork makes no
 network requests and supplies no evidence to search, ranking or routing.
 
+The opened pass can also combine separate clues into one setting. For example,
+a night market can keep its stalls under a crescent moon, add a music note
+from a publisher category and pick up a dumpling from the description. Beach
+yoga can borrow the coast. The diner, espresso bar, bookshelves, studio,
+greenhouse, dance floor, lanterns and volcano share shapes and colors with
+the other scenes. Sunrise, sunset, moonlight and neon come from words, joined
+hashtags or emoji in the listing. The device clock never changes the palette.
+Seasonal scenes retain their own colors. The Android mixed-scene test renders
+these choices from synthetic business and event records.
+
 When adding a theme, give it a reachable listing or calendar example in
 `LocalMotifTest`. The test runs the directory vocabulary through the selector
 alongside publisher types and ordinary headlines. The Android tests separately

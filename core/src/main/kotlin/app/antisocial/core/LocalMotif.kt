@@ -5,15 +5,16 @@ package app.antisocial.core
 enum class LocalMotif {
     PLAIN, DINING, BURGER, PIZZA, TACO, NOODLES, SUSHI, CURRY, WRAP, SEAFOOD, GRILL, SANDWICH,
     SALAD, BREAKFAST, BREAD, DOUGHNUT, ICE_CREAM, CAKE, COFFEE, DRINK,
-    BOBA, BREW, VINE, PASTA, CANDY, HOT_DOG,
+    BOBA, BREW, VINE, PASTA, CANDY, HOT_DOG, DUMPLING, MATCHA, JUICE, COOKIE, FRIES,
     BOOKS, SCHOOL, PETS, PLANT, TOOLS, HEALTH, STAY, CAR, BASKET, SHOP, SPORT, ART, MUSIC, FILM,
     FOOD_TRUCK, BANK, LEGAL, WORK, PARCEL, HOME, TRAVEL, BIKE, TECH, BEAUTY, FASHION, JEWEL, GIFT,
     LAUNDRY, DENTAL, FLOWERS, PHOTO, CAMP, HIKE, BIRDS, BEACH, SWIM, BOAT, AQUARIUM, GOLF, TENNIS,
     RUN, FITNESS, YOGA, SOCCER, BASEBALL, BOWLING, GAMES, CHESS, FAIR, KIDS, FESTIVAL, VOLUNTEER,
     COMEDY, STAGE, TRIVIA, SCIENCE, SPACE, MAKER, MARKET, CARDS, COMMUNITY,
+    VINYL, DISCO, YARN, POTTERY, SKATES, BASKETBALL, FISHING, BEES, BUTTERFLY, DINO, MAGIC, PINBALL, PICNIC, CANDLE,
     HALLOWEEN, YULE, WINTER, FIREWORKS, HEART, EASTER, HARVEST, CLOVER;
 
-    val food: Boolean get() = this >= DINING && this <= HOT_DOG
+    val food: Boolean get() = this >= DINING && this <= FRIES
 
     companion object {
         // Use the reader's conservative word splitter for category labels and names.
@@ -55,14 +56,19 @@ enum class LocalMotif {
         }
 
         private val dish = Rules(
+            group(DUMPLING, "dumpling|dumplings|dim sum|dimsum|gyoza|potstickers|pot stickers|wontons|bao|bao buns|xiaolongbao|momos"),
+            group(MATCHA, "matcha|matcha latte|matcha bar"),
+            group(JUICE, "juice|juices|smoothie|smoothies|juice bar|juicery|fresh squeezed|acai bowl|acai bowls|fruit smoothie"),
+            group(COOKIE, "cookie|cookies|gingerbread|cookie swap|biscotti|snickerdoodles"),
             group(BOBA, "bubble tea|boba|milk tea"),
             group(HOT_DOG, "hot dog|hot dogs|hotdog|hotdogs"),
             group(BURGER, "burger|burgers|hamburger|hamburgers|cheeseburger"),
+            group(FRIES, "fries|frites|poutine|french fries|loaded fries"),
             group(PIZZA, "pizza|pizzeria|pizzas"),
             group(TACO, "taco|tacos|taqueria|burrito|burritos"),
             group(PASTA, "pasta|spaghetti|ravioli|lasagna"),
             group(SUSHI, "sushi|sashimi|nigiri"),
-            group(NOODLES, "hotpot|hot pot|ramen|noodles|noodle|pho|dim sum|dumplings|wok"),
+            group(NOODLES, "hotpot|hot pot|ramen|noodles|noodle|pho|wok"),
             group(CURRY, "curry|biryani|tandoori|masala|dosa"),
             group(WRAP, "falafel|shawarma|kebab|kebabs|gyro|gyros|pita|wraps"),
             group(SEAFOOD, "fish|seafood|oyster|oysters|lobster"),
@@ -78,8 +84,8 @@ enum class LocalMotif {
             group(VINE, "winery|wine|vineyard|wine bar"),
             group(FOOD_TRUCK, "food truck|food trucks"),
             group(CAKE, "cake|cakes|cupcakes|dessert|desserts|confectionery|patisserie"),
-            group(COFFEE, "coffee|coffeeshop|tea|tearoom|espresso"),
-            group(DRINK, "happy hour|cocktail|cocktails|mixology|juice|smoothie|beverages|liquor|alcohol|distillery"),
+            group(COFFEE, "coffee|coffeeshop|tea|tearoom|espresso|roastery|coffeehouse|coffee roasters|cappuccino|latte|barista|cold brew"),
+            group(DRINK, "happy hour|cocktail|cocktails|mixology|beverages|liquor|alcohol|distillery"),
         )
 
         // Match regional cues separately from the item on the tray. A Mexican
@@ -119,7 +125,7 @@ enum class LocalMotif {
             group(LAUNDRY, "laundry|dry cleaning|laundromat|cleaners|lavoir"),
             group(FASHION, "clothing|clothes|fashion|shoes|shoe|apparel|boutique|tailor|sewing|fabric|leather|dressmaker|shoemaker|bag"),
             group(JEWEL, "jewelry|jewellery|watches|watchmaker|clockmaker"),
-            group(GIFT, "gift|gifts|souvenir|souvenirs|antiques|candles|stationery|party supplies"),
+            group(GIFT, "gift|gifts|souvenir|souvenirs|antiques|stationery|party supplies"),
             group(TECH, "telecom|computer repair|phone repair|computer|computers|electronics|mobile phone|cell phone|telecommunication|telephone|hifi|printer ink|copyshop|device charging station"),
             group(TRAVEL, "travel|tourist|tourism|viewpoint|attraction|luggage locker|visitor center|visitor centre"),
             group(BASKET, "supermarket|groceries|grocery|greengrocer|marketplace|market|convenience|farm|agrarian|butcher|dairy|cheese|frozen food|health food|country store|spices"),
@@ -133,13 +139,27 @@ enum class LocalMotif {
         // bird walk beats a walk, and a comedy night beats the name of the pub.
         private val activity = Rules(
             group(WINTER, "ski resort|ice rink"),
-            group(MARKET, "farmers market|farmer s market|farmers markets|artisan market|craft fair|flea market|night market|makers market|holiday bazaar|street market|vendor market|craft market"),
+            group(MARKET, "farm stand|farm shop|makers fair|farmers market|farmer s market|farmers markets|artisan market|craft fair|flea market|night market|makers market|holiday bazaar|street market|vendor market|craft market"),
+            group(MAGIC, "magic show|magician|magicians|magic tricks|close up magic|illusionist|magic workshop|magic shop"),
+            group(SKATES, "roller disco|skating|ice skate|ice skates|roller skate|roller skates|roller rink|roller derby|skate night|rollerblading|rollerblades|skate rental|skating rink"),
+            group(DISCO, "disco|silent disco|dance party|dance floor|dance night|dance club|rave|disco party|dj night|electronic dance music|edm|dancehall|salsa night"),
+            group(VINYL, "vinyl records|vinyl night|vinyl lounge|vinyl shop|vinyl store|record store|record shop|record fair|record swap|record sale|record spinning|listening party|listening bar|turntable|turntables|record store day"),
+            group(PINBALL, "pinball|pinball league|pinball arcade"),
+            group(BASKETBALL, "basketball|hoops league|shoot hoops|slam dunk|march madness|3x3 basketball"),
+            group(YARN, "yarn|knitting|knitters|knit|crochet|crocheting|stitch and sip|stitch n sip|stitch club|fiber arts|fibre arts|yarn shop|knitwear|needlework"),
+            group(POTTERY, "pottery|ceramic|ceramics|wheel throwing|handbuilding|hand building|paint a pot|pottery wheel|clay studio|clay workshop|clay class|clay sculpting|kiln"),
+            group(CANDLE, "candle|candles|candle making|candle pouring|wick bar|candle shop"),
+            group(DINO, "dinosaur|dinosaurs|dino|dinos|t rex|jurassic|fossil dig|fossil hunt|paleontology|palaeontology"),
+            group(BUTTERFLY, "butterfly|butterflies|butterfly garden|monarch migration|caterpillars"),
+            group(BEES, "bees|bee keeping|beekeeping|bee keeper|beekeeper|beekeepers|apiary|honey bee|honey bees|honeybee|pollinator|pollinators|honey tasting|honey farm|bee garden|bee hive|beehive"),
+            group(FISHING, "fishing|angling|anglers|bait shop|bait and tackle|tackle shop|fly tying|fishing derby"),
+            group(PICNIC, "picnic|picnics|picnic area|picnic site|picnic basket|picnic in the park"),
             group(SPACE, "planetarium|observatory|astronomy|stargazing|star gazing|star party|meteor shower|rocket launch|spaceflight|eclipse|telescope|astronaut|night sky"),
             group(TRIVIA, "trivia|quiz|quizzo|pubquiz|brain games"),
             group(COMEDY, "comedy|comedian|improv|stand up comedy|open mic"),
             group(CHESS, "chess|chessboard"),
             group(CARDS, "card game|card games|bridge club|poker|board game|board games|bingo|tabletop|dungeons and dragons|mahjong|cards night|casino night"),
-            group(GAMES, "gaming|video game|video games|esports|amusement arcade|arcade|escape room|escape game"),
+            group(GAMES, "retro games|esport|gaming|video game|video games|esports|amusement arcade|arcade|escape room|escape game"),
             group(BOWLING, "bowling|bowlathon"),
             group(GOLF, "golf|golfing|putt putt|driving range"),
             group(TENNIS, "tennis|badminton|pickleball|racquetball|padel"),
@@ -149,12 +169,12 @@ enum class LocalMotif {
             group(BIKE, "bike|bikes|bicycle|bicycles|cycling|bikepacking|cyclist|bikeathon|bmx"),
             group(RUN, "marathon|half marathon|5k|10k|15k|5 km|10 km|running|fun run|run club|trail run|turkey trot|color run|triathlon|road race|track and field"),
             group(FITNESS, "gym|fitness|workout|zumba|crossfit|aerobics|health club|weightlifting|bootcamp|strength training|gymnastics"),
-            group(SPORT, "watch party|sports|sport|sporting goods|stadium|soccer field|football|basketball|volleyball|tournament|trampoline|athletics|dojo|martial arts|skating|skateboard|hockey"),
+            group(SPORT, "watch party|sports|sport|sporting goods|stadium|soccer field|football|volleyball|tournament|trampoline|athletics|dojo|martial arts|skateboard|hockey"),
             group(GAMES, "game night|games night|games"),
             group(FAIR, "fairground|fairgrounds|amusement park|theme park|state fair|county fair|carnival|funfair|midway rides|circus"),
             group(AQUARIUM, "aquarium|aquariums|dolphin|dolphins|whale watching|marine life|sharks|coral reef"),
             group(SWIM, "swimming|swim|water park|waterpark|aquatics|aquatic center|splash pad|snorkeling|scuba|diving|dive centre|bathing place|pool party"),
-            group(BOAT, "boat|boats|boating|sailing|sailboat|marina|kayak|kayaking|canoe|canoeing|paddleboard|paddling|cruise|regatta|fishing|boatbuilder"),
+            group(BOAT, "boat|boats|boating|sailing|sailboat|marina|kayak|kayaking|canoe|canoeing|paddleboard|paddling|cruise|regatta|boatbuilder"),
             group(BEACH, "beach|surf|surfing|beachfront|seaside|surfboard"),
             group(BIRDS, "birds|bird|birding|birdwatching|birdwatch|owl prowl|wildlife walk|binoculars"),
             group(CAMP, "camp pitch|caravan|campground|camping|camp site|campsite|summer camp|campfire|firepit|caravan site|alpine hut|wilderness hut"),
@@ -166,12 +186,13 @@ enum class LocalMotif {
             group(MAKER, "maker|makerspace|hackerspace|maker faire|robotics|coding|programming|hackathon|3d printing|lego club|lego lab|lego challenge|code club|tech workshop"),
             group(FILM, "cinema|movie|movies|film|film screening|drive in movie|screening event|outdoor screening"),
             group(STAGE, "theater|theatre|musical|ballet|opera|performing arts|drama|audition|stage show|puppet|puppets|puppetry"),
-            group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|pottery|clay|ceramic|kiln|sculpture|sculpting|wheel throwing|handbuilding|hand building|glazing|exhibit|exhibition|paint|drawing|sketching|watercolor|watercolour|acrylic|ceramics|mosaic|origami|printmaking|print making|screen printing|block printing|linocut|collage|calligraphy|jewelry making|beading|knitting|knit|crochet|quilting|sewing|embroidery|weaving|fiber arts|fibre arts|handicraft|sculptor|graphic design"),
-            group(MUSIC, "music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|guitar|piano|saxophone|violin|live bands|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
-            group(BOOKS, "library|libraries|bookstore|books|bookshop|book club|book sale|book signing|book fair|storytime|story time|storytimes|storytelling|story hour|read aloud|literary|reading|poetry|author talk"),
+            group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|clay|sculpture|sculpting|glazing|exhibit|exhibition|paint|drawing|sketching|watercolor|watercolour|acrylic|mosaic|origami|printmaking|print making|screen printing|block printing|linocut|collage|calligraphy|jewelry making|beading|quilting|sewing|embroidery|weaving|handicraft|sculptor|graphic design"),
+            group(MUSIC, "busking|jazzfest|open jam|songwriters|music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|guitar|piano|saxophone|violin|live bands|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
+            group(CANDLE, "candlelight|candlelit"),
+            group(BOOKS, "book swap|book launch|book lovers|book discussion|bookseller|library|libraries|bookstore|books|bookshop|book club|book sale|book signing|book fair|storytime|story time|storytimes|storytelling|story hour|read aloud|literary|reading|poetry|author talk"),
             group(TOOLS, "repair|repairs|repairing|fixing|hardware|fix it|tools|diy|woodworking|woodturning"),
             group(HIKE, "outdoors|outdoor"),
-            group(PLANT, "groundskeeping|park|parks|garden|gardens|gardening|gardener|nursery|nature|ecology|environment|arboretum|picnic|forestry|botanical|plant swap|earth day|conservation"),
+            group(PLANT, "groundskeeping|park|parks|garden|gardens|gardening|gardener|nursery|nature|ecology|environment|arboretum|forestry|botanical|plant swap|earth day|conservation"),
             group(KIDS, "kids|kid|children|childrens|child|family fun|families|family day|playground|playdate|playtime|indoor play|toys|toy|preschool|toddler|toddlers|baby|childcare|child care|daycare"),
             group(SCHOOL, "school|college|university|education|educational|lecture|class|classes|course|workshop|workshops|training|graduation|lesson|lessons|schoolyard")
         )
@@ -183,7 +204,7 @@ enum class LocalMotif {
         fun place(business: LocalBusiness): LocalMotif = look(business, details = false).motif
 
         fun look(business: LocalBusiness, details: Boolean = true): LocalLook =
-            decorate(businessLook(business), business.name, business.description, details, isPlace = true)
+            decorate(businessLook(business), business.name, business.description, details, isPlace = true, business.evidence, business.category, business.keywords)
 
         private fun businessLook(business: LocalBusiness): LocalLook {
             val category = words(business.category)
@@ -212,7 +233,9 @@ enum class LocalMotif {
             }
             // Render a regional cue only in a food context, never from the address,
             // operator, search term or a similarly named non-food business.
-            val hat = cuisine(label) ?: cuisineOnly ?: cuisine(category) ?: cuisine(name)
+            // A menu item such as French fries is not a regional style declaration.
+            fun regional(text: String) = cuisine(text.replace(" french fries ", " fries "))
+            val hat = regional(label) ?: cuisineOnly ?: regional(category) ?: regional(name)
             val fallback = hat?.typicalDish ?: regionalFood(label) ?: if (isFood) regionalFood(category) else null
             val serving = dishType?.takeUnless { it == GRILL && " grill " in category && label.isEmpty() }
                 ?: namedDish?.takeUnless { it == GRILL }
@@ -258,7 +281,7 @@ enum class LocalMotif {
         // substring matches inside people's names. Build the index on first use.
         private val tagWords by lazy {
             buildMap {
-                for (rules in listOf(festival, activity, dish, occasion, catering, premises)) {
+                for (rules in listOf(festival, activity, dish, occasion, catering, premises, lighting)) {
                     for ((_, labels) in rules.groups) for (padded in labels) {
                         val label = padded.trim()
                         putIfAbsent(label.replace(" ", ""), label)
@@ -326,7 +349,7 @@ enum class LocalMotif {
 
         fun look(event: LocalEvent): LocalLook =
             decorate(eventLook(event.title, event.description, event.evidence),
-                event.title, event.description, details = true, isPlace = false)
+                event.title, event.description, details = true, isPlace = false, event.evidence)
 
         private fun holiday(raw: String, text: String): LocalMotif? {
             val declared = seasonal(text)
@@ -354,10 +377,12 @@ enum class LocalMotif {
             fun consider(raw: String, category: Boolean = false) {
                 if (raw.isBlank()) return
                 val normalized = words(raw, 512)
+                if (!category && normalized.matchesAny(nearby)) return
                 if (season == null || season == WINTER) holiday(raw, normalized)?.let { season = it }
-                if (topic == null || (category && genericTopic())) {
+                if (genericTopic()) {
                     val candidate = activityTitle(normalized) ?: symbol(raw)
-                    if (candidate != null) topic = candidate
+                    if (candidate != null && (topic == null || category ||
+                        (candidate != KIDS && candidate != SCHOOL && candidate != FESTIVAL))) topic = candidate
                 }
             }
             var labels = 0
@@ -368,9 +393,9 @@ enum class LocalMotif {
                 consider(snippet(field.value, 256), category = true)
                 if (++labels == 4) break
             }
-            val icon = if (topic == null) symbol(headline) else null
-            if (icon != FESTIVAL && topic == null) topic = icon
-            if (topic == null || season == null || season == WINTER) consider(snippet(description, 512))
+            val icon = if (genericTopic()) symbol(headline) else null
+            if (icon != null && icon != FESTIVAL) topic = icon
+            if (genericTopic() || season == null || season == WINTER) consider(snippet(description, 512))
             val theme = topic ?: icon
             val festive = season ?: return LocalLook(theme ?: PLAIN)
             // A specific activity stays on the tray. Generic words like
@@ -388,16 +413,34 @@ enum class LocalMotif {
         }
         private val nearby = terms("next door|nearby|across from|around the corner|next to")
 
+        // Light comes from the listing itself, never the device clock. A card
+        // keeps its colors after a refresh, in the library and on a return visit.
+        private val lighting = Rules(
+            group(LocalLight.NEON, "neon|glow party|glow run|glow night|blacklight|black light|glow in the dark|silent disco|roller disco"),
+            group(LocalLight.SUNRISE, "sunrise|at dawn|early bird|morning yoga|morning market|morning walk|daybreak|first light"),
+            group(LocalLight.SUNSET, "sunset|sundown|twilight|golden hour|at dusk|dusk"),
+            group(LocalLight.MOON, "after dark|moonlight|moonlit|full moon|midnight|starlight|under the stars|night market|night hike|night swim|night ride|night walk|late night|nighttime|after hours")
+        )
+        private fun lighting(raw: String, text: String): LocalLight? = lighting(text) ?: when {
+            "🌅" in raw || "🌄" in raw -> LocalLight.SUNRISE
+            "🌇" in raw || "🌆" in raw -> LocalLight.SUNSET
+            "🌙" in raw || "🌃" in raw || "🌕" in raw || "🌛" in raw -> LocalLight.MOON
+            "🪩" in raw -> LocalLight.NEON
+            else -> null
+        }
+
         // Additional clues only dress the card. They never become tags, search
         // terms, dietary claims or business facts. Keep the result row cheap.
         private fun decorate(
-            base: LocalLook, headline: String, description: String, details: Boolean, isPlace: Boolean
+            base: LocalLook, headline: String, description: String, details: Boolean, isPlace: Boolean,
+            evidence: List<LocalFieldEvidence>, category: String = "", keywords: List<String> = emptyList()
         ): LocalLook {
             val generic = base.motif == PLAIN || base.motif == SHOP || base.motif == DINING
             if (!details && !generic) return base
             val title = snippet(headline, if (isPlace) 256 else 400)
             val body = snippet(description, 512)
             var look = base
+            var light: LocalLight? = null
             var confetti = false
             var first: LocalMotif? = null
             var second: LocalMotif? = null
@@ -412,6 +455,9 @@ enum class LocalMotif {
             }
             fun clues(raw: String, isTitle: Boolean) {
                 if (raw.isEmpty()) return
+                val s = if (isTitle && !details) "" else words(raw, limit = 512)
+                if (!isTitle && s.matchesAny(nearby)) return
+                if (details && light == null) light = lighting(raw,s)
                 LocalSymbols.scan(raw) {
                     // Party punctuation is common on otherwise unrelated announcements.
                     if (it == FESTIVAL) confetti = true else note(it)
@@ -420,8 +466,6 @@ enum class LocalMotif {
                 // to tokenize it again to draw a result row.
                 if (isTitle && !details) return
                 if (second != null || (!details && look.motif != base.motif)) return
-                val s = words(raw, limit = 512)
-                if (!isTitle && s.matchesAny(nearby)) return
                 if (isPlace && !isTitle && generic) (dish(s) ?: activity(s) ?: premises(s))?.let(::note)
                 if (isPlace && details && !isTitle) seasonal(s)?.let(::note)
                 // Avoid generic hosts and amenities as extra props. A single
@@ -434,14 +478,37 @@ enum class LocalMotif {
                 if (!details) return
                 for ((item, labels) in activity.groups) {
                     if (item == KIDS || item == PLANT || item == SCHOOL || item == SPORT || item == TOOLS) continue
+                    if (item == ART && look.motif == POTTERY && " clay " in s) continue
                     if (s.matchesAny(labels)) note(item)
                     if (second != null) return
                 }
             }
             clues(title, true)
-            if (second == null && (details || look == base)) clues(body, false)
+            if (details) {
+                // Only fields that describe the subject. Neither a host's name
+                // nor an address, account, shop link or search query is a cue.
+                if (isPlace) clues(snippet(category,256),true)
+                var used=0
+                for (i in 0 until minOf(96,evidence.size)) {
+                    if (second != null && light != null) break
+                    val field=evidence[i]
+                    val subject = if (isPlace) field.field == "cuisine"
+                        else field.field == "event category" || field.field == "event type"
+                    if (!subject) continue
+                    clues(snippet(field.value,256),true)
+                    if (++used == 4) break
+                }
+                // Some older saved places only have a tagged cuisine pair.
+                if (isPlace && used == 0 && second == null) {
+                    val key = keywords.indexOf("cuisine")
+                    if (key >= 0) keywords.getOrNull(key+1)?.let { clues(snippet(it,256),true) }
+                }
+            }
+            if ((second == null || details && light == null) && (details || look == base)) clues(body, false)
             if (confetti && look.motif == PLAIN) note(FESTIVAL)
-            return if (first == null) look else look.copy(extras = listOfNotNull(first, second))
+            val tint = if (look.motif != PLAIN && look.occasion < HALLOWEEN) light else null
+            return if (first == null && tint == null) look
+                else look.copy(extras = listOfNotNull(first, second), light = tint)
         }
     }
 }
@@ -463,7 +530,7 @@ enum class LocalHat {
     companion object {
         fun forDish(dish: LocalMotif) = when (dish) {
             LocalMotif.TACO -> SOMBRERO
-            LocalMotif.SUSHI, LocalMotif.NOODLES -> CONICAL
+            LocalMotif.SUSHI, LocalMotif.NOODLES, LocalMotif.DUMPLING, LocalMotif.MATCHA -> CONICAL
             LocalMotif.PIZZA, LocalMotif.PASTA -> BOATER
             LocalMotif.CURRY -> SAFA
             LocalMotif.BURGER, LocalMotif.GRILL, LocalMotif.HOT_DOG -> WESTERN
@@ -472,9 +539,12 @@ enum class LocalHat {
     }
 }
 
+enum class LocalLight { SUNRISE, SUNSET, MOON, NEON }
+
 data class LocalLook(
     val motif: LocalMotif,
     val hat: LocalHat? = LocalHat.forDish(motif),
     val occasion: LocalMotif = motif,
-    val extras: List<LocalMotif> = emptyList()
+    val extras: List<LocalMotif> = emptyList(),
+    val light: LocalLight? = null
 )

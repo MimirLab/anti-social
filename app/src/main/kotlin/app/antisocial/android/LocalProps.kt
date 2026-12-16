@@ -25,6 +25,12 @@ private val Red = Color(0xFFFF6059)
 internal class LocalProps private constructor(look: LocalLook) {
     private val motif = look.motif
     val western = look.hat == LocalHat.WESTERN
+    val bowTie = when (motif) {
+        MAGIC, BOOKS, COMEDY, STAGE, CANDLE, TRIVIA, VINYL -> Coral
+        DISCO, PINBALL, GAMES, MUSIC, SKATES -> Sky
+        COOKIE, COFFEE, MATCHA, BOBA, DUMPLING, JUICE -> Gold
+        else -> null
+    }
     companion object {
         // Rows often share a category. Reuse the finished, read-only paths,
         // never retaining a business, user query or Android context.
@@ -34,9 +40,9 @@ internal class LocalProps private constructor(look: LocalLook) {
     }
 
     val accent = when (motif) {
-        CAMP, FOOD_TRUCK, TRAVEL, BEAUTY, TENNIS, FESTIVAL, DENTAL, SPACE, JEWEL, GAMES, MAKER, BURGER, PIZZA, BREAD, TACO, BREAKFAST, WRAP, SPORT, BASKET, ART -> BrandMint
-        BANK, BOBA, FASHION, KIDS, HOME, VINE, BOWLING, MARKET, BIKE, CARDS, TRIVIA, SWIM, PHOTO, TECH, SUSHI, GRILL, CAKE, ICE_CREAM, NOODLES, PETS, HEALTH -> Color(0xFFFFDE86)
-        BEACH, COMMUNITY, FITNESS, YOGA, LAUNDRY, GOLF, FLOWERS, CHESS, BIRDS, SCIENCE, AQUARIUM, COFFEE, CAR, TOOLS, BOOKS, SCHOOL, SEAFOOD, PLANT -> Color(0xFFFFC6AC)
+        DISCO, POTTERY, BEES, COOKIE, FRIES, CAMP, FOOD_TRUCK, TRAVEL, BEAUTY, TENNIS, FESTIVAL, DENTAL, SPACE, JEWEL, GAMES, MAKER, BURGER, PIZZA, BREAD, TACO, BREAKFAST, WRAP, SPORT, BASKET, ART -> BrandMint
+        DINO, VINYL, PINBALL, SKATES, BUTTERFLY, BANK, BOBA, FASHION, KIDS, HOME, VINE, BOWLING, MARKET, BIKE, CARDS, TRIVIA, SWIM, PHOTO, TECH, SUSHI, GRILL, CAKE, ICE_CREAM, NOODLES, PETS, HEALTH -> Color(0xFFFFDE86)
+        YARN, FISHING, MAGIC, MATCHA, BEACH, COMMUNITY, FITNESS, YOGA, LAUNDRY, GOLF, FLOWERS, CHESS, BIRDS, SCIENCE, AQUARIUM, COFFEE, CAR, TOOLS, BOOKS, SCHOOL, SEAFOOD, PLANT -> Color(0xFFFFC6AC)
         else -> Color(0xFFBDE5FF)
     }
 
@@ -76,6 +82,129 @@ internal class LocalProps private constructor(look: LocalLook) {
         with(prop) {
             when (motif) {
                 PLAIN -> Unit
+                DUMPLING -> {
+                    piece(Orange,"M3 22Q19 15 37 22L35 32Q20 39 5 32Z")
+                    piece(Cream,"M5 23C4 13 10 13 14 9L12 6L20 7L27 4L26 9Q38 15 35 23Q20 29 5 23Z")
+                    ink("M14 9Q10 12 11 16M18 10L17 14M23 9L27 14M5 27Q20 33 35 27M16 18V19M24 18V19M18 21Q20 23 22 21")
+                }
+                MATCHA -> {
+                    piece(Toast,"M23 18L29 4Q31 1 34 5L30 20Z")
+                    piece(Leaf,"M5 16Q20 8 35 16V25Q34 32 26 33V36H14V33Q4 31 5 16Z")
+                    piece(BrandMint,"M5 16Q17 9 35 16Q24 25 5 16Z")
+                    piece(Cream,"M6 23L14 26L21 23L29 26L34 24Q33 32 25 33H14Q8 31 6 23Z",false)
+                    ink("M13 16Q17 14 21 16M13 33H26")
+                }
+                JUICE -> {
+                    piece(Cream,"M19 16L23 3H32V7H26L23 16Z")
+                    piece(Orange,"M7 12H32L28 35H11Z")
+                    piece(Pink,"M10 23H30L28 34H12Z",false)
+                    piece(Cream,"M6 11H33V15H6Z")
+                    disc(Gold,10,12,7)
+                    ink("M10 7V17M5 12H15M24 21V27")
+                }
+                COOKIE -> {
+                    piece(Gold,"M34 17Q40 28 27 34Q14 39 7 29Q0 20 8 10Q14 3 23 5Q21 11 27 11Q27 18 34 17Z")
+                    for ((i,y) in intArrayOf(20,11,27,19,26).withIndex()) disc(Toast,12+i*4,y,2)
+                    ink("M8 24L10 27M14 29L16 30")
+                }
+                FRIES -> {
+                    for (i in 0..4) {
+                        val x=6+i*6
+                        val y=if (i%2==0) 9 else 4
+                        piece(Gold,"M$x 24V$y H"+(x+5)+"V24Z")
+                    }
+                    piece(Coral,"M4 16Q20 24 36 16L32 35H8Z")
+                    piece(Gold,"M20 21L22 25L27 26L23 29L24 33L20 31L16 33L17 29L13 26L18 25Z",false)
+                }
+                VINYL -> {
+                    disc(BrandInk,20,20,16)
+                    piece(Plum,"M6 20Q8 8 18 6L20 20ZM34 20Q33 31 22 34L20 20Z",false)
+                    disc(BrandInk,20,20,12)
+                    disc(Coral,20,20,8)
+                    disc(Cream,20,20,2,false)
+                }
+                DISCO -> {
+                    disc(Sky,19,21,14)
+                    piece(Plum,"M5 21H33Q31 34 19 35Q7 34 5 21Z",false)
+                    piece(Cream,"M12 13H19V21H12ZM19 21H26V29H19Z",false)
+                    ink("M19 7V35M5 21H33M8 13H30M8 29H30M16 8Q6 21 16 34M22 8Q32 21 22 34")
+                    piece(Gold,"M31 2L33 8L38 10L33 12L31 17L29 12L24 10L29 8Z")
+                }
+                YARN -> {
+                    ink("M9 5L25 25M26 3L13 22")
+                    disc(Orange,9,5,3);disc(Gold,26,4,3)
+                    disc(Pink,18,22,13)
+                    ink("M6 19Q18 17 22 10M7 25Q19 24 27 14M11 31Q23 29 30 19M8 15L12 17M21 21L26 26M16 30Q21 38 32 32Q35 30 38 34")
+                }
+                POTTERY -> {
+                    piece(Toast,"M11 6H29Q32 9 26 12C25 17 40 21 30 32L25 36H15L10 32C0 21 15 17 14 12Q8 9 11 6Z")
+                    piece(Orange,"M7 22H33L32 29H8Z",false)
+                    ink("M14 12H26M8 24L14 28L20 23L26 28L32 24")
+                    piece(Sky,"M10 6Q20 3 30 6Q31 11 27 12V15Q23 21 21 13Q19 9 17 16Q16 21 13 18V12Q8 9 10 6Z")
+                }
+                SKATES -> {
+                    disc(Gold,12,32,4); disc(Gold,29,32,4)
+                    piece(Plum,"M6 5H20L23 16L34 20Q38 22 36 28H5Z")
+                    piece(Pink,"M6 5H20L21 10H6Z")
+                    piece(Cream,"M6 23H36V28H6Z")
+                    ink("M16 14H22M18 18H26M10 14V18")
+                }
+                BASKETBALL -> {
+                    disc(Orange,20,20,16)
+                    ink("M5 14L35 26M14 35L26 5M8 9C18 11 12 30 5 24M32 31C22 29 28 10 35 16")
+                }
+                FISHING -> {
+                    piece(Sky,"M5 21Q13 7 28 19L37 13L35 22L37 30L28 25Q14 38 5 21Z")
+                    piece(Gold,"M16 15L21 10L26 17ZM15 29L21 34L24 28Z")
+                    ink("M16 16Q21 23 15 29M4 4V13Q3 19 9 16L9 13")
+                    disc(BrandInk,12,21,2,false)
+                }
+                BEES -> {
+                    piece(Cream,"M17 20C-1 7 19 0 18 16C22 -2 35 9 20 20Z")
+                    piece(BrandInk,"M10 20L2 25L10 27Z")
+                    piece(Gold,"M7 24C7 12 35 11 35 24C35 37 7 37 7 24Z")
+                    ink("M14 17Q9 24 15 31M21 16Q16 25 21 32M25 16Q23 12 26 10M31 18L35 13")
+                    disc(BrandInk,28,23,2,false)
+                }
+                BUTTERFLY -> {
+                    piece(Pink,"M20 20C2 -8 -3 18 11 23C0 33 15 42 20 24C25 42 40 33 29 23C43 18 38 -8 20 20Z")
+                    disc(Plum,11,15,4);disc(Plum,29,15,4)
+                    disc(Gold,13,28,3);disc(Gold,27,28,3)
+                    ink("M20 27V17L16 10M20 17L24 10")
+                }
+                DINO -> {
+                    piece(Orange,"M6 21L7 13L13 18L17 10L22 18L26 13L31 23Z")
+                    piece(Leaf,"M3 10Q3 5 11 5Q19 5 19 12L18 18Q27 22 37 19Q35 27 26 29V35H21V31H14V35H9V28L10 17Q3 18 3 14Z")
+                    disc(BrandInk,12,10,2,false)
+                    ink("M4 13H8M20 24L22 25M26 23L27 24")
+                }
+                MAGIC -> {
+                    piece(BrandInk,"M4 31L26 11L30 15L9 36Z")
+                    piece(Cream,"M21 15L26 10L31 15L26 20Z")
+                    piece(Gold,"M30 2L32 8L38 10L32 12L30 18L28 12L22 10L28 8Z")
+                    ink("M9 7V15M5 11H13M29 25V33M25 29H33")
+                }
+                PINBALL -> {
+                    piece(Plum,"M7 5H33L37 34H3Z")
+                    disc(Coral,15,13,4);disc(Gold,25,15,4)
+                    disc(Cream,18,22,3)
+                    piece(BrandMint,"M7 25L16 29L15 32L6 28ZM24 29L33 25L34 28L25 32Z")
+                }
+                PICNIC -> {
+                    piece(Orange,"M11 22Q10 -5 20 9Q29 -6 29 22Z")
+                    disc(Red,11,16,6);disc(Leaf,29,16,6)
+                    piece(Gold,"M4 17H36L32 34H8Z")
+                    ink("M12 19L14 34M28 19L26 34M7 26H33")
+                    piece(Cream,"M6 17H31L21 30Z")
+                    piece(Coral,"M11 18H17L23 26L21 29ZM20 18L24 23L28 18Z",false)
+                }
+                CANDLE -> {
+                    piece(Orange,"M20 3C20 9 34 12 21 19C9 19 13 10 20 3Z")
+                    piece(Gold,"M20 10Q28 17 20 18Q16 17 20 10Z",false)
+                    piece(Plum,"M10 18H30V35H10Z")
+                    piece(Cream,"M10 18H30V24C30 28 25 29 25 23Q23 20 21 26C19 34 15 30 15 24H10Z")
+                    ink("M20 18V15")
+                }
                 DINING -> {
                     piece(Gold,"M16 11Q14 4 20 4Q26 4 24 11Z")
                     piece(Cream,"M4 30Q5 10 20 10Q35 10 36 30Z")
@@ -705,12 +834,46 @@ internal class LocalProps private constructor(look: LocalLook) {
 
     private fun headwear(motif: LocalMotif) = with(hat) {
         when (motif) {
-            BOBA, BOWLING, BASEBALL, GOLF, BREW, BURGER, PIZZA, HOT_DOG, TACO, SANDWICH, COFFEE, DRINK, CAR, SHOP, BASKET -> {
+            BEES, BUTTERFLY -> {
+                val wing = if (motif == BEES) Gold else Pink
+                ink("M-8 -16Q-10 -25 -16 -26M8 -16Q10 -25 16 -26")
+                disc(wing,-16,-26,3);disc(wing,16,-26,3)
+                piece(wing,"M-19 -14Q-16 -21 0 -20Q16 -21 19 -14Z")
+                if (motif == BEES) ink("M-8 -19L-10 -15M7 -19L10 -15")
+            }
+            DINO -> {
+                piece(Orange,"M-22 -11L-21 -22L-13 -20L-9 -30L0 -24L8 -30L13 -20L22 -22L21 -12Z")
+                piece(Leaf,"M-22 -11Q-19 -23 0 -23Q19 -23 22 -11Q0 -17 -22 -11Z")
+                ink("M-12 -18H-9M5 -19H8")
+            }
+            YARN -> {
+                piece(Plum,"M-17 -14Q-14 -27 0 -27Q14 -27 17 -14Z")
+                disc(Pink,0,-27,4)
+                piece(Pink,"M-19 -19H19V-13H-19Z")
+                ink("M-12 -17V-15M-6 -17V-15M0 -17V-15M6 -17V-15M12 -17V-15")
+            }
+            FISHING -> {
+                piece(Sky,"M-21 -13L-13 -26H13L21 -13Z")
+                piece(Gold,"M-18 -20H18L20 -16H-20Z")
+                piece(Sky,"M-19 -17H19L25 -11H-25Z")
+                ink("M-9 -23H-8M-4 -23H-3")
+            }
+            DISCO -> {
+                piece(Plum,"M-23 -13C-28 -20 -22 -25 -16 -24Q-12 -31 -6 -27Q0 -33 6 -27Q15 -31 17 -23Q28 -23 23 -12Z")
+                piece(Gold,"M-9 -24L-7 -21L-4 -20L-7 -19L-9 -16L-10 -19L-14 -20L-10 -21Z",false)
+                ink("M9 -25V-19M6 -22H12")
+            }
+            JUICE -> {
+                piece(Orange,"M-17 -15Q-12 -25 0 -24Q12 -25 17 -15Z")
+                piece(Leaf,"M0 -21Q-10 -31 -15 -27Q-10 -20 0 -21Q7 -32 14 -27Q11 -20 0 -21Z")
+                piece(Cream,"M-22 -17H18V-13H-22Z")
+            }
+            FRIES, BOBA, BOWLING, BASEBALL, GOLF, BREW, BURGER, PIZZA, HOT_DOG, TACO, SANDWICH, COFFEE, DRINK, CAR, SHOP, BASKET -> {
                 piece(if (motif == COFFEE) Gold else Coral,"M-18 -14Q-17 -27 -3 -27Q10 -27 14 -14Z")
                 piece(Cream,"M-23 -17H15L16 -13H-25Q-27 -15 -23 -17Z")
                 ink("M-3 -26Q-10 -24 -10 -18")
             }
-            FOOD_TRUCK, PASTA, DINING, SUSHI, NOODLES, CURRY, WRAP, GRILL, BREAKFAST, BREAD, DOUGHNUT, ICE_CREAM, CAKE, SALAD -> {
+            COOKIE, DUMPLING, MATCHA, FOOD_TRUCK, PASTA, DINING, SUSHI, NOODLES, CURRY, WRAP, GRILL, BREAKFAST, BREAD, DOUGHNUT, ICE_CREAM, CAKE, SALAD -> {
                 piece(Cream,"M-13 -13V-18C-23 -21 -15 -31 -8 -26Q0 -34 8 -26C16 -31 23 -20 13 -18V-13Z")
                 ink("M-12 -17H12M-6 -21V-18M5 -21V-18")
             }
@@ -728,11 +891,11 @@ internal class LocalProps private constructor(look: LocalLook) {
                 piece(BrandMint,"M-22 -9Q-24 -32 -17 -26L-5 -14M22 -9Q24 -32 17 -26L5 -14")
                 piece(Pink,"M-20 -14L-19 -23L-11 -15ZM20 -14L19 -23L11 -15Z",false)
             }
-            ART -> {
+            POTTERY, ART -> {
                 piece(Plum,"M-15 -12Q-29 -18 -12 -24Q10 -31 18 -19Q21 -14 10 -15Z")
                 ink("M-4 -26L-6 -29")
             }
-            MUSIC -> {
+            VINYL, MUSIC -> {
                 ink("M-26 0V-10Q-26 -21 -4 -22M4 -22Q26 -21 26 -10V0")
                 piece(Pink,"M-22 -7H-26Q-31 -7 -31 0Q-31 9 -26 9H-22ZM22 -7H26Q31 -7 31 0Q31 9 26 9H22Z")
             }
@@ -795,7 +958,7 @@ internal class LocalProps private constructor(look: LocalLook) {
                 piece(Orange,"M23 8H28V-26H23V4H21Z")
                 ink("M22 -22H29")
             }
-            RUN, FITNESS, SPORT, SOCCER, TENNIS, YOGA -> {
+            SKATES, BASKETBALL, RUN, FITNESS, SPORT, SOCCER, TENNIS, YOGA -> {
                 piece(if (motif == YOGA) Plum else Coral,"M-18 -14Q-16 -28 0 -28Q15 -28 18 -14Z")
                 piece(Cream,"M-20 -20H20V-13H-20Z")
                 piece(if (motif == YOGA) Pink else Sky,"M-19 -18H19V-16H-19Z",false)
@@ -806,7 +969,7 @@ internal class LocalProps private constructor(look: LocalLook) {
                 piece(Sky,"M-19 -19H19L21 -14H-21Z",false)
                 ink("M-11 -24L-13 -21M-3 -26L-4 -21M6 -26L7 -21M15 -23L16 -21")
             }
-            CAMP, HIKE, BIRDS, PLANT, HARVEST, MARKET, BEACH, VINE, PHOTO -> {
+            PICNIC, CAMP, HIKE, BIRDS, PLANT, HARVEST, MARKET, BEACH, VINE, PHOTO -> {
                 piece(Gold,"M-17 -16Q-14 -28 0 -28Q14 -28 17 -16Z")
                 piece(Leaf,"M-15 -20H15L17 -15H-17Z")
                 piece(Orange,"M-25 -13L-17 -16H17L25 -13L20 -11H-20Z")
@@ -820,13 +983,13 @@ internal class LocalProps private constructor(look: LocalLook) {
                 piece(Red,"M0 -19Q-19 -36 -15 -13L0 -17Q20 -8 13 -29Z")
                 disc(Gold,0,-19,4)
             }
-            GAMES, TECH, MAKER -> {
+            PINBALL, GAMES, TECH, MAKER -> {
                 piece(BrandInk,"M-18 -20H18V-13H-18Z")
                 piece(Plum,"M-16 -16V-21H-9V-26H-4V-22H5V-26H10V-21H16V-16Z")
                 ink("M-14 -27H-10M10 -27H14")
                 piece(Sky,"M-9 -20H-5V-17H-9ZM5 -20H9V-17H5Z",false)
             }
-            BANK, LEGAL, WORK, CHESS, CARDS, COMEDY, STAGE, TRIVIA -> {
+            MAGIC, CANDLE, BANK, LEGAL, WORK, CHESS, CARDS, COMEDY, STAGE, TRIVIA -> {
                 piece(BrandInk,"M-12 -14L-15 -29H15L12 -14Z")
                 piece(if (motif == STAGE) Red else Plum,"M-13 -22H13V-16H-13Z")
                 piece(Gold,"M-20 -16H20Q22 -11 0 -12Q-22 -11 -20 -16Z")
