@@ -44,6 +44,12 @@ data class Post(val id: String, val platform: Platform, val canonicalUrl: String
     // value with its existing record, not in another retained URL/history bank.
     // Transient also keeps Gson captures, exports and old reader files identical.
     @Transient @Volatile private var cachedIdentity:String?=null
+    @Transient @Volatile private var compactIdentity:String?=null
+    val readingKey:String get() {
+        val raw=identityKey
+        if(raw.length<=FeedReading.MAX_KEY)return raw
+        return compactIdentity ?: FeedReading.key(raw).also {compactIdentity=it}
+    }
     val identityKey:String get()=cachedIdentity ?: (platform.id+":"+ContentIdentity.key(platform,canonicalUrl)).also {cachedIdentity=it}
 }
 /** An archive-only recovery is not a live edition paired with an older version. */
@@ -82,7 +88,10 @@ data class Page(val posts: List<Post>, val next: String? = null, val profile: Pr
     val continuationProgress:Boolean=false,
     /** A recognized chronological protocol explicitly reports its terminal
      * page. Missing cursors and generic extraction never supply this proof. */
-    val historyExhausted:Boolean?=null)
+    val historyExhausted:Boolean?=null,
+    /** A fresh RSS page can prove that a formerly linkless GUID now
+     * has a permalink. Local catch-up only. Never a shared read mark. */
+    @Transient val rssGuidKeys:Map<String,String>?=null)
 data class ProbeResult(val source: Source, val capability: Capability, val status: HealthStatus, val latencyMs: Long, val checkedAt: Long, val tor: Boolean, val detail: String = "",val retryAfterMs: Long?=null)
 data class Follow(val id: String, val target: Target, val name: String, val group: String = "", val enabled: Boolean = true, val feedUrl: String? = null, val personId: String? = null, val personName: String? = null)
 data class CacheEntry(val key: String, val bytes: Long, val createdAt: Long, val lastViewedAt: Long?, val saved: Boolean, val active: Boolean = false)

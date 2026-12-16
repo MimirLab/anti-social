@@ -12,7 +12,24 @@ import java.time.format.DateTimeFormatter
 
 object Extraction {
     private val gson=Gson()
+    // Mail dates have fixed offsets, even when the device observes daylight
+    // saving time. Normalize only this grammar before checking the weekday.
+    private val mailDate=Regex("""(?i)((?:[a-z]{3},\s+)?\d{1,2}\s+[a-z]{3}\s+)(\d{2}|\d{4})(\s+\d{1,2}:\d{2}(?::\d{2})?\s+)([a-z]{1,3}|[+-]\d{4})""")
+    private val mailZones=mapOf("UT" to "GMT","UTC" to "GMT","Z" to "GMT",
+        "EST" to "-0500","EDT" to "-0400","CST" to "-0600","CDT" to "-0500",
+        "MST" to "-0700","MDT" to "-0600","PST" to "-0800","PDT" to "-0700")
+    private val compactIsoOffset=Regex("""\d{4}-\d\d-\d\d[Tt]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?[+-]\d{4}""")
+    private fun normalizedDate(value:String):String {
+        if(value.length !in 14..96)return value
+        if(value.getOrNull(4)=='-')return if(compactIsoOffset.matches(value))value.dropLast(2)+":"+value.takeLast(2) else value
+        val (before,year,after,zone)=mailDate.matchEntire(value)?.destructured ?: return value
+        val fullYear=if(year.length==2)(if(year.toInt()<50)"20" else "19")+year else year
+        return before+fullYear+after+(mailZones[zone.uppercase(java.util.Locale.ROOT)] ?: zone)
+    }
     fun timestamp(value: String?): Long? {
+        return value?.trim()?.let {parseTimestamp(normalizedDate(it))}
+    }
+    private fun parseTimestamp(value: String?): Long? {
         if(value.isNullOrBlank())return null
         value.toLongOrNull()?.let { return if(it<10_000_000_000L)it*1000 else it }
         return runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
@@ -66,7 +83,7 @@ object Extraction {
         if(!indexContinuation&&!FeedRefresh.exhausted(page.copy(provenance=provenance),target.platform)&&page.posts.isEmpty() && page.collections.none {!it.navigation} && page.accounts.isEmpty() && (page.profile==null||target.kind !in setOf(TargetKind.PROFILE,TargetKind.COMMUNITY)))throw SourceFailure(HealthStatus.EMPTY,"The source returned no recognizable content")
         val labeled=PlatformAiLabels.attach(page.posts,payload,target,provenance)
         return page.copy(provenance=provenance,profile=page.profile?.let {it.copy(links=(it.links.orEmpty()+Subscriptions.urls(it.description)).filter(Subscriptions::publicHttps).distinct().take(24))},posts=labeled.map {post->
-            val inText=if(post.platform==Platform.X&&!post.links.isNullOrEmpty())emptyList()else Regex("https://[^\\s<>]+",RegexOption.IGNORE_CASE).findAll(post.body).map {it.value.trimEnd('.',',',')',']','}','>',';','\"')}.toList()
+            val inText=if(post.platform==Platform.X&&!post.links.isNullOrEmpty())emptyList()else Regex("https://[^\\s<>]+",RegexOption.IGNORE_CASE).findAll(post.body).map {OriginalLinks.trimProsePunctuation(it.value)}.toList()
             val links=(post.links.orEmpty()+inText).asSequence().mapNotNull {safe(it,provenance.finalUrl)}.filter {it!=post.canonicalUrl}.distinct().take(PostLinks.MAX_LINKS).toList()
             post.copy(id=ContentIdentity.key(post.platform,post.canonicalUrl),parentId=post.parentId?.let {if(it.startsWith("https://"))ContentIdentity.key(post.platform,it)else it},links=links)
         }.filter(FeedRefresh::readable).distinctBy {it.id})
@@ -147,7 +164,11 @@ object Extraction {
             // Kittygram's Atom endpoint stamps every entry's updated field at
             // feed generation, including years-old posts. Keep that observation
             // separate from publication; undated seeds must not win FEED routing.
-            val date=timestamp(if(provenance.source.frontend=="kittygram")tag("pubDate","published")else tag("pubDate","published","updated"))
+            val dates=listOf("pubdate","published","dc:date").mapNotNull {name->
+                e.children().firstOrNull {it.normalName()==name}?.wholeText()?.trim()?.takeIf(String::isNotEmpty)
+            }
+            val date=dates.firstNotNullOfOrNull(::timestamp)
+                ?: if(dates.isEmpty()&&provenance.source.frontend!="kittygram")timestamp(tag("updated"))else null
             val post=Post(canonical,target.platform,canonical,tag("dc:creator","name","author").ifBlank { if(target.kind==TargetKind.PROFILE)target.identity else "" },plain(content),tag("title"),date,media=media,provenance=provenance,links=markup.select("a[href]").mapNotNull {safe(it.attr("href"),provenance.finalUrl)}.filter {it!=canonical})
             if(renderPost==null)post else NitterReposts.rssRelation(post,target,routes)?.let {post.copy(publicRelations=it)} ?: post
         }

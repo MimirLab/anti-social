@@ -170,6 +170,53 @@ class FeedMemoryTest {
         File(dir,"$name.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
 
+    @Test fun waitingForWifiStaysVisibleAndRecoversWithoutCallingAnUnavailableRoute() {
+        val account=follow()
+        val rows=posts(1)
+        val wifi=repo.wifiConnected
+        var calls=0
+        try {
+            runBlocking {repo.dao.putFollow(FollowRow(account.id,account.target.platform.id,repo.gson.toJson(account)))}
+            repo.prefs.wifiOnly=true;repo.wifiConnected={false}
+            repo.followLoader={
+                calls++
+                val src=Source(Platform.X,"native-fixture","https://wifi.example")
+                Page(rows,provenance=Provenance(src,now,src.root))
+            }
+            runBlocking {repo.refresh(personId=person)}
+            assertEquals(0,calls);assertTrue(repo.feedRefresh.value.failed.isEmpty())
+            assertTrue(repo.feedRefresh.value.waitingForWifi)
+            assertTrue(repo.status.value.contains("Waiting for Wi-Fi"))
+            reopenMemory()
+            assertEquals("Waiting for Wi-Fi",repo.feedMemory.refresh.value[account.id]?.reason)
+            show(mutableStateOf(rows),listOf(account),grouped=true)
+            waitForRow(rows.single())
+            ui.onNodeWithText("waiting for Wi-Fi",substring=true).assertIsDisplayed()
+            evidence("wifi-deferred")
+            repo.wifiConnected={true}
+            runBlocking {repo.refresh(personId=person)}
+            assertEquals(1,calls)
+            assertFalse(repo.feedRefresh.value.waitingForWifi)
+            assertEquals(FollowRefreshStatus.SUCCESS,repo.feedMemory.refresh.value[account.id]?.status)
+            ui.waitUntil(5_000){ui.onAllNodesWithText("waiting for Wi-Fi",substring=true).fetchSemanticsNodes().isEmpty()}
+        }finally {repo.wifiConnected=wifi}
+    }
+    @Test fun theEndOfABoundedBatchDoesNotClaimAllEarlierPostsWereRead() {
+        val account=follow()
+        val ids=listOf(account.id)
+        val rows=posts(1)
+        seed(personFeed,rows);repo.feedMemory.markRead(personFeed,rows.map(repo::key))
+        val token=repo.feedMemory.begin(ids)
+        repo.feedMemory.success(account.id,token,System.currentTimeMillis())
+        val vm=model()
+        ui.runOnUiThread {ui.activity.setContent {ReaderTheme(false) {
+            ChronologicalFeed(vm,rows,listOf(account),emptySet(),personFeed,"Following","All platforms",grouped=true,onAdd={},hasOlder=true)
+        }}}
+        ui.waitUntil(10_000){ui.onAllNodesWithTag("Feed window limit").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("Feed window limit").assertIsDisplayed()
+        ui.onNodeWithText("Caught up").assertDoesNotExist()
+        evidence("bounded-batch")
+    }
     @Test fun emptyFeedOffersOneStartingPointAndKeepsSourceChecksReachable() {
         show(mutableStateOf(emptyList()),emptyList())
         ui.onNodeWithText("Add a subscription").assertIsDisplayed()

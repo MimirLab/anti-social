@@ -1,6 +1,14 @@
 /* AntiSocial, GPL-3.0-or-later. Darwin remains the routing donor. */
 package app.antisocial.core
 
+internal fun feedDigest(value:String):String {
+    val bytes=java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    val hex="0123456789abcdef"
+    return buildString(64) {
+        for(b in bytes){val n=b.toInt() and 255;append(hex[n ushr 4]);append(hex[n and 15])}
+    }
+}
+
 data class FeedAnchor(val key: String,val offset: Int=0,val neighbors: List<String> = emptyList())
 data class FeedPosition(val key: String,val index: Int,val offset: Int)
 data class FeedMemory(
@@ -21,13 +29,22 @@ object FeedReading {
     const val MAX_ACCEPTED=1000
     const val MAX_READ=4000
     const val MAX_KEY=512
+    /** Reading metadata has its own byte budget. Keep exact Room, save and
+     * share identities intact. The digest covers the entire platform key,
+     * including query and fragment. Its prefix cannot be a platform ID. */
+    fun key(value:String):String {
+        if(value.length<=MAX_KEY||value.any(Char::isISOControl))return value
+        return "#sha256:"+feedDigest(value)
+    }
     private fun valid(key: String?)=key!=null&&key.isNotBlank()&&key.length<=MAX_KEY&&!key.any(Char::isISOControl)
     private fun keys(values: Iterable<String>,limit: Int)=values.filter {valid(it)}.distinct().take(limit)
+    private fun readingKeys(values:Iterable<String>)=values.asSequence().map(::key)
+        .filter(::valid).distinct().take(MAX_ACCEPTED).toList()
     private fun change(old: FeedMemory,next: FeedMemory,at: Long): FeedMemory =
         if(next.copy(updatedAt=old.updatedAt)==old&&next.readKeys.toList()==old.readKeys.toList())old else next.copy(updatedAt=at.coerceAtLeast(1))
 
     fun reconcile(memory: FeedMemory,availableKeys: List<String>,at: Long): FeedMemory {
-        val available=keys(availableKeys,MAX_ACCEPTED)
+        val available=readingKeys(availableKeys)
         if(!memory.initialized) {
             // Room's initial empty emission must not turn the first real page into arrivals.
             if(available.isEmpty())return memory
@@ -42,7 +59,7 @@ object FeedReading {
      * Later live emissions still use reconcile and wait behind the arrival
      * banner. An empty initial storage emission cannot consume this admission. */
     fun enterSession(memory: FeedMemory,availableKeys: List<String>,at: Long): FeedMemory {
-        val available=keys(availableKeys,MAX_ACCEPTED)
+        val available=readingKeys(availableKeys)
         if(available.isEmpty())return memory
         val reconciled=reconcile(memory,available,at)
         // A first-ever or compacted batch has no accepted-key baseline from
@@ -63,16 +80,16 @@ object FeedReading {
     /** Only the arrivals represented by the user's action are accepted. Later arrivals stay staged. */
     fun accept(memory: FeedMemory,availableKeys: List<String>,arrivalKeys: kotlin.collections.Collection<String>,at: Long): FeedMemory {
         if(!memory.initialized)return reconcile(memory,availableKeys,at)
-        val available=keys(availableKeys,MAX_ACCEPTED)
-        val arrivals=arrivalKeys.toSet().intersect(memory.stagedKeys.toSet())
+        val available=readingKeys(availableKeys)
+        val arrivals=arrivalKeys.map(::key).toSet().intersect(memory.stagedKeys.toSet())
         val acceptedSet=memory.acceptedKeys.toSet()+arrivals
         val accepted=available.filter(acceptedSet::contains)
         val fresh=(memory.freshKeys+arrivals).filter {it in accepted&&!memory.readKeys.contains(it)}.toSet()
         return change(memory,memory.copy(acceptedKeys=accepted,stagedKeys=available.filterNot(accepted::contains),freshKeys=fresh),at)
     }
-    fun isRead(memory: FeedMemory,key: String)=key in memory.readKeys
+    fun isRead(memory: FeedMemory,key: String)=FeedReading.key(key) in memory.readKeys
     fun markRead(memory: FeedMemory,actuallyViewedKeys: kotlin.collections.Collection<String>,at: Long): FeedMemory {
-        val viewed=actuallyViewedKeys.filter {it in memory.acceptedKeys}.distinct()
+        val viewed=actuallyViewedKeys.map(::key).filter {it in memory.acceptedKeys}.distinct()
         if(viewed.isEmpty())return memory
         val read=LinkedHashSet(memory.readKeys)
         viewed.forEach {read.remove(it);read.add(it)}
@@ -89,7 +106,7 @@ object FeedReading {
         val read=LinkedHashSet(memory.readKeys)
         val fresh=memory.freshKeys.toMutableSet()
         for(values in groups.take(MAX_ACCEPTED)) {
-            val group=keys(values,MAX_ACCEPTED)
+            val group=readingKeys(values)
             if(group.none(original::contains))continue
             val attached=group.filter {key->key in accepted||accepted.size<MAX_ACCEPTED&&accepted.add(key)}
             if(inheritRead&&group.any(read::contains))attached.forEach {key->read.remove(key);read.add(key);fresh.remove(key)}
@@ -98,7 +115,8 @@ object FeedReading {
         return change(memory,memory.copy(acceptedKeys=accepted.toList(),stagedKeys=memory.stagedKeys.filterNot(accepted::contains),readKeys=bounded,freshKeys=fresh),at)
     }
     fun anchor(memory: FeedMemory,key: String,offset: Int,at: Long): FeedMemory {
-        val index=memory.acceptedKeys.indexOf(key)
+        val identity=FeedReading.key(key)
+        val index=memory.acceptedKeys.indexOf(identity)
         if(index<0)return memory
         val neighbors=buildList {
             for(distance in 1..4) {
@@ -106,7 +124,7 @@ object FeedReading {
                 memory.acceptedKeys.getOrNull(index-distance)?.let(::add)
             }
         }
-        return change(memory,memory.copy(anchorKey=key,anchorOffset=offset.coerceIn(-1_000_000,1_000_000),anchorNeighbors=neighbors),at)
+        return change(memory,memory.copy(anchorKey=identity,anchorOffset=offset.coerceIn(-1_000_000,1_000_000),anchorNeighbors=neighbors),at)
     }
     fun keepReturn(memory: FeedMemory,at: Long): FeedMemory {
         val key=memory.anchorKey ?: return memory
@@ -122,16 +140,17 @@ object FeedReading {
     fun restoreReturn(memory: FeedMemory,availableKeys: List<String>): FeedPosition?=position(memory.resumeReturn,availableKeys)
     private fun position(anchor: FeedAnchor?,availableKeys: List<String>): FeedPosition? {
         if(anchor==null||availableKeys.isEmpty())return null
-        val exact=availableKeys.indexOf(anchor.key)
+        val exact=availableKeys.indexOfFirst {key(it)==anchor.key}
         if(exact>=0)return FeedPosition(anchor.key,exact,anchor.offset)
-        val neighbor=anchor.neighbors.firstOrNull {it in availableKeys} ?: availableKeys.first()
-        return FeedPosition(neighbor,availableKeys.indexOf(neighbor),0)
+        val available=availableKeys.map(::key)
+        val neighbor=anchor.neighbors.firstOrNull {it in available} ?: available.first()
+        return FeedPosition(neighbor,available.indexOf(neighbor),0)
     }
     /** Capture priorReadKeys at session entry. New read marks cannot move this boundary.
      * Older unread holes never disappear below a misleading previously-read separator. */
     fun boundary(orderedKeys: List<String>,priorReadKeys: Set<String>): Int? {
         if(orderedKeys.isEmpty())return null
-        val lastUnread=orderedKeys.indexOfLast {it !in priorReadKeys}
+        val lastUnread=orderedKeys.indexOfLast {key(it) !in priorReadKeys}
         return (lastUnread+1).takeIf {it<orderedKeys.size}
     }
     /** Validate local JSON defensively; missing collection fields from older records are allowed. */
@@ -155,7 +174,7 @@ data class FollowRefresh(val token: Long=0,val status: FollowRefreshStatus=Follo
 
 /** A previous success does not certify a later failed, skipped or cancelled check. */
 object RefreshLedger {
-    private fun cleanHead(keys: List<String?>): List<String> = keys.asSequence().filterNotNull().filter {it.isNotBlank()&&it.length<=FeedReading.MAX_KEY&&!it.any(Char::isISOControl)}.distinct().take(8).toList()
+    private fun cleanHead(keys: List<String?>): List<String> = keys.asSequence().filterNotNull().map(FeedReading::key).filter {it.isNotBlank()&&it.length<=FeedReading.MAX_KEY&&!it.any(Char::isISOControl)}.distinct().take(8).toList()
     fun sync(records: Map<String,FollowRefresh>,ids: kotlin.collections.Collection<String>,at: Long): Map<String,FollowRefresh> =
         ids.distinct().associateWith {records[it] ?: FollowRefresh(updatedAt=at)}
     fun begin(records: Map<String,FollowRefresh>,ids: kotlin.collections.Collection<String>,token: Long,at: Long): Map<String,FollowRefresh> {

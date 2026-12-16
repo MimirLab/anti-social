@@ -66,7 +66,7 @@ internal fun selectChannelFeed(channel: PersonalChannel,posts: List<Post>,follow
 private data class ChannelFeedInput(val posts: List<Post>,val follows: List<Follow>,val memberships: Map<String,Set<String>>,val counterparts: Map<String,List<Post>>)
 private data class EvaluatedChannelFeed(val input: ChannelFeedInput,val selection: ChannelFeedSelection)
 
-@Composable internal fun PersonalChannelFeed(vm: AntiSocialViewModel,channel: PersonalChannel,posts: List<Post>,follows: List<Follow>,savedKeys: Set<String>,memberships: Map<String,Set<String>>,counterparts: Map<String,List<Post>>,ready: Boolean,onAdd: ()->Unit,onEdit: ()->Unit) {
+@Composable internal fun PersonalChannelFeed(vm: AntiSocialViewModel,channel: PersonalChannel,posts: List<Post>,follows: List<Follow>,savedKeys: Set<String>,memberships: Map<String,Set<String>>,counterparts: Map<String,List<Post>>,ready: Boolean,onAdd: ()->Unit,onEdit: ()->Unit,hasOlder:Boolean=false) {
     val fingerprint=remember(channel){PersonalChannels.fingerprint(channel)}
     key(channel.id,fingerprint) {
         val state by vm.screen.collectAsState()
@@ -84,7 +84,7 @@ private data class EvaluatedChannelFeed(val input: ChannelFeedInput,val selectio
             else "Only fetched posts are checked. Refresh the selected subscriptions or edit the rules."+
                 if(channel.minVideoSeconds!=null)" Videos without a supplied duration do not match the minimum length."else ""
         CompositionLocalProvider(LocalPostCounterparts provides selection.counterparts) {
-            ChronologicalFeed(vm,selection.posts,accounts,savedKeys,"channel:${channel.id}:$fingerprint:$scope",channel.name,"${if(state.combined)"All platforms"else state.platform.label} · newest first · your rules",grouped=true,onAdd=onAdd,onRefresh={vm.refresh()},counterparts=selection.counterparts,counterpartsReady=complete,explanations=selection.explanations,emptyTitle="No matching posts yet",emptyMessage=message,onEditRules=onEdit)
+            ChronologicalFeed(vm,selection.posts,accounts,savedKeys,"channel:${channel.id}:$fingerprint:$scope",channel.name,"${if(state.combined)"All platforms"else state.platform.label} · newest first · your rules",grouped=true,onAdd=onAdd,onRefresh={vm.refresh()},counterparts=selection.counterparts,counterpartsReady=complete,explanations=selection.explanations,emptyTitle="No matching posts yet",emptyMessage=message,onEditRules=onEdit,hasOlder=hasOlder)
         }
     }
 }

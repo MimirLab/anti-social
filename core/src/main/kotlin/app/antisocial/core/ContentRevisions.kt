@@ -13,7 +13,7 @@ data class ExtractionCoverage(val text: ExtractionStatus=ExtractionStatus.UNKNOW
     val attachments: ExtractionStatus=ExtractionStatus.UNKNOWN,
     val note: String?=null,
     val replyParent: ExtractionStatus?=null)
-data class ContentObservation(val key: String,val signature: String,val fetchedAt: Long)
+data class ContentObservation(val key: String,val signature: String,val fetchedAt: Long,val legacySignature:String?=null)
 
 object ContentRevisions {
     fun observations(posts: List<Post>): List<ContentObservation> = observations(posts){}
@@ -23,11 +23,18 @@ object ContentRevisions {
     fun observations(posts: List<Post>,checkpoint:()->Unit): List<ContentObservation> = posts.filter {
         checkpoint();!it.preview&&(it.body.isNotBlank()||it.title.isNotBlank()||it.media.isNotEmpty())
     }.distinctBy {checkpoint();CrossPosts.originalKey(it)}.map {
-        checkpoint();ContentObservation(CrossPosts.originalKey(it),signature(it),it.provenance?.fetchedAt ?: 0)
+        checkpoint()
+        var different=false
+        val current=references(it){different=true}
+        val signature=signature(it,current)
+        // The old reader trimmed even explicitly delimited destinations.
+        // Compute a compatibility stamp only for affected source snapshots.
+        val legacy=if(different)signature(it,references(it,legacy=true)) else null
+        ContentObservation(CrossPosts.originalKey(it),signature,it.provenance?.fetchedAt ?: 0,legacy?.takeIf {old->old!=signature})
     }.also {checkpoint()}
     private val url=Regex("https?://[^\\s<>]+")
     private fun reference(raw: String): String? = runCatching {
-        val clean=raw.trimEnd('.',',',';',')',']','"')
+        val clean=raw.trim()
         val platform=SocialLinkHosts.platform(clean)
         if(platform!=null) {
             val key=ContentIdentity.key(platform,clean)
@@ -38,7 +45,18 @@ object ContentRevisions {
         val query=uri.rawQuery?.split('&')?.filterNot {part->val key=part.substringBefore('=').lowercase(Locale.ROOT);key.startsWith("utm_")||key in setOf("fbclid","gclid","igshid","mc_eid")}?.sorted()?.joinToString("&")?.ifEmpty {null}
         URI(uri.scheme,uri.rawAuthority.lowercase(Locale.ROOT),uri.rawPath,query,null).toASCIIString()
     }.getOrNull()
-    private fun references(post: Post)=(post.links.orEmpty()+url.findAll(post.title+"\n"+post.body).map {it.value}.toList()).mapNotNull(::reference).toSet()
+    private fun references(post:Post,legacy:Boolean=false,changed:(()->Unit)?=null):Set<String> {
+        val result=linkedSetOf<String>()
+        fun add(value:String,prose:Boolean) {
+            val exact=if(prose)OriginalLinks.trimProsePunctuation(value)else value.trim()
+            val old=if(legacy||changed!=null)value.trimEnd('.',',',';',')',']','"')else exact
+            if(old!=exact)changed?.invoke()
+            reference(if(legacy)old else exact)?.let(result::add)
+        }
+        post.links.orEmpty().forEach {add(it,false)}
+        url.findAll(post.title+"\n"+post.body).forEach {add(it.value,true)}
+        return result
+    }
     private fun text(post: Post): String = TextWhitespace.collapse(Normalizer.normalize(PostBodyDetails.split(PostPresentation.content(post)).body,Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT)).trim()
     private fun media(media: Media): String = media.type+":"+runCatching {
@@ -48,8 +66,9 @@ object ContentRevisions {
         val query=u.rawQuery?.split('&')?.filterNot {it.substringBefore('=').lowercase(Locale.ROOT) in setOf("token","signature","sig","expires","expiry","policy","key-pair-id")||it.substringBefore('=').startsWith("x-amz-",true)}?.sorted()?.joinToString("&")?.ifEmpty {null}
         URI(u.scheme,u.rawAuthority,u.rawPath,query,null).toASCIIString()
     }.getOrDefault(media.url)
-    fun signature(post: Post): String {
-        val value=text(post)+"\u0000"+post.media.map(::media).distinct().sorted().joinToString("\u0000")+"\u0000"+references(post).sorted().joinToString("\u0000")
+    fun signature(post:Post):String=signature(post,references(post))
+    private fun signature(post:Post,links:Set<String>):String {
+        val value=text(post)+"\u0000"+post.media.map(::media).distinct().sorted().joinToString("\u0000")+"\u0000"+links.sorted().joinToString("\u0000")
         val digest=MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         return buildString(digest.size*2) {
             digest.forEach {byte->val unsigned=byte.toInt() and 255;append("0123456789abcdef"[unsigned ushr 4]);append("0123456789abcdef"[unsigned and 15])}

@@ -255,6 +255,49 @@ class RssFeedTest {
         val paused=runCatching {repo.gateway.client()}.exceptionOrNull()
         assertNotNull(paused);assertTrue(paused!!.message.orEmpty().contains("Tor is connecting"))
     }
+    @Test fun aLongPermalinkSurvivesRefreshRestartDisplayReadAndSavedOpen() {
+        val source=addSource()
+        val url="https://blog.example/archive/$suffix/"+"q".repeat(520)
+        fun page(address:String):Page {
+            val xml="""<rss><channel><item><title>Workshop log</title><description>Release of the spring issue.</description>
+                <link>$address</link><pubDate>Tue, 15 Dec 26 10:21:00 EST</pubDate></item></channel></rss>"""
+            return RssSources.parse(Payload(xml,feed,"application/rss+xml",200),source.target,now).also {records+=it.posts}
+        }
+        val first=page(url);val post=first.posts.single()
+        assertEquals(1797348060000L,post.publishedAt)
+        val channel=repo.channels.save(PersonalChannel("rss-native:$suffix","Workshop log",subscriptionIds=setOf(Subscriptions.id(source)),keywords=listOf("release")))
+        val feedId="channel:"+channel.id+":"+PersonalChannels.fingerprint(channel)+":all"
+        repo.channels.select(channel.id)
+        repo.followLoader={first}
+        runBlocking {
+            repo.refresh(channel=channel)
+            repo.feedMemory.enterSession(feedId,listOf(post.identityKey))
+            repo.feedMemory.anchor(feedId,post.identityKey,12)
+            repo.followLoader={page(url+"b")}
+            repo.refresh(channel=channel)
+            assertEquals(FollowRefreshStatus.PENDING,repo.feedMemory.refresh.value[source.id]?.status)
+            repo.feedMemory.flush();memoryScope.coroutineContext[Job]?.cancelAndJoin()
+            memoryScope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+            repo.feedMemory=FeedMemoryStore(ui.activity,memoryScope,memoryFile);repo.feedMemory.awaitReady()
+            assertEquals(post.readingKey,repo.feedMemory.get(feedId).anchorKey)
+            assertEquals(listOf(post.readingKey),repo.feedMemory.refresh.value[source.id]?.catchUpHead)
+            repo.followLoader={first}
+            repo.refresh(channel=channel)
+            assertEquals(FollowRefreshStatus.SUCCESS,repo.feedMemory.refresh.value[source.id]?.status)
+        }
+        val vm=AntiSocialViewModel(repo).also {it.combined();models+=it}
+        ui.runOnUiThread {ui.activity.setContent {AntiSocialApp(vm)}}
+        val tag="Feed row "+post.readingKey
+        ui.waitUntil(15_000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag(tag).assertIsDisplayed()
+        ui.waitUntil(10_000){post.readingKey in repo.feedMemory.get(feedId).readKeys}
+        evidence("long-permalink")
+        runBlocking {
+            repo.bookmark(post,true);repo.dao.removePosts(listOf(post.identityKey))
+            assertEquals(url,repo.open(RssSources.itemTarget(post)).posts.single().canonicalUrl)
+        }
+        assertTrue(networkEvents.isEmpty());assertTrue(directReads.isEmpty())
+    }
     @Test fun nativeChannelShowsBlogAndSocialCardsExplainsTheBlogMatchAndOpensItsFeedCopy() {
         val source=addSource();val page=rssPage();val (account,social)=social()
         store(page,source);store(Page(listOf(social)),account)

@@ -2,6 +2,7 @@ package app.antisocial.android
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.antisocial.core.*
 import kotlinx.coroutines.*
@@ -13,6 +14,40 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
 class FeedWindowTest {
+    @Test fun onlyARealOverflowSignalsOlderRowsAndPreservesTheQuietSource():Unit=runBlocking {
+        val repo=(ApplicationProvider.getApplicationContext<Context>() as AntiSocialApplication).repo
+        repo.awaitReady()
+        val suffix=System.nanoTime().toString().takeLast(10)
+        val person="window-cap-$suffix"
+        val target=repo.routes.target(Platform.X,"perf_fixture")
+        val feeds=listOf("busy","quiet").map {Follow("$person-$it",target,it,personId=person)}
+        val posts=(0..FeedReading.MAX_ACCEPTED).map {n->
+            Post("$suffix$n",Platform.X,"https://x.com/perf_fixture/status/$suffix$n","Workshop","Issue $n",publishedAt=1_700_000_000_000L+n)
+        }
+        suspend fun put(post:Post,source:Follow) {
+            val body=repo.gson.toJson(post)
+            repo.dao.putPost(PostRow(repo.key(post),Platform.X.id,body,post.publishedAt,1L,bytes=body.length.toLong(),followId=source.id))
+        }
+        try {
+            repo.db.withTransaction {
+                feeds.forEach {repo.dao.putFollow(FollowRow(it.id,target.platform.id,repo.gson.toJson(it)))}
+                put(posts.first(),feeds.last())
+                posts.drop(1).dropLast(1).forEach {put(it,feeds.first())}
+            }
+            val full=repo.followedSnapshot(personId=person).first {it.posts.isNotEmpty()}
+            assertFalse(full.hasOlder);assertEquals(FeedReading.MAX_ACCEPTED,full.posts.size)
+            put(posts.last(),feeds.first())
+            val capped=repo.followedSnapshot(personId=person).first {it.posts.isNotEmpty()}
+            assertTrue(capped.hasOlder);assertEquals(FeedReading.MAX_ACCEPTED,capped.posts.size)
+            assertFalse(posts.first() in capped.posts)
+            assertEquals(repo.key(posts.first()),repo.dao.followedPosts(listOf(feeds.last().id)).first().single().key)
+        }finally {
+            repo.db.withTransaction {
+                feeds.forEach {repo.dao.removeFollow(it.id)}
+                posts.map(repo::key).chunked(400).forEach {repo.dao.removePosts(it)}
+            }
+        }
+    }
     @Test fun aNewSourceMembershipStillArrivesWithoutReparsingUnchangedContent()=runBlocking {
         val repo=(ApplicationProvider.getApplicationContext<Context>() as AntiSocialApplication).repo
         repo.awaitReady()

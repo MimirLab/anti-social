@@ -138,13 +138,27 @@ class OriginalLinks(private val routes: DarwinRoutes,private val cleaner: UrlCle
             if(value.isBlank()||value.length>MAX_URL||value.any {it<=' '||it=='\\'||it=='\u007f'})return null
             return runCatching {URI(value)}.getOrNull()?.takeIf {it.scheme?.lowercase(Locale.ROOT) in setOf("http","https")&&it.host!=null&&it.rawUserInfo==null&&it.port in -1..65535}
         }
-        private fun trimProsePunctuation(value: String): String {
+        /** Only for tokens extracted from prose. A supplied href is already
+         * delimited. Scan a long run of closers once, even on hostile input. */
+        internal fun trimProsePunctuation(value: String): String {
             var end=value.length
+            var surplus:IntArray?=null
             while(end>0) {
                 val c=value[end-1]
-                val closer=when(c){')'->'(';']'->'[';'}'->'{';else->null}
-                val extraClosing=closer!=null&&value.take(end).count {it==c}>value.take(end).count {it==closer}
-                if(c in ".,;:'’"||extraClosing)end-- else break
+                if(c in ".,;:'’\"”"){end--;continue}
+                val slot=")]}".indexOf(c)
+                if(slot<0)break
+                if(surplus==null) {
+                    val balance=IntArray(3)
+                    for(ch in value)when(ch) {
+                        '('->balance[0]--;')'->balance[0]++
+                        '['->balance[1]--;']'->balance[1]++
+                        '{'->balance[2]--;'}'->balance[2]++
+                    }
+                    surplus=balance
+                }
+                if(surplus[slot]<=0)break
+                surplus[slot]--;end--
             }
             return value.substring(0,end)
         }

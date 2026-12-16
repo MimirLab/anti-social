@@ -113,12 +113,11 @@ class IncomingLinks(
                 val octets=host.split('.')
                 if(octets.size!=4||octets.any {it.length !in 1..3||it.length>1&&it.startsWith('0')||it.toIntOrNull() !in 0..255})return null
                 val parts=octets.map(String::toInt)
-                if(parts[0]==0||parts[0]>=224||parts[0]==100&&parts[1] in 64..127||parts[0]==198&&parts[1] in 18..19)return null
                 InetAddress.getByAddress(parts.map(Int::toByte).toByteArray())
             }
             else->{if('.' !in host)return null;null}
         }
-        if(literal!=null&&(literal.isAnyLocalAddress||literal.isLoopbackAddress||literal.isLinkLocalAddress||literal.isSiteLocalAddress||literal.isMulticastAddress||host.startsWith("fc",true)||host.startsWith("fd",true)))return null
+        if(literal!=null&&privateAddress(literal))return null
         return url
     }
 }

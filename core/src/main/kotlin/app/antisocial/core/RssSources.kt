@@ -7,7 +7,6 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import java.net.InetAddress
 import java.net.URI
-import java.security.MessageDigest
 
 /** Local feed URL validation. DNS and redirects remain subject to NetworkGateway. */
 object RssSources {
@@ -16,12 +15,11 @@ object RssSources {
     private const val RDF="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     private const val HISTORY="http://purl.org/syndication/history/1.0"
     private const val MAX_ITEMS=200
-    private fun hash(value: String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
     private fun publicHost(host: String): Boolean {
         if(host=="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return false
         if(host.contains(':')||host.matches(Regex("[0-9.]+"))) {
             val ip=runCatching {InetAddress.getByName(host)}.getOrNull() ?: return false
-            if(ip.isAnyLocalAddress||ip.isLoopbackAddress||ip.isLinkLocalAddress||ip.isSiteLocalAddress||ip.isMulticastAddress||ip.hostAddress.orEmpty().startsWith("fc",true)||ip.hostAddress.orEmpty().startsWith("fd",true))return false
+            if(privateAddress(ip))return false
         }
         return true
     }
@@ -35,7 +33,7 @@ object RssSources {
         val url=requireNotNull(feedUrl(input)){"Use a public HTTPS RSS or Atom feed URL"}
         return Target(Platform.RSS,TargetKind.FEED,url,url)
     }
-    fun followId(input: String): String="rss:"+hash(requireNotNull(feedUrl(input)){"Use a public HTTPS RSS or Atom feed URL"})
+    fun followId(input: String): String="rss:"+feedDigest(requireNotNull(feedUrl(input)){"Use a public HTTPS RSS or Atom feed URL"})
     fun itemTarget(post: Post): Target {
         require(post.platform==Platform.RSS){"This is not a feed item"}
         return Target(Platform.RSS,TargetKind.POST,ContentIdentity.key(Platform.RSS,post.canonicalUrl),post.canonicalUrl)
@@ -62,13 +60,19 @@ object RssSources {
     private fun base(e: Element,fallback: String): String {
         var value=fallback
         generateSequence(e){it.parent()}.toList().asReversed().forEach {node->
-            xmlAttr(node,"xml:base").takeIf(String::isNotBlank)?.let {raw->resolve(raw,value)?.let {value=it}}
+            // An unsupported base shadows its parent. Never silently move a
+            // relative article, enclosure or cursor onto a different origin.
+            xmlAttr(node,"xml:base").takeIf(String::isNotBlank)?.let {raw->value=reference(raw,value).orEmpty()}
         }
         return value
     }
-    private fun resolve(raw: String,base: String): String?=raw.trim().takeIf {it.isNotEmpty()&&it.length<=8192&&!it.any(Char::isISOControl)}?.let {value->
-        base.toHttpUrlOrNull()?.resolve(value)?.takeIf {it.isHttps&&it.username.isEmpty()&&it.password.isEmpty()&&publicHost(it.host)}?.toString()
+    // Resolution describes an item. Only the HTTPS subset authorizes a link.
+    private fun reference(raw:String,base:String):String? {
+        val value=raw.trim().takeIf {it.length in 1..8192&&!it.any(Char::isISOControl)} ?: return null
+        val parsed=if(base.isEmpty())value.toHttpUrlOrNull() else base.toHttpUrlOrNull()?.resolve(value)
+        return parsed?.takeIf {it.username.isEmpty()&&it.password.isEmpty()&&publicHost(it.host)}?.toString()
     }
+    private fun resolve(raw:String,base:String)=reference(raw,base)?.takeIf {it.startsWith("https://")}
     private fun sameOrigin(a:String,b:String):Boolean {
         val one=a.toHttpUrlOrNull() ?: return false;val two=b.toHttpUrlOrNull() ?: return false
         return one.scheme==two.scheme&&one.host==two.host&&one.port==two.port
@@ -125,6 +129,7 @@ object RssSources {
         val description=if(atom)atomText(children(channel,"subtitle").firstOrNull())else Extraction.plain(text(channel,"description"))
         val provenance=Provenance(source(finalUrl),now,finalUrl)
         val nodes=if(rdf)root.children().filter {local(it)=="item"&&namespace(it)==RSS1}else children(channel,if(atom)"entry"else "item")
+        val guidPairs=mutableListOf<Pair<String,String>>()
         val posts=nodes.take(MAX_ITEMS).mapNotNull {item->
             val itemBase=base(item,finalUrl)
             val content=if(atom)children(item,"content").firstOrNull()?.takeUnless {it.hasAttr("src")||it.attr("type").ifBlank {"text"}.lowercase() !in setOf("text","html","xhtml","text/html","application/xhtml+xml")} ?: children(item,"summary").firstOrNull()else item.children().firstOrNull {it.normalName()=="content:encoded"} ?: children(item,"description").firstOrNull()
@@ -139,12 +144,30 @@ object RssSources {
             val rawLink=if(atom)linkNode?.attr("href").orEmpty()else linkNode?.wholeText().orEmpty()
             val guid=if(atom)text(item,"id")else text(item,"guid")
             val permalink=if(!atom)children(item,"guid").firstOrNull()?.takeUnless {it.attr("isPermaLink").equals("false",true)}?.wholeText().orEmpty()else ""
-            val direct=resolve(rawLink,linkNode?.let {base(it,finalUrl)} ?: itemBase) ?: resolve(permalink,itemBase)
-            val published=Extraction.timestamp(text(item,if(atom)"published"else "pubDate","dc:date",if(atom)"updated"else "date"))
-            val canonical=direct ?: feed+"#antisocial-entry="+hash(guid.ifBlank {listOf(title,plain,published?.toString().orEmpty()).joinToString("\u0000")})
+            val declared=reference(rawLink,linkNode?.let {base(it,finalUrl)} ?: itemBase)
+            val direct=declared?.takeIf {it.startsWith("https://")}
+                ?: resolve(permalink,children(item,"guid").firstOrNull()?.let {base(it,finalUrl)} ?: itemBase)
+            val publishedField=text(item,if(atom)"published"else "pubDate")
+            val published=Extraction.timestamp(publishedField) ?: Extraction.timestamp(text(item,"dc:date"))
+                ?: if(!atom)Extraction.timestamp(text(item,"date")) else if(publishedField.isBlank())Extraction.timestamp(text(item,"updated"))else null
+            val canonical=direct ?: feed+"#antisocial-entry="+feedDigest(guid.ifBlank {
+                // A legacy HTTP reference distinguishes otherwise identical
+                // notices. Keep its parameters out of stored and shared URLs.
+                if(declared!=null)"http-item\u0000$declared" else listOf(title,plain,published?.toString().orEmpty()).joinToString("\u0000")
+            })
             val media=mutableListOf<Media>()
             html.select("img[src]").take(32).forEach {m->resolve(m.attr("src"),contentBase)?.let {media+=Media(it,description=m.attr("alt"))}}
-            media+=VideoExtraction.html(html,contentBase)
+            // VideoExtraction has its own URL resolver. Screen its attributes
+            // here as well, including absolute HTTPS under a rejected base.
+            if(!contentBase.startsWith("https://")) {
+                html.select("video,video source").forEach {node->
+                    for(attr in listOf("src","data-src","data-url","poster"))if(node.hasAttr(attr)) {
+                        val resolved=resolve(node.attr(attr),contentBase)
+                        if(resolved==null)node.removeAttr(attr)else node.attr(attr,resolved)
+                    }
+                }
+            }
+            media+=VideoExtraction.html(html,contentBase.ifBlank {finalUrl})
             val mediaNodes=item.getAllElements().filter {it!=item&&((local(it)=="enclosure")||(it.normalName() in setOf("media:content","media:thumbnail"))||(atom&&local(it)=="link"&&it.attr("rel")=="enclosure"))}
             mediaNodes.take(32).forEach {m->
                 val url=resolve(if(atom&&local(m)=="link")m.attr("href")else m.attr("url"),base(m,finalUrl)) ?: return@forEach
@@ -154,6 +177,10 @@ object RssSources {
             }
             val selected=MediaDuration.distinctMedia(media)
             if(title.isBlank()&&plain.isBlank()&&selected.isEmpty())return@mapNotNull null
+            if(direct!=null&&guid.isNotBlank()&&guid.length<=8192) {
+                val old=feed+"#antisocial-entry="+feedDigest(guid)
+                guidPairs+=FeedReading.key("rss:$canonical") to FeedReading.key("rss:$old")
+            }
             val author=if(atom)children(item,"author").firstOrNull()?.let {text(it,"name").ifBlank {it.wholeText().trim()}}.orEmpty().ifBlank {feedAuthor}else text(item,"dc:creator","author")
             Post(ContentIdentity.key(Platform.RSS,canonical),Platform.RSS,canonical,author.ifBlank {feedName},plain,title,published,media=selected,provenance=provenance,links=html.select("a[href]").mapNotNull {resolve(it.attr("href"),contentBase)}.filter {it!=canonical}.distinct().take(24))
         }.distinctBy {it.id}.sortedWith(compareByDescending<Post>{it.publishedAt ?: Long.MIN_VALUE}.thenBy {it.id})
@@ -162,13 +189,19 @@ object RssSources {
         // elements in another namespace cannot turn into background requests.
         val links=channel.children().filter {it.tagName().substringAfter(':')=="link"&&namespace(it)==ATOM}
         val declared=links.firstOrNull {xmlAttr(it,"rel")=="next"} ?: links.firstOrNull {xmlAttr(it,"rel")=="prev-archive"}
-        val rawNext=declared?.let {node->xmlAttr(node,"href").takeIf {it.length in 1..8192&&!it.any(Char::isISOControl)}?.let {base(node,finalUrl).toHttpUrlOrNull()?.resolve(it)}}
+        val rawNext=declared?.let {node->xmlAttr(node,"href").takeIf {it.length in 1..8192&&!it.any(Char::isISOControl)}?.let {reference(it,base(node,finalUrl))?.toHttpUrlOrNull()}}
         val blogger=rawNext?.let {BloggerFeedHistory.next(it.toString(),syndicationId)}
         val next=if(rawNext?.host?.let(BloggerFeedHistory::host)==true)blogger else declared?.let {resolve(xmlAttr(it,"href"),base(it,finalUrl))}
             ?.takeIf {feedUrl(it)!=null&&sameOrigin(it,finalUrl)&&AutomaticLinks.mayRead(it.toHttpUrlOrNull()!!)}
         val complete=declared==null&&nodes.size<=MAX_ITEMS&&channel.children().any {it.tagName().substringAfter(':')=="complete"&&namespace(it)==HISTORY&&it.children().isEmpty()&&it.wholeText().isBlank()}
         val exhausted=complete&&nodes.size==posts.size&&FeedRefresh.posts(Page(posts,provenance=provenance),Platform.RSS).size==posts.size
-        return Page(posts,next=next,profile=Profile(target,feedName,description),provenance=provenance,limitedTimeline=!complete,syndicationId=syndicationId,historyExhausted=exhausted.takeIf {it},
+        // Reject reused GUIDs and conflicting permalinks. The prior key
+        // includes the exact subscription, even on an archive continuation.
+        val distinctPairs=guidPairs.distinct()
+        val ids=distinctPairs.groupingBy {it.second}.eachCount()
+        val linksPerItem=distinctPairs.groupingBy {it.first}.eachCount()
+        val guidKeys=distinctPairs.filter {ids[it.second]==1&&linksPerItem[it.first]==1}.toMap()
+        return Page(posts,next=next,profile=Profile(target,feedName,description),provenance=provenance,limitedTimeline=!complete,syndicationId=syndicationId,historyExhausted=exhausted.takeIf {it},rssGuidKeys=guidKeys.takeIf {it.isNotEmpty()},
             notice="Showing the text and media supplied by this feed; full articles may contain more.")
     }
 }

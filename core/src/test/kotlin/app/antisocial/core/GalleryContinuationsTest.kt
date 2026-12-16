@@ -13,6 +13,23 @@ class GalleryContinuationsTest {
     private val follows=listOf(Follow("x",Target(Platform.X,TargetKind.PROFILE,"publiclab","https://x.com/publiclab"),"Lab",personId="lab"),
         Follow("ig",Target(Platform.INSTAGRAM,TargetKind.PROFILE,"publiclab","https://www.instagram.com/publiclab/"),"Lab",personId="lab"))
     private val members=mapOf(root.identityKey to setOf("x"),peer.identityKey to setOf("ig"))
+    @Test fun storedContinuationsNeverReplaceTimelineRootsAndOnlyTheirActualParentCanRepairOldChecks():Unit=kotlinx.coroutines.runBlocking {
+        val rows=listOf(child,peer,root)
+        val wanted=setOf(child.identityKey)
+        assertEquals(listOf(root.identityKey),FeedRefresh.previousHead(rows.asSequence(),Platform.X))
+        assertEquals(setOf(root.identityKey),FeedRefresh.galleryParents(wanted,rows))
+        val provenance=Provenance(Source(Platform.X,"nitter","https://reader.example"),at,"https://reader.example/publiclab")
+        suspend fun retry(head:Set<String>,vararg entries:Post)=FeedCatchUp().collect(Platform.X,head,
+            {Page(entries.toList(),provenance=provenance,limitedTimeline=true)},{error("No cursor")})
+        val joined=retry(wanted,root,child)
+        assertNull(joined.pendingReason)
+        assertEquals(listOf(root),joined.page.posts)
+        assertNotNull(retry(wanted,root).pendingReason)
+        assertNotNull(retry(wanted,child).pendingReason)
+        assertNotNull(retry(wanted,root,child.copy(canonicalUrl="https://x.com/other/status/21")).pendingReason)
+        assertNotNull(retry(wanted,root,child.copy(provenance=provenance.copy(cached=true))).pendingReason)
+        assertNotNull(retry(setOf("twitter:post:19"),root,child).pendingReason)
+    }
     private fun plans(posts:List<Post> = listOf(root,peer),accounts:List<Follow> = follows)=CrossPosts.galleryContinuationRequests(listOf(PostGroup(posts)),accounts,members)
     @Test fun onlyAnObservedIncompleteLinkedFourImageEditionAsksForItsOwnContinuation() {
         val request=plans().single()

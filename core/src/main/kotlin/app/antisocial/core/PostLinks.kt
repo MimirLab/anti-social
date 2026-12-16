@@ -7,9 +7,8 @@ package app.antisocial.core
 object PostLinks {
     const val MAX_LINKS=256
     private val absolute=Regex("https?://[^\\s<>\\\"\\[\\]]+",RegexOption.IGNORE_CASE)
-    fun urls(post:Post):List<String> = (post.links.orEmpty().asSequence()+
-        sequenceOf(post.title,post.body).flatMap {text->absolute.findAll(text.take(131072)).map {it.value}})
-        .map {it.trim().trimEnd('.',',',')',';',']','}')}
+    fun urls(post:Post):List<String> = (post.links.orEmpty().asSequence().map {it.trim()}+
+        sequenceOf(post.title,post.body).flatMap {text->absolute.findAll(text.take(131072)).map {OriginalLinks.trimProsePunctuation(it.value)}})
         .filter {it.length<=16384&&'…' !in it&&!it.endsWith("...")&&(it.startsWith("https://",true)||it.startsWith("http://",true))}
         .filter {it!=post.canonicalUrl}.distinct().take(MAX_LINKS).toList()
     /** A permalink response often includes its discussion or neighbouring posts.

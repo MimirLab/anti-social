@@ -19,7 +19,8 @@ class FeedCatchUp(private val maxPages: Int=8,private val maxPosts: Int=300,priv
         onInitialPage:suspend (Page)->Unit={}): FeedCatchUpResult {
         var lastPage:Page?=null;var pages=0
         val retained=linkedMapOf<String,Post>();val cursors=mutableSetOf<String>()
-        fun key(post: Post)="${post.platform.id}:${ContentIdentity.key(post.platform,post.canonicalUrl)}"
+        val wanted=knownHead.mapTo(hashSetOf(),FeedReading::key)
+        fun key(post:Post)=post.readingKey
         var problem: String?=null
         val history=FeedHistoryScope(platform)
         var recovering=false
@@ -61,7 +62,13 @@ class FeedCatchUp(private val maxPages: Int=8,private val maxPosts: Int=300,priv
                 // already observed older entries are enough to stop this cheap
                 // pass; do not fill an inactive account with years of history.
                 val oldEntries=if(newest==null)0 else retained.values.count {it.publishedAt?.let {date->date>0&&date<newest-48L*60*60*1000}==true}
-                if(initial&&(pages>=initialPages||retained.size>=minOf(initialPosts,maxPosts)||oldEntries>=2)||!initial&&readable.any {key(it) in knownHead}){problem=null;break}
+                if(!initial&&platform==Platform.X&&page.posts.any {it.parentId!=null}) {
+                    // The stored reply may already have aged out. Match a
+                    // supplied relationship only alongside a readable root.
+                    wanted+=FeedRefresh.galleryParents(wanted,page.posts,page)
+                }
+                val guidKeys=if(platform==Platform.RSS)page.rssGuidKeys else null
+                if(initial&&(pages>=initialPages||retained.size>=minOf(initialPosts,maxPosts)||oldEntries>=2)||!initial&&readable.any {key(it) in wanted||guidKeys?.get(key(it)) in wanted}){problem=null;break}
                 val cursor=page.next?.takeIf(String::isNotBlank)
                 if(cursor==null) {
                     if(!exhausted) {

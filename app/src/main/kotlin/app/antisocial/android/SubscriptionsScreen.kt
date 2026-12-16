@@ -110,11 +110,11 @@ import kotlinx.coroutines.*
     if(addingRss)RssSourceSheet(onAdd={url,title,folder->vm.repo.addRssSource(url,title,folder)},onDismiss={addingRss=false})
 }
 
-@Composable internal fun GroupedFeed(vm: AntiSocialViewModel,posts: List<Post>,follows: List<Follow>,savedKeys: Set<String>,title: String,subtitle: String,counterparts: Map<String,List<Post>> = emptyMap(),counterpartsReady: Boolean=true,onAdd: ()->Unit) {
+@Composable internal fun GroupedFeed(vm: AntiSocialViewModel,posts: List<Post>,follows: List<Follow>,savedKeys: Set<String>,title: String,subtitle: String,counterparts: Map<String,List<Post>> = emptyMap(),counterpartsReady: Boolean=true,hasOlder:Boolean=false,onAdd: ()->Unit) {
     val state by vm.screen.collectAsState()
     val person=state.subscriptionId.takeIf {state.section=="subscription"}
     val scoped=follows.filter {it.enabled&&(person==null||Subscriptions.id(it)==person)}
-    ChronologicalFeed(vm,posts,scoped,savedKeys,person?.let {"person:$it"} ?: "all",title,subtitle,grouped=true,onAdd=onAdd,counterparts=counterparts,counterpartsReady=counterpartsReady)
+    ChronologicalFeed(vm,posts,scoped,savedKeys,person?.let {"person:$it"} ?: "all",title,subtitle,grouped=true,onAdd=onAdd,counterparts=counterparts,counterpartsReady=counterpartsReady,hasOlder=hasOlder)
 }
 
 @Composable internal fun SubscriptionDialog(vm: AntiSocialViewModel,initial: Platform,existing: Subscription?=null,autoDiscover: Boolean=false,initialTarget: Target?=null,initialProfile:Profile?=null,discoverAccounts: (suspend (Target)->AccountDiscovery)?=null,onDismiss: ()->Unit) {

@@ -49,6 +49,12 @@ Caught up means the relevant refresh succeeded. Fetched batch finished describes
 the loaded material, with unavailable sources still visibly pending. Skipped
 unread posts and incoming updates retain their own status.
 
+The combined reader considers the newest 1,000 stored posts before grouping
+and filtering. When more are stored, “Batch finished” applies to this window.
+Open an individual subscription to see a quieter account’s own window. Posts
+outside the combined view keep their read state. With Wi-Fi only enabled,
+“waiting for Wi-Fi” means the app deferred the check.
+
 Collected cross-posts expose their original editions. Pictures and videos in a
 multi-platform collection show their source platforms; a deduplicated picture
 retains the platforms of its observed copies. Tap that label to inspect the

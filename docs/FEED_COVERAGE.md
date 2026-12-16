@@ -5,6 +5,29 @@ can supply dated posts while exposing only its most recent twenty items. If
 that window misses the subscription's retained previous head, the app keeps the
 useful new posts while leaving the missing interval visibly pending.
 
+## Reading identities and repairs in 0.38.143
+
+Only eligible timeline roots can define the previous window. A stored gallery
+reply still contributes to its collection. A pending check from an earlier
+version can reconnect through its declared parent when a stored or fresh
+same-publisher gallery relationship identifies it and a current page supplies
+the parent. A missing row, similar wording or newer partial arrival cannot
+erase the outstanding check.
+
+Reading memory and refresh overlap use a SHA-256 digest of the entire original
+key when it exceeds 512 characters. The original key stays intact for storage,
+saves, local opens and attribution. A current feed can reconnect a previously
+linkless GUID to its new HTTPS permalink when the mapping is unique within
+the page. This does not transfer read marks between different originals.
+Without stable identifiers a changed item may remain unresolved.
+
+Ordinary feeds respect inherited XML bases even when relative destinations
+are inaccessible. An HTTP-only article can distinguish two entries through
+an opaque digest. It cannot authorize a request. Mail dates use the fixed
+offsets and two-digit year convention in [RFC 5322 §4.3](https://www.rfc-editor.org/rfc/rfc5322#section-4.3).
+Public URL and direct DNS checks exclude [shared address space](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml).
+This does not expand local service permissions or introduce local DNS for Tor.
+
 ## Finite windows
 
 Generic social RSS, RSSHub/RSS-Bridge, protocol syndication backups, Mastodon

@@ -163,6 +163,58 @@ class RepositoryFeedCatchUpTest {
         }finally {release.complete(page(listOf(older)));refresh.cancelAndJoin()}
     }
 
+    @Test fun upgradingCachedLinksKeepsReadStateButANewPunctuationEditClearsIt():Unit=runBlocking {
+        val url="https://reference.example/A_(B)"
+        val item=page(listOf(post(2))).posts.single().copy(links=listOf(url))
+        val key=repo.key(item)
+        val stamp=ContentRevisions.observations(listOf(item)).single()
+        val memory=repo.feedMemory
+        memory.enterSession(person,listOf(key));memory.observeContent(listOf(item));memory.markRead(person,listOf(key))
+        memory.flush();scope.coroutineContext[Job]?.cancelAndJoin()
+        val saved=JSONObject(file.readText())
+        val entry=saved.getJSONObject("contentStamps").getJSONObject(key)
+        entry.remove("exactLinks")
+        entry.put("signature",requireNotNull(stamp.legacySignature))
+        file.writeText(saved.toString())
+        scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        repo.feedMemory=FeedMemoryStore(context,scope,file);repo.feedMemory.awaitReady()
+        repo.feedMemory.observeContent(listOf(item))
+        assertTrue(key in repo.feedMemory.get(person).readKeys)
+        repo.feedMemory.observeContent(listOf(item.copy(links=listOf(url.dropLast(1)))))
+        assertFalse(key in repo.feedMemory.get(person).readKeys)
+        repo.feedMemory.markRead(person,listOf(key))
+        repo.feedMemory.observeContent(listOf(item))
+        assertFalse(key in repo.feedMemory.get(person).readKeys)
+    }
+    @Test fun aGalleryReplyStaysVisibleWithoutBecomingARefreshTargetEvenAfterRestart():Unit=runBlocking {
+        val photos=(1..6).map {Media("https://pictures.example/assembly-$it.jpg")}
+        val root=post(1).copy(media=photos.take(4))
+        val reply=post(2).copy(body="",parentId=root.id,media=photos.drop(4))
+        repo.store(page(listOf(root,reply)),follow.id,true)
+        repo.followLoader={page(listOf(root)).copy(limitedTimeline=true)}
+        repo.refresh(personId=person)
+        assertEquals(FollowRefreshStatus.SUCCESS,repo.feedMemory.refresh.value[follow.id]?.status)
+        assertNotNull(repo.dao.post(repo.key(reply)))
+        // Recreate the old persisted frontier and ensure a later partial post
+        // cannot satisfy it either before or after the child leaves Room.
+        val token=repo.feedMemory.begin(listOf(follow.id))
+        repo.feedMemory.catchUpHead(follow.id,token,listOf(repo.key(reply)))
+        repo.feedMemory.fail(follow.id,token,"Unfinished")
+        repo.feedMemory.flush();scope.coroutineContext[Job]?.cancelAndJoin()
+        scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        repo.feedMemory=FeedMemoryStore(context,scope,file);repo.feedMemory.awaitReady()
+        val unrelated=post(5)
+        repo.followLoader={page(listOf(unrelated)).copy(limitedTimeline=true)}
+        repo.refresh(personId=person)
+        assertEquals(listOf(repo.key(reply)),repo.feedMemory.refresh.value[follow.id]?.catchUpHead)
+        repo.dao.removePosts(listOf(repo.key(reply)))
+        repo.refresh(personId=person)
+        assertEquals(FollowRefreshStatus.PENDING,repo.feedMemory.refresh.value[follow.id]?.status)
+        repo.followLoader={page(listOf(unrelated,root,reply)).copy(limitedTimeline=true)}
+        repo.refresh(personId=person)
+        assertEquals(FollowRefreshStatus.SUCCESS,repo.feedMemory.refresh.value[follow.id]?.status)
+        assertNull(repo.dao.post(repo.key(reply)))
+    }
     @Test fun anUnreadableLegacyWrapperCannotBecomeTheCatchUpFrontier()=runBlocking {
         val wrapper=post(20).copy(author=follow.target.identity,body="",title="Post by @${follow.target.identity}: …")
         val first=post(3);val older=post(2)

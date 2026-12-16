@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.ByteArrayOutputStream
 
-private data class ContentStamp(val signature: String,val fetchedAt: Long,val updatedAt: Long)
+private data class ContentStamp(val signature: String,val fetchedAt: Long,val updatedAt: Long,val exactLinks:Boolean=false)
 private data class FeedMemoryFile(val version: Int=1,val feeds: Map<String,FeedMemory> = emptyMap(),
     val refresh: Map<String,FollowRefresh> = emptyMap(),val token: Long=0,val readKeys: Set<String> = emptySet(),val readAt: Long=0,
     val contentStamps: Map<String,ContentStamp>?=null)
@@ -134,7 +134,7 @@ class FeedMemoryStore(
     }
     fun reconcile(id: String,availableOrderedKeys: List<String>) {
         if(!valid(id))return
-        val keys=availableOrderedKeys.toList();val at=clock()
+        val keys=availableOrderedKeys.map(FeedReading::key);val at=clock()
         mutate {old->
             val previous=old.feeds[id] ?: FeedMemory()
             val shared=old.readKeys.filter {it in keys||it in previous.acceptedKeys}
@@ -149,7 +149,7 @@ class FeedMemoryStore(
      * this admission neither views posts nor certifies a successful refresh. */
     fun enterSession(id: String,availableOrderedKeys: List<String>) {
         if(!valid(id))return
-        val keys=availableOrderedKeys.toList();val at=clock()
+        val keys=availableOrderedKeys.map(FeedReading::key);val at=clock()
         mutate {old->
             val previous=old.feeds[id] ?: FeedMemory()
             val shared=old.readKeys.filter {it in keys||it in previous.acceptedKeys}
@@ -159,11 +159,11 @@ class FeedMemoryStore(
             if(next===previous)old else old.copy(feeds=LinkedHashMap(old.feeds).apply {remove(id);put(id,next)})
         }
     }
-    fun accept(id: String,availableOrderedKeys: List<String>,arrivalKeys: kotlin.collections.Collection<String>) {val keys=availableOrderedKeys.toList();val arrivals=arrivalKeys.toList();val at=clock();feed(id){FeedReading.accept(it,keys,arrivals,at)}}
+    fun accept(id: String,availableOrderedKeys: List<String>,arrivalKeys: kotlin.collections.Collection<String>) {val keys=availableOrderedKeys.map(FeedReading::key);val arrivals=arrivalKeys.toList();val at=clock();feed(id){FeedReading.accept(it,keys,arrivals,at)}}
     /** Confident content matches extend the current message's identities, not its card/order. */
     fun mergeAliases(id: String,groups: List<List<String>>,inheritRead: Boolean=true) {
         if(!valid(id)||groups.isEmpty())return
-        val snapshot=groups.map {it.toList()};val at=clock()
+        val snapshot=groups.map {it.map(FeedReading::key)};val at=clock()
         mutate {old->
             val previous=old.feeds[id] ?: return@mutate old
             val accepted=previous.acceptedKeys.toSet()
@@ -191,11 +191,16 @@ class FeedMemoryStore(
         val at=clock()
         mutate {old->
             val stamps=LinkedHashMap(old.contentStamps.orEmpty());val changed=mutableSetOf<String>()
-            snapshots.forEach {(key,signature,fetched)->
+            snapshots.forEach {(original,signature,fetched,legacy)->
+                val key=FeedReading.key(original)
                 val previous=stamps[key]
                 if(previous==null||fetched>=previous.fetchedAt) {
-                    if(previous!=null&&previous.signature!=signature)changed+=key
-                    stamps.remove(key);stamps[key]=ContentStamp(signature,fetched,at)
+                    // Upgrade the same cached observation once. A new fetch,
+                    // different body or subsequent link edit still invalidates it.
+                    val reindexed=previous!=null&&!previous.exactLinks&&fetched>0&&
+                        previous.fetchedAt==fetched&&previous.signature==legacy
+                    if(previous!=null&&previous.signature!=signature&&!reindexed)changed+=key
+                    stamps.remove(key);stamps[key]=ContentStamp(signature,fetched,at,exactLinks=true)
                 }
             }
             val feeds=if(changed.isEmpty())old.feeds else old.feeds.mapValues {(_,m)->m.copy(readKeys=m.readKeys-changed,freshKeys=m.freshKeys+(changed.intersect(m.acceptedKeys.toSet())))}
@@ -203,7 +208,7 @@ class FeedMemoryStore(
         }
     }
     fun markRead(id: String,actuallyViewedKeys: kotlin.collections.Collection<String>) {
-        val keys=actuallyViewedKeys.toList();val at=clock()
+        val keys=actuallyViewedKeys.map(FeedReading::key);val at=clock()
         mutate {old->
             val owned=old.feeds[id] ?: return@mutate old
             val viewed=keys.filter {it in owned.acceptedKeys}.distinct()

@@ -23,7 +23,7 @@ object Subscriptions {
     fun bundles(follows: List<Follow>)=follows.groupBy(::id).map {(id,accounts)->
         Subscription(id,accounts.firstNotNullOfOrNull {it.personName?.takeIf(String::isNotBlank)} ?: accounts.first().name,accounts)
     }.sortedBy {it.name.lowercase()}
-    fun urls(text: String)=Regex("https://[^\\s<>\"']+",RegexOption.IGNORE_CASE).findAll(text).map {it.value.trimEnd('.',',',')',']','}',';')}.take(24).toList()
+    fun urls(text: String)=Regex("https://[^\\s<>\"']+",RegexOption.IGNORE_CASE).findAll(text).map {OriginalLinks.trimProsePunctuation(it.value)}.take(24).toList()
     fun profileLinks(html: String,base: String): List<String> {
         val page=Jsoup.parse(html,base)
         val area=page.selectFirst(".profile-card,.profile-header,.profile-info,.user-info,.user-profile,.profile-about,header.profile")

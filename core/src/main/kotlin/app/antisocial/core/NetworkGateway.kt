@@ -22,6 +22,20 @@ import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
+/** Shared by numeric URL screening and the direct DNS result check. Keep
+ * explicit local-service grants separate. No name lookup happens here. */
+internal fun privateAddress(address:InetAddress):Boolean {
+    if(address.isAnyLocalAddress||address.isLoopbackAddress||address.isLinkLocalAddress||
+        address.isSiteLocalAddress||address.isMulticastAddress)return true
+    val bytes=address.address
+    if(bytes.size==16)return (bytes[0].toInt() and 0xfe)==0xfc
+    if(bytes.size!=4)return true
+    val first=bytes[0].toInt() and 255
+    val second=bytes[1].toInt() and 255
+    // Match the incoming-link boundary, including RFC 6598 shared space.
+    return first==0||first>=224||first==100&&second in 64..127||first==198&&second in 18..19
+}
+
 data class MediaPrefix(val bytes: ByteArray,val finalUrl: String,val contentType: String,val status: Int)
 /** A refused range is not decoder failure. The response body is never consumed
  * as a whole-file fallback; selected callers can request a fresh source record. */
@@ -207,7 +221,6 @@ class NetworkGateway(private val cleaner: UrlCleaner, initialFilter: RequestFilt
             if(privateAddress(address))throw IOException("Private destinations are not public sources")
         }
     }
-    private fun privateAddress(address: InetAddress)=address.isAnyLocalAddress||address.isLoopbackAddress||address.isLinkLocalAddress||address.isSiteLocalAddress||address.isMulticastAddress||address.hostAddress.orEmpty().startsWith("fc",true)||address.hostAddress.orEmpty().startsWith("fd",true)
     /** No arbitrary DNS names: a local-host grant belongs to exactly one
      * loopback/private numeric address, never to a rebinding public hostname. */
     private fun localModelAddress(host: String): InetAddress? {

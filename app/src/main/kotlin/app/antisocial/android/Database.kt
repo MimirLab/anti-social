@@ -123,7 +123,7 @@ data class PostCacheRow(val key: String,val bytes: Long,val createdAt: Long,val 
     @Query("UPDATE posts SET followId=NULL WHERE followId=:id") suspend fun clearLegacyFollow(id: String)
     @Query("SELECT * FROM posts WHERE platform=:platform ORDER BY publishedAt IS NULL,publishedAt DESC,createdAt DESC LIMIT 1000") fun posts(platform: String): Flow<List<PostRow>>
     @Query("SELECT * FROM posts WHERE platform=:platform AND EXISTS (SELECT 1 FROM post_follows WHERE postKey=posts.`key` AND followId IN (:ids)) ORDER BY publishedAt IS NULL,publishedAt DESC,createdAt DESC LIMIT 1000") fun followedPosts(platform: String,ids: List<String>): Flow<List<PostRow>>
-    @Query("SELECT * FROM posts WHERE EXISTS (SELECT 1 FROM post_follows WHERE postKey=posts.`key` AND followId IN (:ids)) ORDER BY publishedAt IS NULL,publishedAt DESC,createdAt DESC LIMIT 1000") fun followedPosts(ids: List<String>): Flow<List<PostRow>>
+    @Query("SELECT * FROM posts WHERE EXISTS (SELECT 1 FROM post_follows WHERE postKey=posts.`key` AND followId IN (:ids)) ORDER BY publishedAt IS NULL,publishedAt DESC,createdAt DESC LIMIT :limit") fun followedPosts(ids: List<String>,limit:Int=1000): Flow<List<PostRow>>
     @Query(CACHED_DISCOVERY_POSTS_SQL)
     suspend fun discoveryPosts(platform:String,ids:List<String>,unseenSince:Long,viewedSince:Long,maxBytes:Int,limit:Int):List<PostRow>
     @Query("SELECT * FROM posts WHERE platform=:platform ORDER BY publishedAt DESC LIMIT 1000") suspend fun platformPosts(platform: String): List<PostRow>

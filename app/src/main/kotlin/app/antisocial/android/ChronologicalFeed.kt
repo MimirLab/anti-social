@@ -89,7 +89,7 @@ private data class FeedBodyChanges(val rows:List<FrozenFeedRow>,val available:Ma
 internal data class FeedDetailsDraft(val row:FrozenFeedRow,val window:List<Post>,val groups:Map<String,List<Post>>,val replacement:FrozenFeedRow) {
     fun current(rows:List<FrozenFeedRow>?,window:List<Post>,groups:Map<String,List<Post>>,ready:Boolean):Boolean {
         val keys=replacement.aliases.toSet()
-        return ready&&rows?.firstOrNull {it.key==row.key}==row&&window.filter {it.identityKey in keys}==this.window&&
+        return ready&&rows?.firstOrNull {it.key==row.key}==row&&window.filter {it.readingKey in keys}==this.window&&
             this.groups.all {(key,posts)->groups[key].orEmpty()==posts}
     }
 }
@@ -107,9 +107,9 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     title: String,subtitle: String,grouped: Boolean=false,onAdd: ()->Unit,
     onRefresh: (()->Unit)?=null,selector: (@Composable ()->Unit)?=null,
     counterparts: Map<String,List<Post>> = emptyMap(),counterpartsReady: Boolean=true,
-    explanations: Map<String,FeedRuleExplanation>?=null,emptyTitle: String?=null,emptyMessage: String?=null,onEditRules: (()->Unit)?=null,
+    explanations: Map<String,FeedRuleExplanation>?=null,emptyTitle: String?=null,emptyMessage: String?=null,onEditRules: (()->Unit)?=null,hasOlder:Boolean=false,
 ) {
-    key(feedId,vm.repo.feedMemory) {ChronologicalFeedSession(vm,posts,follows,savedKeys,feedId,title,subtitle,grouped,onAdd,onRefresh,selector,counterparts,counterpartsReady,explanations,emptyTitle,emptyMessage,onEditRules)}
+    key(feedId,vm.repo.feedMemory) {ChronologicalFeedSession(vm,posts,follows,savedKeys,feedId,title,subtitle,grouped,onAdd,onRefresh,selector,counterparts,counterpartsReady,explanations,emptyTitle,emptyMessage,onEditRules,hasOlder)}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,10 +117,16 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     vm: AntiSocialViewModel,posts: List<Post>,follows: List<Follow>,savedKeys: Set<String>,feedId: String,
     title: String,subtitle: String,grouped: Boolean,onAdd: ()->Unit,
     onRefresh: (()->Unit)?,selector: (@Composable ()->Unit)?,
-    counterparts: Map<String,List<Post>>,counterpartsReady: Boolean,
-    explanations: Map<String,FeedRuleExplanation>?,emptyTitle: String?,emptyMessage: String?,onEditRules: (()->Unit)?,
+    originalGroups: Map<String,List<Post>>,counterpartsReady: Boolean,
+    explanations: Map<String,FeedRuleExplanation>?,emptyTitle: String?,emptyMessage: String?,onEditRules: (()->Unit)?,hasOlder:Boolean,
 ) {
     val repo=vm.repo;val store=repo.feedMemory
+    // The row/anchor domain is bounded. Actions, saves and match evidence
+    // continue to use the full original keys outside this session.
+    val counterparts=remember(originalGroups) {
+        if(originalGroups.keys.none {it.length>FeedReading.MAX_KEY})originalGroups
+        else originalGroups.mapKeys {FeedReading.key(it.key)}
+    }
     val selectedChannel by repo.channels.selected.collectAsState()
     val filtering=rememberReaderFilters(repo,ContentFilterContext(FilterSurface.FEED,channel=selectedChannel.takeIf {feedId.startsWith("channel:")}))
     val memory by remember(store,feedId){store.reading(feedId)}.collectAsState(initial=store.get(feedId))
@@ -147,12 +153,12 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             if(missing>0)endFillPx=(endFillPx+missing).coerceAtMost(list.layoutInfo.viewportSize.height)
         }
     }
-    val ordered=remember(posts){(CachePolicy.chronological(posts)+posts.filter {it.publishedAt==null}).distinctBy(repo::key)}
+    val ordered=remember(posts){(CachePolicy.chronological(posts)+posts.filter {it.publishedAt==null}).distinctBy(Post::readingKey)}
     val latestWindow by rememberUpdatedState(ordered)
     val latestGroups by rememberUpdatedState(counterparts)
     val latestGroupsReady by rememberUpdatedState(counterpartsReady)
-    val available=remember(ordered){ordered.associateBy(repo::key)}
-    val availableKeys=remember(ordered){ordered.map(repo::key)}
+    val available=remember(ordered){ordered.associateBy(Post::readingKey)}
+    val availableKeys=remember(ordered){ordered.map(Post::readingKey)}
     var rows by remember {mutableStateOf<List<FrozenFeedRow>?>(null)}
     var preparingVideoKeys by remember {mutableStateOf<Set<String>>(emptySet())}
     var baseline by remember {mutableStateOf<Set<String>>(emptySet())}
@@ -175,12 +181,13 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     val accounts=follows.filter {it.enabled}.distinctBy {it.id}
     val accountIds=accounts.map {it.id}
     val updating=refresh.running&&refresh.requested.any {it in accountIds}
+    val waitingForWifi=refresh.waitingForWifi&&accountIds.any {it in refresh.requested}
     val frozen=rows.orEmpty()
     val filterGroups=remember(frozen){frozen.map {it.bodyPosts}}
     val assessments=rememberFilterAssessments(repo,filtering,filterGroups)
     val decisions=remember(frozen,assessments){frozen.associate {it.key to assessments.decision(it.bodyPosts)}}
     fun decision(row: FrozenFeedRow)=decisions[row.key]
-    fun revealed(row: FrozenFeedRow)=row.aliases.any {it in filtering.revealed}
+    fun revealed(row: FrozenFeedRow)=row.posts.any {it.identityKey in filtering.revealed}
     fun readable(row: FrozenFeedRow)=decision(row)?.let {!it.withheld||revealed(row)}==true
     fun rendered(values: List<FrozenFeedRow>)=values.filter {decision(it)?.action!=ContentAction.HIDE||revealed(it)}
     val filteredCount=frozen.count {decision(it)?.withheld==true&&!revealed(it)}
@@ -210,7 +217,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     // post. Keep it factual so a deliberate pull gets one fresh goodbye.
     val checkedAtTop=boundary==0 && frozen.isNotEmpty()
     val pending=RefreshLedger.pending(accountIds,checks)
-    val matchedAliases=remember(frozen,counterparts) {frozen.flatMap {row->row.aliases+row.aliases.flatMap {key->counterparts[key].orEmpty().map(repo::key)}}.toSet()}
+    val matchedAliases=remember(frozen,counterparts) {frozen.flatMap {row->row.aliases+row.aliases.flatMap {key->counterparts[key].orEmpty().map(Post::readingKey)}}.toSet()}
     val staged=memory.stagedKeys.count {it !in matchedAliases}
     // A formerly accepted post can reappear after its cached row was evicted.
     // Restore it in the next coherent window without calling it newly arrived.
@@ -222,8 +229,8 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     // Compare it with the frozen body even when its root is outside this feed's
     // retrieval window. Only the visible card retains its current wording until it leaves the viewport.
     fun latestEditions(posts: List<Post>,known: List<Post>): List<Post> {
-        val current=known.associateBy(repo::key)
-        return orderedCollectedOriginals(posts.map {current[repo.key(it)] ?: it}+known)
+        val current=known.associateBy(Post::readingKey)
+        return orderedCollectedOriginals(posts.map {current[it.readingKey] ?: it}+known)
     }
     // Content is compared when source material changes, never on each viewport
     // transition. Visibility only controls when an already identified change
@@ -238,9 +245,9 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             val sources=mutableSetOf<String>();val captions=mutableSetOf<String>();val details=mutableSetOf<String>();var regroup=false
             frozen.forEach {row->
                 ensureActive()
-                if(row.posts.any {old->available[repo.key(old)]?.let {it!=old&&sourceContent(it)!=sourceContent(old)}==true})sources+=row.key
+                if(row.posts.any {old->available[old.readingKey]?.let {it!=old&&sourceContent(it)!=sourceContent(old)}==true})sources+=row.key
                 val known=row.aliases.flatMap {counterparts[it].orEmpty()}
-                if(known.any {post->owners[repo.key(post)]?.let {it!=row.key}==true})regroup=true
+                if(known.any {post->owners[post.readingKey]?.let {it!=row.key}==true})regroup=true
                 val current=latestEditions(row.posts,known)
                 if(current!=row.bodyPosts) {
                     val newer=contexts(current);val shown=contexts(row.bodyPosts)
@@ -268,27 +275,27 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     val canContinue=FeedReading.restoreReturn(memory,aliases)!=null
 
     fun extend(row: FrozenFeedRow,owners: Map<String,String> = emptyMap(),adopting: Boolean=false): FrozenFeedRow {
-        val known=row.aliases.flatMap {counterparts[it].orEmpty()}.filter {post->owners[repo.key(post)]?.let {it==row.key} ?: true}
+        val known=row.aliases.flatMap {counterparts[it].orEmpty()}.filter {post->owners[post.readingKey]?.let {it==row.key} ?: true}
         val members=(if(adopting)latestEditions(row.posts,known)else (row.posts+known).distinctBy(CrossPosts::originalKey).take(CrossPosts.MAX_EDITIONS))
             .map {it.copy(media=it.media.toList(),links=it.links?.toList())}
-        return row.copy(key=if(adopting)repo.key(members.first())else row.key,aliases=members.map(repo::key),posts=members,explanation=if(adopting)members.firstNotNullOfOrNull {explanations?.get(repo.key(it))} ?: row.explanation else row.explanation)
+        return row.copy(key=if(adopting)members.first().readingKey else row.key,aliases=members.map(Post::readingKey),posts=members,explanation=if(adopting)members.firstNotNullOfOrNull {explanations?.get(it.identityKey)} ?: row.explanation else row.explanation)
     }
     suspend fun freeze(keys: List<String>,source: Map<String,Post>): List<FrozenFeedRow> {
         val snapshots=keys.mapNotNull(source::get).map {it.copy(media=it.media.toList(),links=it.links?.toList())}
         val groups=when {
             counterparts.isEmpty()->withContext(Dispatchers.Default){CrossPosts.groupCancellable(snapshots,accounts,sameMedia=repo.images.identities::same)}
             else->{
-                val accepted=snapshots.associateBy(repo::key);val used=mutableSetOf<String>()
+                val accepted=snapshots.associateBy(Post::readingKey);val used=mutableSetOf<String>()
                 snapshots.mapNotNull {post->
-                    val key=repo.key(post)
+                    val key=post.readingKey
                     if(!used.add(key))null else {
-                        val members=listOf(post)+counterparts[key].orEmpty().mapNotNull {accepted[repo.key(it)]}.filter {repo.key(it)!=key}
-                        used+=members.map(repo::key);PostGroup(orderedCollectedOriginals(members))
+                        val members=listOf(post)+counterparts[key].orEmpty().mapNotNull {accepted[it.readingKey]}.filter {it.readingKey!=key}
+                        used+=members.map(Post::readingKey);PostGroup(orderedCollectedOriginals(members))
                     }
                 }
             }
         }
-        return groups.map {group->FrozenFeedRow(repo.key(group.primary),group.posts.map(repo::key),group.posts.toList(),explanation=group.posts.firstNotNullOfOrNull {explanations?.get(repo.key(it))})}
+        return groups.map {group->FrozenFeedRow(group.primary.readingKey,group.posts.map(Post::readingKey),group.posts.toList(),explanation=group.posts.firstNotNullOfOrNull {explanations?.get(it.identityKey)})}
             // Explicit adoption also freezes admitted source editions whose
             // cached roots fall outside this feed's current retrieval window.
             .map {extend(it,adopting=true).let {row->row.copy(bodyPosts=row.posts)}}
@@ -301,7 +308,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             val read=store.get(feedId).readKeys
             val groups=projected.filter {it.first.aliases.size>1}
             val inheritable=groups.filter {(_,body,posts)->
-                val seen=body.filter {repo.key(it) in read}
+                val seen=body.filter {it.readingKey in read}
                 !ContentRevisions.addsContext(seen,posts,includeMedia=false)&&!addsCollectedMedia(seen,posts,repo.images.identities)
             }.map {it.first.key}.toSet()
             store.mergeAliases(feedId,groups.filter {it.first.key in inheritable}.map {it.first.aliases})
@@ -358,7 +365,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             var before=store.get(feedId)
             // Explicitly adopting a batch starts a new stopping baseline. Read
             // dwell alone never moves the separator under an active session.
-            val nextSource=ordered.associateBy(repo::key);val nextKeys=ordered.map(repo::key)
+            val nextSource=ordered.associateBy(Post::readingKey);val nextKeys=ordered.map(Post::readingKey)
             val preview=FeedReading.reconcile(store.get(feedId),nextKeys,System.currentTimeMillis())
             val admitted=FeedReading.accept(preview,nextKeys,preview.stagedKeys,System.currentTimeMillis())
             val collected=freeze(admitted.acceptedKeys,nextSource)
@@ -383,8 +390,8 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 // and make the same announcement appear a second time.
                 val established=frozen.firstOrNull {it.key in row.aliases}
                 val stable=before.anchorKey?.takeIf {it in row.aliases} ?: locked?.key?.takeIf {it in row.aliases} ?: established?.key ?: row.key
-                val primary=(locked ?: established)?.primary?.let {old->row.posts.firstOrNull {repo.key(it)==repo.key(old)}}
-                row.copy(key=stable,posts=primary?.let {listOf(it)+row.posts.filter {p->repo.key(p)!=repo.key(it)}} ?: row.posts,
+                val primary=(locked ?: established)?.primary?.let {old->row.posts.firstOrNull {it.readingKey==old.readingKey}}
+                row.copy(key=stable,posts=primary?.let {listOf(it)+row.posts.filter {p->p.readingKey!=it.readingKey}} ?: row.posts,
                     bodyPosts=locked?.bodyPosts ?: row.bodyPosts,orderAt=established?.orderAt ?: row.orderAt)
             }.sortedWith(compareByDescending<FrozenFeedRow>{it.orderAt ?: Long.MIN_VALUE}.thenBy {it.key})
             if(!startBatch&&before.anchorKey!=null&&next.none {it.key==before.anchorKey}) {
@@ -425,11 +432,11 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
         if(current==null||!counterpartsReady)null else {
             val groups=current.aliases.associateWith {counterparts[it].orEmpty()}
             val sources=latestEditions(current.posts,groups.values.flatten())
-            val primary=sources.firstOrNull {repo.key(it)==repo.key(current.primary)}
-            val editions=primary?.let {listOf(it)+sources.filter {post->repo.key(post)!=repo.key(it)}} ?: sources
-            val replacement=current.copy(aliases=editions.map(repo::key),posts=editions,bodyPosts=editions)
+            val primary=sources.firstOrNull {it.readingKey==current.primary.readingKey}
+            val editions=primary?.let {listOf(it)+sources.filter {post->post.readingKey!=it.readingKey}} ?: sources
+            val replacement=current.copy(aliases=editions.map(Post::readingKey),posts=editions,bodyPosts=editions)
             val keys=replacement.aliases.toSet()
-            FeedDetailsDraft(current,ordered.filter {it.identityKey in keys},groups,replacement)
+            FeedDetailsDraft(current,ordered.filter {it.readingKey in keys},groups,replacement)
         }
     })
     fun showCapturedDetails(key:String) {
@@ -490,7 +497,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     val sidecarRows=rows
     LaunchedEffect(sidecarRows,counterparts,counterpartsReady) {
         if(sidecarRows==null||!counterpartsReady)return@LaunchedEffect
-        val coalesced=coalesceFeedRows(sidecarRows,counterparts,visibleKeys,repo::key)
+        val coalesced=coalesceFeedRows(sidecarRows,counterparts,visibleKeys,Post::readingKey)
         val owners=coalesced.flatMap {row->row.aliases.map {it to row.key}}.toMap()
         val extended=coalesced.map {extend(it,owners)}
         if(extended==sidecarRows)return@LaunchedEffect
@@ -546,6 +553,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             val finished=unreadBefore==0 && !filtersPending && frozen.isNotEmpty()
             if(finished && boundaryVisible && !checkedAtTop)return@LaunchedEffect
             val message=when {
+                finished && hasOlder -> "This batch is read. Older posts are outside it."
                 finished -> FeedExitCopy.nextGoodbye()
                 filtersPending -> "Checking which posts match your filters."
                 frozen.isEmpty() -> "No posts in this batch."
@@ -597,6 +605,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                             val check=when {
                                 working && !canContinue && manualRefresh==null -> " · updating"
                                 updating || working -> null
+                                waitingForWifi&&pending>0 -> " · waiting for Wi-Fi"
                                 pending>0 -> " · $pending pending"
                                 state.loading || nearbyNotice!=null || state.error!=null -> " · status"
                                 else -> null
@@ -667,7 +676,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                     val unreadRow=row.aliases.any {it !in readKeys}
                     val newRow=unreadRow&&row.aliases.any {it in freshKeys}
                     val combined=remember(row.bodyPosts){collectedPostFusion(row.bodyPosts)?.segments?.any {!it.shared}==true}
-                    FeedReadDwell(list,row.key,restored&&!navigating&&unreadRow&&readable(row),row.bodyPosts) {store.markRead(feedId,row.bodyPosts.map(repo::key))}
+                    FeedReadDwell(list,row.key,restored&&!navigating&&unreadRow&&readable(row),row.bodyPosts) {store.markRead(feedId,row.bodyPosts.map(Post::readingKey))}
                     Column(Modifier.testTag("Feed row ${row.key}"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal=5.dp).height(18.dp),verticalAlignment=Alignment.CenterVertically) {
                             if(row.posts.size>1)Text(if(hasRepeatedOriginals(row.posts))"${row.posts.size} originals · "+row.posts.map {it.platform.label}.distinct().joinToString(" · ")else "${row.posts.size} platforms · "+if(combined)"combined post"else "matching post",Modifier.weight(1f),fontSize=11.sp,lineHeight=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -679,11 +688,11 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                         }
                         if(decision(row)==null)PendingFilterCard()else FilteredPost(decision(row)!!,repo.key(row.bodyPosts.first()),filtering,onEdit={filtering.managing=true}) {
                             var comparisonPause by remember(row.key){mutableStateOf<VideoComparisonPause?>(null)}
-                            CompositionLocalProvider(LocalVideoPreparationPending provides row.aliases.any {it in preparingVideoKeys}) {
-                                FeedVideoDwell(list,row.key,row.primary,row.posts.any {p->p.media.any {it.type=="video"}},row.aliases.firstNotNullOfOrNull {LocalVideoRequests.current[it]},repo,onPause={comparisonPause=it})
+                            CompositionLocalProvider(LocalVideoPreparationPending provides row.posts.any {it.identityKey in preparingVideoKeys}) {
+                                FeedVideoDwell(list,row.key,row.primary,row.posts.any {p->p.media.any {it.type=="video"}},row.posts.firstNotNullOfOrNull {LocalVideoRequests.current[it.identityKey]},repo,onPause={comparisonPause=it})
                             }
-                            FeedGalleryDwell(list,row.key,row.aliases.firstNotNullOfOrNull {LocalGalleryRequests.current[it]},repo)
-                            PostCard(row.primary,vm,row.aliases.any {it in savedKeys},row.posts,bodyVariants=row.bodyPosts,comparisonPause=comparisonPause,onExplain=row.explanation?.let {explanation->{why=explanation.copy(channel=title)}},onFilter={filtering.candidate=row.posts},
+                            FeedGalleryDwell(list,row.key,row.posts.firstNotNullOfOrNull {LocalGalleryRequests.current[it.identityKey]},repo)
+                            PostCard(row.primary,vm,row.posts.any {it.identityKey in savedKeys},row.posts,bodyVariants=row.bodyPosts,comparisonPause=comparisonPause,onExplain=row.explanation?.let {explanation->{why=explanation.copy(channel=title)}},onFilter={filtering.candidate=row.posts},
                                 onShowUpdate=if(changes?.details?.contains(row.key)==true)({showCapturedDetails(row.key)})else null){repo.postTarget(row.primary)?.let {vm.open(it)}}
                         }
                     }
@@ -691,7 +700,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
                 feedRows(frozen.take(boundary))
                 if((!assembling||frozen.isNotEmpty())&&(!empty||accounts.isNotEmpty()||pending>0||incoming||onEditRules!=null))item(key="boundary:$feedId") {
                     FeedBoundary(caught,pending,unreadBefore,incoming,checks,accounts,tail=frozen.size-boundary,onSources={showSources=true},onEarlier={earlier=true},earlier=earlier,emptyChannel=explanations!=null&&frozen.isEmpty(),filtered=filteredCount,
-                        batchFinished=batchFinished,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false),checkedAtTop=checkedAtTop)
+                        batchFinished=batchFinished,hasOlder=hasOlder,nudge=if(caught)exitLine else FeedExitCopy.line(exitSeed,false),checkedAtTop=checkedAtTop)
                 }
                 if(earlier)feedRows(frozen.drop(boundary))
             }
@@ -704,7 +713,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     LaunchedEffect(filtering.revealTarget) {
         val target=filtering.revealTarget ?: return@LaunchedEffect
         val displayed=rendered(frozen)
-        val index=displayed.indexOfFirst {target in it.aliases}
+        val index=displayed.indexOfFirst {FeedReading.key(target) in it.aliases}
         if(index>=0){checkpoint();store.keepReturn(feedId);scroll(FeedRestore(index,0,true))}
         filtering.revealTarget=null
     }
@@ -718,7 +727,7 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
 }
 
 @Composable internal fun FinishedFeed(
-    line: String, tail: Int, earlier: Boolean, onSources: () -> Unit, onEarlier: () -> Unit
+    line: String, tail: Int, earlier: Boolean, onSources: () -> Unit, onEarlier: () -> Unit, hasOlder:Boolean=false
 ) {
     Surface(
         shape = MaterialTheme.shapes.large, color = BrandInk, contentColor = Cream,
@@ -729,7 +738,9 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
             verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("Caught up", style = MaterialTheme.typography.titleLarge, color = BrandMint)
+                    Text(if(hasOlder)"Batch finished" else "Caught up", style = MaterialTheme.typography.titleLarge, color = BrandMint)
+                    if(hasOlder)Text("Older posts are outside this batch.",
+                        Modifier.padding(top=4.dp).testTag("Feed window limit"),fontSize=13.sp,lineHeight=18.sp)
                     Text(line, Modifier.padding(top = 5.dp).testTag("Feed batch nudge"),
                         fontSize = 13.sp, lineHeight = 18.sp)
                 }
@@ -751,20 +762,23 @@ internal fun LazyListLayoutInfo.feedViewportItems(): List<LazyListItemInfo> = vi
     }
 }
 
-@Composable private fun FeedBoundary(caught: Boolean,pending: Int,unread: Int,incoming: Boolean,checks: Map<String,FollowRefresh>,follows: List<Follow>,tail: Int,onSources: ()->Unit,onEarlier: ()->Unit,earlier: Boolean,emptyChannel: Boolean=false,filtered: Int=0,batchFinished: Boolean=false,nudge: String="",checkedAtTop: Boolean=false) {
+@Composable private fun FeedBoundary(caught: Boolean,pending: Int,unread: Int,incoming: Boolean,checks: Map<String,FollowRefresh>,follows: List<Follow>,tail: Int,onSources: ()->Unit,onEarlier: ()->Unit,earlier: Boolean,emptyChannel: Boolean=false,filtered: Int=0,batchFinished: Boolean=false,nudge: String="",checkedAtTop: Boolean=false,hasOlder:Boolean=false) {
     val checked=follows.mapNotNull {checks[it.id]?.lastSuccessAt}.minOrNull()
     val stamp=checked?.let {DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))}
     // A clean send-off only after a successful check. Pending and filtered
     // batches keep the source and review explanations below.
     if (caught && batchFinished && pending == 0 && filtered == 0) {
         val line = if (checkedAtTop && stamp != null) "Last checked $stamp" else nudge
-        FinishedFeed(line, tail, earlier, onSources, onEarlier)
+        FinishedFeed(line, tail, earlier, onSources, onEarlier,hasOlder)
         return
     }
     Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),modifier=Modifier.fillMaxWidth().height(160.dp).testTag(if(pending>0)"Feed pending subscriptions"else if(caught)"Feed caught up"else "Feed unread boundary")) {
         Column(Modifier.padding(16.dp)) {
-            Text(when {batchFinished&&pending>0->"Fetched batch finished";pending>0->"Updates pending";incoming->"Updates are waiting";unread>0->"$unread still unread";caught&&filtered>0->"Caught up · $filtered filtered";caught->"Caught up";follows.isNotEmpty()->"Public posts not loaded";else->"End of fetched posts"},fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-            if(batchFinished&&filtered==0) {
+            Text(when {batchFinished&&pending>0->"Fetched batch finished";pending>0->"Updates pending";incoming->"Updates are waiting";unread>0->"$unread still unread";caught&&hasOlder->"Fetched batch finished";caught&&filtered>0->"Caught up · $filtered filtered";caught->"Caught up";follows.isNotEmpty()->"Public posts not loaded";else->"End of fetched posts"},fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+            if(hasOlder&&batchFinished) {
+                Text("Older posts are outside this batch."+if(filtered>0)" $filtered filtered cards remain in Review."else "",
+                    Modifier.weight(1f).padding(top=7.dp).testTag("Feed window limit"),fontSize=12.sp,lineHeight=17.sp)
+            }else if(batchFinished&&filtered==0) {
                 Text(nudge,Modifier.weight(1f).padding(top=7.dp).testTag("Feed batch nudge"),fontSize=12.sp,lineHeight=17.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=3,overflow=TextOverflow.Ellipsis)
             }else {
                 Text(when {pending>0->"$pending subscribed ${if(pending==1)"account still needs"else "accounts still need"} a successful check.";incoming->"Newer posts are being collected above your reading position.";unread>0->"Posts skipped above stay unread.";caught&&emptyChannel->"The selected subscriptions were checked; no fetched posts matched this channel.";caught&&filtered>0->"Visible posts are read; $filtered filtered cards remain available in Review without being marked read.";caught->"You've read this batch of fetched public posts.";follows.isNotEmpty()->"Refresh subscriptions to fetch readable public posts.";else->"Add a subscription to build your reading feed."}+(if(pending==0&&stamp!=null)" Last checked $stamp."else ""),Modifier.weight(1f).padding(top=7.dp),fontSize=12.sp,lineHeight=17.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=3,overflow=TextOverflow.Ellipsis)

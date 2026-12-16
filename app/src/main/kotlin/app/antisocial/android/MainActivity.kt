@@ -355,7 +355,7 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                         LocalDiscoveryScreen(vm, discoveryPanel) { discoveryPanel = it }
                     }
                     "image-search"->ImageSearchScreen(vm,savedKeys)
-                    "subscription"->if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
+                    "subscription"->if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")else GroupedFeed(vm,storedPosts,follows,savedKeys,Subscriptions.bundles(follows).firstOrNull {it.id==state.subscriptionId}?.name ?: "Subscription","Linked accounts · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady,hasOlder=storedSnapshot.hasOlder){showFollow=true}
                     "saved"->readerStates.SaveableStateProvider("library") {
                         LibraryScreen(repo,onBusinessLink=vm::openBusinessLink,returningBusiness=state.returningBusiness,onOpenOriginal={post->vm.open(repo.postTarget(post) ?: Target(post.platform,TargetKind.POST,post.id,post.canonicalUrl))},onStorage={vm.settings(SettingsPage.STORAGE)},onOpenLink=vm::openLink,onReadLink=vm.articles::open,onReadEvent=vm.articles::open)
                     }
@@ -372,13 +372,13 @@ internal val LocalImageSearch=compositionLocalOf<((Media,String)->Unit)?> {null}
                             if(storedSnapshot==null)ReaderWait("Time travel, in order.", "Opening your saved reading position…")
                             else if(channelId!=null) {
                                 if(activeChannel==null||channelError!=null)UnavailableChannel(channelError ?: "The selected channel is unavailable.",manageChannels)
-                                else PersonalChannelFeed(vm,activeChannel,storedPosts,follows,savedKeys,matchingMemberships,discussionGroups,counterpartsReady,onAdd={showFollow=true},onEdit=manageChannels)
+                                else PersonalChannelFeed(vm,activeChannel,storedPosts,follows,savedKeys,matchingMemberships,discussionGroups,counterpartsReady,onAdd={showFollow=true},onEdit=manageChannels,hasOlder=storedSnapshot.hasOlder)
                             }
-                            else if(state.combined)GroupedFeed(vm,storedPosts,follows,savedKeys,"All platforms","Your subscriptions, together · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady){showFollow=true}
+                            else if(state.combined)GroupedFeed(vm,storedPosts,follows,savedKeys,"All platforms","Your subscriptions, together · latest first",counterparts=discussionGroups,counterpartsReady=counterpartsReady,hasOlder=storedSnapshot.hasOlder){showFollow=true}
                             else {
                                 val scopedFollows=follows.filter {it.enabled&&it.target.platform==state.platform&&(group.isBlank()||it.group==group)}
                                 val groups=follows.filter {it.enabled&&it.target.platform==state.platform}.map {it.group}.filter {it.isNotBlank()}.distinct()
-                                ChronologicalFeed(vm,storedPosts,scopedFollows,savedKeys,"following:${state.platform.id}:group:${Repository.hash(group)}","Following","${state.platform.label} · latest first",onAdd={showFollow=true},onRefresh={vm.refresh(group)},selector=if(groups.isEmpty()&&group.isBlank())null else {{
+                                ChronologicalFeed(vm,storedPosts,scopedFollows,savedKeys,"following:${state.platform.id}:group:${Repository.hash(group)}","Following","${state.platform.label} · latest first",onAdd={showFollow=true},onRefresh={vm.refresh(group)},hasOlder=storedSnapshot.hasOlder,selector=if(groups.isEmpty()&&group.isBlank())null else {{
                                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                         (listOf("")+groups).forEach {g->FilterChip(selected=group==g,onClick={group=g;repo.prefs.readingGroup(state.platform,g)},label={Text(g.ifBlank {"All sources"})})}
                                     }

@@ -20,16 +20,56 @@ object FeedRefresh {
             date!=null&&date>0&&p.fetchedAt>0&&kotlin.math.abs(date-p.fetchedAt)<=10_000)return false
         return true
     }
+    /** Timeline membership is independent of freshness. Replies remain
+     * valuable gallery evidence without becoming an unreachable frontier. */
+    private fun root(post:Post,platform:Platform,source:Provenance?):Boolean {
+        if(post.platform!=platform||post.parentId!=null||post.preview||post.recoveredArchive!=null)return false
+        if(post.publishedAt==null&&!(platform==Platform.RSS&&source?.source?.let {it.platform==Platform.RSS&&it.frontend=="rss"}==true))return false
+        return readable(post)&&(post.body.isNotBlank()||post.title.isNotBlank()||post.media.any {it.url.isNotBlank()})
+    }
+    /** Room supplies descending dates, undated last. Stop decoding payloads
+     * once the first eligible timestamp and its bounded ties are known. */
+    fun previousHead(newestFirst:Sequence<Post>,platform:Platform):List<String> {
+        val head=linkedSetOf<String>()
+        var newest:Long?=null
+        for(post in newestFirst) {
+            if(head.isNotEmpty()&&post.publishedAt!=newest)break
+            if(!root(post,platform,post.provenance)||post.provenance?.source?.frontend in PublicSearchAdapter.frontends)continue
+            newest=post.publishedAt
+            head+=post.readingKey
+            if(head.size==8)break
+        }
+        return head.toList()
+    }
+    private fun fresh(source:Provenance?)=source!=null&&!source.cached&&source.source.role!=SourceRole.CACHE&&
+        source.source.frontend !in PublicSearchAdapter.frontends
+
+    /** A pre-upgrade check could seek a publisher's gallery reply. Recover
+     * only its declared, same-account four-photo parent. Missing rows alone
+     * say nothing about a gap. The parent still has to arrive in a live page. */
+    fun galleryParents(wanted:Set<String>,posts:List<Post>,page:Page?=null):Set<String> {
+        if(wanted.isEmpty())return emptySet()
+        val parents=mutableSetOf<String>()
+        for(child in posts) {
+            if(child.platform!=Platform.X||child.parentId==null||child.readingKey !in wanted||
+                child.preview||child.recoveredArchive!=null||child.media.size !in 1..4||child.media.any {it.type!="image"})continue
+            val time=child.publishedAt ?: continue
+            if(page!=null&&!fresh(child.provenance ?: page.provenance))continue
+            val author=CrossPosts.originalAccount(child) ?: continue
+            val parent=posts.singleOrNull {it.id==child.parentId&&it.platform==Platform.X} ?: continue
+            if(!root(parent,Platform.X,parent.provenance)||parent.media.size!=4||parent.media.any {it.type!="image"}||
+                parent.readingKey==child.readingKey||CrossPosts.originalAccount(parent)!=author)continue
+            val at=parent.publishedAt ?: continue
+            if(at>0&&time>0&&kotlin.math.abs(time-at)<=6*60*60_000L)parents+=parent.readingKey
+        }
+        return parents
+    }
     /** Invalid partial responses must not overwrite the last complete cached post. */
     fun posts(page: Page,platform: Platform): List<Post> {
         if(page.provenance?.cached==true||page.provenance?.source?.role==SourceRole.CACHE)return emptyList()
         return page.posts.filter {post->
             val source=post.provenance ?: page.provenance
-            val dateKnownOrOptional=post.publishedAt!=null||platform==Platform.RSS&&source?.source?.let {it.platform==Platform.RSS&&it.frontend=="rss"}==true
-            post.platform==platform&&post.parentId==null&&dateKnownOrOptional&&
-                !post.preview&&post.recoveredArchive==null&&
-                readable(post)&&(post.body.isNotBlank()||post.title.isNotBlank()||post.media.any {it.url.isNotBlank()})&&
-                source!=null&&!source.cached&&source.source.role!=SourceRole.CACHE&&source.source.frontend !in PublicSearchAdapter.frontends
+            root(post,platform,source)&&fresh(source)
         }
     }
     fun pendingReason(page: Page,platform: Platform): String? {

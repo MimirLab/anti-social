@@ -23,12 +23,12 @@ import java.util.zip.GZIPInputStream
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class StorageUsage(val cache: Long=0,val saved: Long=0,val filters: Long=0,val videoCache: Long=0,val videoDownloads: Long=0)
-data class FollowedPostSnapshot(val posts: List<Post>,val memberships: Map<String,Set<String>>,val generation: Long=0)
-data class FeedRefreshState(val generation: Long=0,val running: Boolean=false,val requested: Set<String> = emptySet(),val failed: Set<String> = emptySet(),val publishing:Boolean=false) {
+data class FollowedPostSnapshot(val posts: List<Post>,val memberships: Map<String,Set<String>>,val generation: Long=0,val hasOlder:Boolean=false)
+data class FeedRefreshState(val generation: Long=0,val running: Boolean=false,val requested: Set<String> = emptySet(),val failed: Set<String> = emptySet(),val publishing:Boolean=false,val waitingForWifi:Boolean=false) {
     val readableGeneration get()=if(running)(generation-1).coerceAtLeast(0)else generation
 }
 private data class FeedReadEpoch(val generation:Long,val publishing:Boolean)
-private data class PostWindow(val posts: List<Post>,val generation: Long)
+private data class PostWindow(val posts: List<Post>,val generation: Long,val hasOlder:Boolean=false)
 /** Access-time/bookkeeping updates are not new source material. Comparing this
  * projection before decoding prevents a read dwell from reparsing the feed. */
 private data class FeedPostRecord(val key:String,val payload:String,val publishedAt:Long?,val createdAt:Long)
@@ -133,6 +133,10 @@ class Repository(val context: Context) {
     internal val localWeb by lazy {LocalWebDiscovery(gateway,routes,pool.learning,onLearning={pool.onLearning(it)})}
     internal var directLoader: suspend (Target,(String)->Unit)->Page = {target,progress->pool.load(target,originalFallback=prefs.originalFallback,progress=progress)}
     internal var feedMemory=FeedMemoryStore(context,scope)
+    internal var wifiConnected:()->Boolean = {
+        val cm=context.getSystemService(ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true
+    }
     internal var followLoader: suspend (Follow)->Page = {loadFollow(it)}
     internal var followPageLoader: suspend (Follow,Page)->Page = {follow,page->
         if(follow.target.platform==Platform.RSS&&follow.feedUrl!=null)pool.continueExternalFeed(follow,page)
@@ -308,11 +312,13 @@ class Repository(val context: Context) {
         val eligible=channel?.let {PersonalChannels.accounts(it,list).map(Follow::id).toSet()}
         list.filter {ReaderScope.active(it)&&(platform==null||it.target.platform==platform)&&(group.isBlank()||it.group==group)&&(personId==null||Subscriptions.id(it)==personId)&&(eligible==null||it.id in eligible)}.map {it.id} to refresh
     }.distinctUntilChanged().flatMapLatest {(ids,refresh)->
-        if(refresh.publishing)emptyFlow()else if(ids.isEmpty())flowOf(PostWindow(emptyList(),refresh.generation)) else combine(ids.chunked(400).map {chunk->dao.followedPosts(chunk).map {rows->rows.map {FeedPostRecord(it.key,it.payload,it.publishedAt,it.createdAt)}}.distinctUntilChanged()}) {chunks->
-            chunks.flatMap {it}.distinctBy {it.key}.sortedWith(compareByDescending<FeedPostRecord> {it.publishedAt ?: Long.MIN_VALUE}.thenByDescending {it.createdAt}).take(1000)
+        if(refresh.publishing)emptyFlow()else if(ids.isEmpty())flowOf(PostWindow(emptyList(),refresh.generation)) else combine(ids.chunked(400).map {chunk->dao.followedPosts(chunk,FeedReading.MAX_ACCEPTED+1).map {rows->rows.map {FeedPostRecord(it.key,it.payload,it.publishedAt,it.createdAt)}}.distinctUntilChanged()}) {chunks->
+            // One extra distinct row proves the storage boundary, even
+            // across SQL chunks. Never decode it or count it as unread.
+            chunks.flatMap {it}.distinctBy {it.key}.sortedWith(compareByDescending<FeedPostRecord> {it.publishedAt ?: Long.MIN_VALUE}.thenByDescending {it.createdAt}).take(FeedReading.MAX_ACCEPTED+1)
         }.distinctUntilChanged().map {rows->
-            val posts=rows.mapNotNull {runCatching {gson.fromJson(it.payload,Post::class.java)?.takeIf {post->readableRecord(post)&&FeedRefresh.readable(post)}}.getOrNull()}.also {registerPageOrigins(Page(it))}
-            PostWindow(posts,refresh.generation)
+            val posts=rows.take(FeedReading.MAX_ACCEPTED).mapNotNull {runCatching {gson.fromJson(it.payload,Post::class.java)?.takeIf {post->readableRecord(post)&&FeedRefresh.readable(post)}}.getOrNull()}.also {registerPageOrigins(Page(it))}
+            PostWindow(posts,refresh.generation,rows.size>FeedReading.MAX_ACCEPTED)
         }
     }.flowOn(Dispatchers.Default)
     fun posts(platform: Platform?,group: String="",personId: String?=null,channel: PersonalChannel?=null): Flow<List<Post>> =postWindow(platform,group,personId,channel).map {it.posts}
@@ -320,11 +326,11 @@ class Repository(val context: Context) {
      * context can identify linked opaque-ID feeds without trusting display names. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun followedSnapshot(platform: Platform?=null,group: String="",personId: String?=null,channel: PersonalChannel?=null): Flow<FollowedPostSnapshot> =
-        postWindow(platform,group,personId,channel).flatMapLatest {(rows,generation)->
+        postWindow(platform,group,personId,channel).flatMapLatest {(rows,generation,hasOlder)->
             val keys=rows.map(::key)
-            if(keys.isEmpty())flowOf(FollowedPostSnapshot(rows,emptyMap(),generation))
+            if(keys.isEmpty())flowOf(FollowedPostSnapshot(rows,emptyMap(),generation,hasOlder))
             else combine(keys.chunked(400).map(dao::postMemberships)) {chunks->
-                FollowedPostSnapshot(rows,chunks.flatMap {it}.groupBy {it.postKey}.mapValues {(_,members)->members.map {it.followId}.toSet()},generation)
+                FollowedPostSnapshot(rows,chunks.flatMap {it}.groupBy {it.postKey}.mapValues {(_,members)->members.map {it.followId}.toSet()},generation,hasOlder)
             }
         }.flowOn(Dispatchers.Default)
     private fun pruneFilterFiles()=pruneFilterFiles(filterDir,filterSources.filter {it.id !in prefs.disabledLists()}.map {it.id})
@@ -903,13 +909,13 @@ class Repository(val context: Context) {
             throw e
         }
         feedRefresh.value=FeedRefreshState(generation,true,list.map {it.id}.toSet())
+        var waitingForWifi=false
         try {
-            if(prefs.wifiOnly) {
-                val cm=context.getSystemService(ConnectivityManager::class.java);val caps=cm.getNetworkCapabilities(cm.activeNetwork)
-                if(caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)!=true){
-                    unfinished.forEach {feedMemory.fail(it,token,"Waiting for Wi-Fi")};unfinished.clear()
-                    publish(status,"Waiting for Wi-Fi; subscriptions remain pending");return@withLock
-                }
+            if(list.isNotEmpty()&&prefs.wifiOnly&&!wifiConnected()) {
+                waitingForWifi=true
+                unfinished.forEach {feedMemory.fail(it,token,"Waiting for Wi-Fi")}
+                unfinished.clear()
+                return@withLock
             }
             val permits=Semaphore(3)
             coroutineScope {list.map {follow->async {permits.withPermit {
@@ -917,19 +923,18 @@ class Repository(val context: Context) {
                 publish(status,"Updating ${follow.name}")
                 try {
                     if(!staging.acceptsMore)throw java.io.IOException("Refresh staging is full; this subscription will be checked later")
-                    // Legacy empty frontend wrappers cannot be a catch-up
-                    // frontier: no genuine timeline can reach their invented
-                    // generation date. Refill an entirely unreadable window as
-                    // an initial feed while retaining its subscription/state.
-                    val known=dao.followedPosts(listOf(follow.id)).first().filter {row->
-                        runCatching {gson.fromJson(row.payload,Post::class.java)}.getOrNull()?.let(FeedRefresh::readable)==true
-                    }
-                    val newest=known.mapNotNull {it.publishedAt}.maxOrNull()
-                    val cachedHead=known.filter {newest==null||it.publishedAt==newest}.take(8).map {it.key}
-                    // Failed partial windows must not redefine the frontier: a
-                    // retry still has to bridge the last unfinished gap.
-                    feedMemory.catchUpHead(follow.id,token,cachedHead)
-                    val head=feedMemory.refresh.value[follow.id]?.catchUpHead.orEmpty().toSet()
+                    // A previous partial arrival cannot move an outstanding
+                    // frontier. Skip decoding the store on retries that already
+                    // have a head, except for a possible old X gallery binding.
+                    val platform=follow.target.platform
+                    val held=feedMemory.refresh.value[follow.id]?.catchUpHead
+                    val known=if(held==null||platform==Platform.X&&held.isNotEmpty())
+                        dao.followedPosts(listOf(follow.id)).first().asSequence().mapNotNull {row->
+                            runCatching {gson.fromJson(row.payload,Post::class.java)?.takeIf {it.identityKey==row.key}}.getOrNull()
+                        } else emptySequence()
+                    if(held==null)feedMemory.catchUpHead(follow.id,token,FeedRefresh.previousHead(known,platform))
+                    val head=feedMemory.refresh.value[follow.id]?.catchUpHead.orEmpty().toMutableSet()
+                    if(!held.isNullOrEmpty()&&platform==Platform.X)head+=FeedRefresh.galleryParents(head,known.toList())
                     val fetched=FeedCatchUp(timeoutMillis=if(prefs.tor)90_000L else 45_000L,
                         initialPages=when(follow.target.platform){Platform.RSS->1;Platform.FACEBOOK->5;else->3}).collect(follow.target.platform,head,
                         first={followLoader(follow)},next={followPageLoader(follow,it)},onInitialPage={page->
@@ -968,14 +973,14 @@ class Repository(val context: Context) {
                     }
                     unfinished.forEach {feedMemory.fail(it,token,"Refresh interrupted; subscription still pending")}
                     feedMemory.flush()
-                    publish(status,if(failures.isNotEmpty()||unfinished.isNotEmpty())"${(failures+unfinished).size} sources pending; saved feed retained" else "")
+                    publish(status,if(waitingForWifi)"Waiting for Wi-Fi · subscriptions pending" else if(failures.isNotEmpty()||unfinished.isNotEmpty())"${(failures+unfinished).size} sources pending; saved feed retained" else "")
                 }catch(e:Exception) {
                     unfinished.forEach {feedMemory.fail(it,token,"Refresh could not be stored; the previous feed is retained")}
                     throw e
                 }finally {
                     // A local persistence failure must not leave all subscribed
                     // data flows permanently suspended behind a running flag.
-                    feedRefresh.value=FeedRefreshState(generation,false,list.map {it.id}.toSet(),failures+unfinished)
+                    feedRefresh.value=FeedRefreshState(generation,false,list.map {it.id}.toSet(),failures+unfinished,waitingForWifi=waitingForWifi)
                     staging.close()
                 }
             }

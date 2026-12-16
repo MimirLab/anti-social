@@ -10,7 +10,7 @@ import kotlin.math.abs
 internal fun feedImagePreparation(
     posts:List<Post>,scope:List<Post>,follows:List<Follow>,memberships:Map<String,Set<String>>,anchorKey:String?
 ):List<String> {
-    val anchor=scope.firstOrNull {it.identityKey==anchorKey}
+    val anchor=scope.firstOrNull {it.readingKey==anchorKey}
         ?: scope.maxByOrNull {it.publishedAt ?: Long.MIN_VALUE} ?: return emptyList()
     val accounts=follows.filter {it.enabled}.associate {it.id to Subscriptions.id(it)}
     fun owners(post:Post)=memberships[post.identityKey].orEmpty().mapNotNull(accounts::get).toSet()
