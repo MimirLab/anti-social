@@ -165,12 +165,12 @@ enum class LocalMotif {
             group(MAKER, "maker|makerspace|hackerspace|maker faire|robotics|coding|programming|hackathon|3d printing|lego club|lego lab|lego challenge|code club|tech workshop"),
             group(FILM, "cinema|movie|movies|film|film screening|drive in movie|screening event|outdoor screening"),
             group(STAGE, "theater|theatre|musical|ballet|opera|performing arts|drama|audition|stage show|puppet|puppets|puppetry"),
-            group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|pottery|exhibit|exhibition|paint|drawing|watercolor|ceramics|knitting|crochet|handicraft|sculptor|graphic design"),
+            group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|pottery|clay|ceramic|kiln|sculpture|sculpting|wheel throwing|handbuilding|hand building|glazing|exhibit|exhibition|paint|drawing|sketching|watercolor|watercolour|acrylic|ceramics|mosaic|origami|printmaking|print making|screen printing|block printing|linocut|collage|calligraphy|jewelry making|beading|knitting|knit|crochet|quilting|sewing|embroidery|weaving|fiber arts|fibre arts|handicraft|sculptor|graphic design"),
             group(MUSIC, "music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|guitar|piano|saxophone|violin|live bands|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
             group(BOOKS, "library|libraries|bookstore|books|bookshop|book club|book sale|book signing|book fair|storytime|story time|storytimes|storytelling|story hour|read aloud|literary|reading|poetry|author talk"),
-            group(TOOLS, "repair|repairs|hardware|fix it|tools|diy|woodworking"),
+            group(TOOLS, "repair|repairs|repairing|fixing|hardware|fix it|tools|diy|woodworking|woodturning"),
             group(HIKE, "outdoors|outdoor"),
-            group(PLANT, "groundskeeping|park|parks|garden|gardens|gardening|gardener|nursery|nature|arboretum|picnic|forestry|botanical|plant swap|earth day|conservation"),
+            group(PLANT, "groundskeeping|park|parks|garden|gardens|gardening|gardener|nursery|nature|ecology|environment|arboretum|picnic|forestry|botanical|plant swap|earth day|conservation"),
             group(KIDS, "kids|kid|children|childrens|child|family fun|families|family day|playground|playdate|playtime|indoor play|toys|toy|preschool|toddler|toddlers|baby|childcare|child care|daycare"),
             group(SCHOOL, "school|college|university|education|educational|lecture|class|classes|course|workshop|workshops|training|graduation|lesson|lessons|schoolyard")
         )

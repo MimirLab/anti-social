@@ -125,6 +125,12 @@ class LocalMotifTest {
         val plain = LocalEvent("fixture","Friday night",LocalEventTime("2032-05-10",allDay=true))
         fun show(text: String, title: String = plain.title) = LocalMotif.look(plain.copy(title=title,description=text))
         assertEquals(BOAT,show("Bring your kayak!").motif)
+        for (title in listOf("Clay night at the studio", "Screen printing workshop", "Quilting circle",
+            "Watercolour for beginners", "Jewelry making", "Block printing")) {
+            assertEquals(LocalLook(ART), show("Tools provided",title), title)
+        }
+        assertEquals(ART,show("Clay and tools provided").motif)
+        assertEquals(TOOLS,show("Tools provided","Woodworking basics").motif)
         assertEquals(ART,show("🎨").motif)
         assertEquals(RUN,show("🏃🏽‍♀️").motif)
         assertEquals(MUSIC,LocalMotif.event("🎶"))
