@@ -13,7 +13,9 @@ object LocalBusinessIdentity {
         internal val endsInDigit=number?.lastOrNull()?.isDigit()==true
         val cells=LocalDiscoveryMerge.locationKeys(value.point)
     }
-    private val unit=Regex("\\b(?:suite|ste|unit|#)\\s*([a-z0-9-]+)",RegexOption.IGNORE_CASE)
+    // Accept compact labels such as Unit7 and SteB, without treating
+    // "United States" or "Stevens" as suite identifiers.
+    private val unit=Regex("""(?:\b(?:suite|ste|unit)(?:[\s.:-]+|(?=\d))|\b(?-i:(?:Suite|Ste|Unit)(?=[A-Z]\b))|#\s*)([a-z0-9-]+)""",RegexOption.IGNORE_CASE)
     private val number=Regex("^\\s*(\\d+[a-zA-Z]?)\\b")
     fun prepare(value:LocalBusiness):Prepared {
         val street=LocalDiscoveryMerge.street(value.address)

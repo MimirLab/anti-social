@@ -48,8 +48,17 @@ object LocalYelp {
     // A requested gallery can identify its subject by an encoded business
     // key or by a shorter alias. Retain the exact page we actually read.
     private val numbered=Regex("-[0-9]{1,5}$")
+    // A directory may expand an interior word in an old public name.
+    // Keep the entire surrounding name and require a distinctive shared stem.
+    private fun expansion(short:List<String>,full:List<String>):Boolean {
+        if(short.size<3||full.size !in short.size..short.size+2||short.first().length<4)return false
+        val i=short.indices.firstOrNull {short[it]!=full[it]} ?: return false
+        return i in 1 until short.lastIndex&&short[i].commonPrefixWith(full[i]).length>=5&&
+            short.drop(i+1)==full.takeLast(short.size-i-1)
+    }
     private fun relatedAlias(path:String,slug:String,key:String)=
-        path==slug||path==key||slug.replace(numbered,"")==path
+        path==slug||path==key||slug.replace(numbered,"")==path||
+            expansion(path.split('-'),slug.replace(numbered,"").split('-'))
     private fun validPage(r:LocalYelpListing,url:String):Boolean {
         if(url==r.url)return true
         val path=alias(url) ?: return false
@@ -92,7 +101,18 @@ object LocalYelp {
     fun matches(owner:LocalBusiness,entry:LocalBusiness,area:LocalArea):Boolean {
         val a=LocalBusinessIdentity.prepare(owner)
         val b=LocalBusinessIdentity.prepare(entry)
-        if(a.name.isBlank()||a.name!=b.name&&!LocalBusinessOwnership.sameBrand(owner.name,entry.name))return false
+        if(a.name.isBlank())return false
+        if(a.name!=b.name&&!LocalBusinessOwnership.sameBrand(owner.name,entry.name)) {
+            // Only an explicitly bound gallery can establish a longer name.
+            // Both slugs must spell out their respective name and city.
+            val listing=entry.yelp ?: return false
+            if(!listing.source.startsWith("$base/biz_photos/")||listing.businessKey.isBlank()||
+                alias(listing.source)!=LocalYelpRoutes.galleryHint(owner)||
+                listing.alias.replace(numbered,"")!=LocalYelpRoutes.galleryHint(entry)||
+                a.number==null||a.number!=b.number||a.street==null||a.street!=b.street||a.unit!=b.unit||
+                a.locality.isBlank()||a.locality!=b.locality||
+                !expansion(LocalBusinessOwnership.nameWords(owner.name),LocalBusinessOwnership.nameWords(entry.name)))return false
+        }
         if(!LocalGeography.compatible(area,entry.address,entry.evidence))return false
         if(a.unit!=null&&b.unit!=null&&!a.unit.equals(b.unit,true))return false
         if(a.number!=null&&b.number!=null&&!a.number.equals(b.number,true))return false

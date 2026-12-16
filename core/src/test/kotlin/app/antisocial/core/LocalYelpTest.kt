@@ -182,6 +182,40 @@ class LocalYelpTest {
         assertNull(read(request,body.replace("encidOrAlias","unrelated")))
     }
 
+    @Test fun addressWordsAreNotSuiteNumbersButRealUnitsRemainDistinct() {
+        fun unit(address:String)=LocalBusinessIdentity.prepare(owner.copy(address=address)).unit
+        assertNull(unit("18 Stevens St, Sampleton, United States"))
+        assertNull(unit("18 Unity St, Sampleton, United States"))
+        assertNull(unit("18 UNITY ST, SAMPLETON, UNITED STATES"))
+        assertEquals("B",unit("18 Main St, SteB, Sampleton"))
+        assertEquals("26",unit("18 Main St, Unit26, Sampleton"))
+        assertEquals("2A",unit("18 Main St, Suite 2A, Sampleton"))
+        assertEquals("7",unit("18 Main St #7, Sampleton"))
+        val left=owner.copy(address="18 Main St, Unit 4, Sampleton, United States")
+        assertFalse(LocalYelp.matches(left,owner.copy(address="18 Main St, Ste 5, Sampleton"),area))
+    }
+
+    @Test fun longerNamesRequireAnExplicitGalleryMappingAndTheSameStreet() {
+        val place=owner.copy(name="Twine Garden Center",address=owner.address+", United States")
+        val short="twine-garden-center-sampleton"
+        val full="twine-gardening-supply-center-sampleton"
+        val url=LocalYelp.gallery(short,"menu")
+        val body=page().replace(alias,full).replace("Twine Coffee","Twine Gardening Supply Center")
+            .replace("businessByEncidOrAlias({})","""businessByEncidOrAlias({\"encidOrAlias\":\"$short\"})""")
+        val linked=assertNotNull(read(url,body,place))
+        val result=assertNotNull(linked.yelp)
+        assertTrue(LocalYelp.valid(result))
+        assertEquals(full,result.alias)
+        assertEquals(url,result.photos.single().source)
+        assertEquals(place.name,linked.name)
+        assertNull(read(url,body.replace(short,"different"),place))
+        assertNull(read(url,body.replace("18 Main","38 Main"),place))
+        assertNull(read(url,body.replace("18 Main","18 Lake"),place))
+        assertNull(read(url,body.replace("Gardening Supply","Furniture"),place))
+        assertNull(read(LocalYelp.gallery(full,"menu"),body,place))
+        assertNull(read(url,body,null))
+    }
+
     @Test fun anEmptyIndexOrBadFirstAliasCannotSuppressTheGallery()=runBlocking {
         assertEquals(alias,LocalYelpRoutes.galleryHint(owner))
         assertNull(LocalYelpRoutes.galleryHint(owner.copy(locality="")))

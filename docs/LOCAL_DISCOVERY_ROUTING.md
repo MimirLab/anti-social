@@ -791,8 +791,10 @@ inference runs here. A photo can be old, and a printed price may have changed.
 An opened, addressed branch can reuse known links or run one selected-provider
 lookup with the public branch street. A gallery path derived from the public
 name and town is another lead after discovery. A partner ID redirect needs
-the same business key on the returned gallery. Numbered aliases need an
-explicit mapping from the requested alias. Yahoo Local partner listings can supply a location, hours and a
+the same business key on the returned gallery. Numbered aliases and longer
+business names need an explicit mapping from the requested alias. For a
+name expansion both names must match their gallery paths, with the same
+street, number, unit and locality. Yahoo Local partner listings can supply a location, hours and a
 Yelp-attributed score. With original fallback enabled, a public Yelp gallery
 or organic result can establish the branch. A matching name and location are
 required before accepting its pictures, score, weekly hours or text menu.
