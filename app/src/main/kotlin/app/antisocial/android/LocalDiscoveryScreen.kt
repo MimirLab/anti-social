@@ -177,13 +177,17 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(business?.id){business?.let {controller.menu(it)} ?: controller.stopMenu()}
     business?.let {selected->
         val value=state.businesses.firstOrNull {it.id==selected.id} ?: state.businesses.firstOrNull {LocalDiscoveryMerge.sameBusiness(selected,it)} ?: selected
-        DisposableEffect(value.id,state.savedOnly) {
+        val canFindPhotos=!state.savedOnly&&controller.backend.yelpAvailable&&value.address.isNotBlank()&&
+            state.area?.let(LocalYelp::supported)==true&&vm.repo.prefs.originalFallback
+        DisposableEffect(value.id,state.savedOnly,canFindPhotos) {
             controller.inspectAccounts(value.id)
             onDispose {controller.stopAccounts()}
         }
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
         BusinessDetails(value,state.area,state.unit,value.id in state.saved,repo=vm.repo,published=state.publishedLinks[value.id].orEmpty(),menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
             onSocial={vm.openBusinessLink(it,value)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
+            photosLoading=controller.photoLoading.collectAsState().value==value.id,
+            onFindPhotos=if(canFindPhotos)({controller.photos(value.id)})else null,
             activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
     event?.let {selected->
@@ -210,15 +214,17 @@ import java.time.format.DateTimeFormatter
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun BusinessDetails(value:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,menuLoading:Boolean,onMenuRefresh:(()->Unit)?,onDismiss:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,onRead:(String)->Unit,
-    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),activity:(@Composable ()->Unit)?=null) {
+    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),activity:(@Composable ()->Unit)?=null,
+    photosLoading:Boolean=false,onFindPhotos:(()->Unit)?=null) {
     val context=LocalContext.current
     var menuOpen by remember(value.id) { mutableStateOf(false) }
     var gallery by remember(value.id) { mutableStateOf<String?>(null) }
     val listing=value.yelp
     val hasPhotos=repo!=null&&repo.prefs.originalFallback&&!listing?.photos.isNullOrEmpty()
     val menuPhotos=hasPhotos&&listing?.photos?.any {it.category=="menu"}==true
-    if(gallery!=null&&listing!=null&&hasPhotos&&repo!=null) {
-        YelpGallery(value.name,listing,gallery!!,repo,onDismiss={gallery=null})
+    val showGallery=hasPhotos||onFindPhotos!=null
+    if(gallery!=null&&showGallery&&repo!=null) {
+        YelpGallery(value.name,listing,gallery!!,repo,photosLoading,onFindPhotos,onDismiss={gallery=null})
         return
     }
     val scroll = key(value.id) { rememberScrollState() }
@@ -277,7 +283,7 @@ import java.time.format.DateTimeFormatter
                 val links = facts.filter { it.field in LocalBusinessDetails.links && LocalDiscoveryIdentity.url(it.value)!=null }
                     .filterNot { it.field=="menu" || it.field=="branch menu" || it.field=="ordering"&&it!=orders.firstOrNull() }
                     .distinctBy { it.value }.take(8)
-                if (hasMenu || hasPhotos || links.isNotEmpty()) {
+                if (hasMenu || showGallery || links.isNotEmpty()) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=6.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         if (hasMenu) Button(onClick={ menuOpen=true }, modifier=Modifier.testTag("Read restaurant menu"),
@@ -286,11 +292,14 @@ import java.time.format.DateTimeFormatter
                             Spacer(Modifier.width(6.dp))
                             Text("Menu")
                         }
-                        if(hasPhotos) FilledTonalButton(onClick={gallery="all"},modifier=Modifier.testTag("Business photos"),
+                        if(showGallery) FilledTonalButton(onClick={
+                            gallery="all"
+                            if(!hasPhotos&&!photosLoading)onFindPhotos?.invoke()
+                        },modifier=Modifier.testTag("Business photos"),
                             shape=RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.PhotoLibrary,null,Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Photos")
+                            Text(if(hasPhotos)"Photos" else "Find photos")
                         }
                         links.forEach { link ->
                             FilledTonalButton(onClick={ onRead(link.value) }, shape=RoundedCornerShape(14.dp)) {

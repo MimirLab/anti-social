@@ -250,6 +250,8 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     private val accountPermits=Semaphore(2)
     private val accountLocks=Array(32){Mutex()}
     private var accountRequest:Job?=null
+    private var photoRequest:Job?=null
+    val photoLoading=MutableStateFlow<String?>(null)
     private val enrichmentPermits=Semaphore(1)
     private val detailSearchPermits=Semaphore(1)
     private val publication=Mutex()
@@ -505,7 +507,33 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         if(current())publish()
     }
 
-    fun stopAccounts(){accountRequest?.cancel();accountRequest=null}
+    fun stopAccounts(){
+        accountRequest?.cancel();accountRequest=null
+        photoRequest?.cancel();photoRequest=null;photoLoading.value=null
+    }
+
+    /** An explicit request joins the active lookup. Only the current branch
+     * can publish a completion, including when rapidly reopening the same ID. */
+    fun photos(id:String,retry:Boolean=true) {
+        val area=state.value.area ?: return
+        if(state.value.savedOnly||!backend.yelpAvailable||!LocalYelp.supported(area))return
+        if(photoLoading.value==id&&photoRequest?.isActive==true)return
+        photoRequest?.cancel()
+        val bound=generation
+        photoLoading.value=id
+        photoRequest=scope.launch {
+            val job=currentCoroutineContext().job
+            fun current()=job.isActive&&generation==bound&&!state.value.savedOnly&&state.value.area==area
+            try {
+                withContext(Dispatchers.IO) {
+                    YelpCardReader(repo,backend,readAdmission,detailSearchPermits).inspect(id,area,::current,retry)
+                }
+                if(current())publish()
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){ /* Keep the card readable and offer a deliberate retry. */ }
+            finally {if(photoRequest===job)photoLoading.value=null}
+        }
+    }
 
     // For a shop outside the first-pass website budget, use its listed site
     // once the current search settles. Restaurant menu discovery already reads
@@ -549,16 +577,11 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
         val area=state.value.area ?: return
         if(state.value.savedOnly)return
         val bound=generation
+        photos(id,retry=false)
         accountRequest=scope.launch(Dispatchers.IO) {
             val job=currentCoroutineContext().job
             fun current()=job.isActive&&generation==bound&&!state.value.savedOnly&&state.value.area==area
             launch {selectedWebsite(id,area,::current)}
-            launch {
-                try {
-                    YelpCardReader(repo,backend,readAdmission,detailSearchPermits).inspect(id,area,::current)
-                }catch(e:CancellationException){throw e}
-                catch(_:Exception) { /* Optional details cannot cancel the other card readers. */ }
-            }
             val tried=mutableSetOf<String>()
             store.revision.collect {
                 if(!current()||tried.size>=4)return@collect
@@ -705,7 +728,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         val owners=store.businesses(area).associateBy {it.id}
                         val originalsEnabled=repo.prefs.originalFallback
                         val candidates=store.sources(area).filter {source->
-                            source.url !in visited&&(originalsEnabled||LocalYelp.alias(source.url)==null)&&
+                            source.url !in visited&&(!LocalYelpRoutes.handles(source.url)||
+                                query.mode==LocalSearchMode.BUSINESSES&&LocalYelp.supported(area)&&
+                                (LocalYelp.yahoo(source.url)||originalsEnabled&&LocalYelp.alias(source.url)!=null))&&
                                 (source.kind!=LocalSourceKind.SOCIAL||query.mode==LocalSearchMode.EVENTS||owners[source.businessId]==null)&&LocalOpportunityRouting.allowed(source,query)&&(source.kind!=LocalSourceKind.MENU||deep&&query.mode==LocalSearchMode.BUSINESSES&&owners[source.businessId]?.let {b->LocalMenuRouting.known(b).any {it.url==source.url}}==true)&&(force||source.nextCheckAt<=System.currentTimeMillis()||source.failures==0&&LocalCalendarPlatforms.window(source,query)?.let {it!=source.window}==true)&&
                                 (source.url in currentSources||source.businessId?.let {owners[it]?.let {p->query.mode==LocalSearchMode.EVENTS||LocalBusinessRouting.relevance(placePlan,p)<9}}==true||query.mode==LocalSearchMode.EVENTS&&LocalCalendarPlatforms.isCalendar(source))
                         }.map {source->

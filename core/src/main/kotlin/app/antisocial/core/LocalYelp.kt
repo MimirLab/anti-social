@@ -22,7 +22,7 @@ data class LocalYelpListing(val alias:String, val source:String, val checkedAt:L
  * directory entry can supply ratings, a gallery or a menu for a branch. */
 object LocalYelp {
     private const val base="https://www.yelp.com"
-    private val aliasPattern=Regex("[a-zA-Z0-9_][a-zA-Z0-9_-]{1,159}")
+    private val aliasPattern=Regex("[a-zA-Z0-9_-]{2,160}")
     private val photoPattern=Regex("""https://s3-media[0-9]+(?:\.fl)?\.yelpcdn\.com/bphoto/([a-zA-Z0-9_-]{8,64})/(?:o|[0-9]{2,4}s)\.(?:jpg|jpeg|webp)""")
     private val yahooPattern=Regex("""https://local\.yahoo\.com/info-[0-9]+-[A-Za-z0-9_-]+/?""")
     private val tabs=listOf("menu","outside","all")
@@ -45,15 +45,25 @@ object LocalYelp {
         return "$base/search".toHttpUrl().newBuilder().addQueryParameter("find_desc",b.name.take(140))
             .addQueryParameter("find_loc",listOfNotNull(city,region).joinToString(", ")).build().toString()
     }
+    // A requested gallery can identify its subject by an encoded business
+    // key or by a shorter alias. Retain the exact page we actually read.
+    private val numbered=Regex("-[0-9]{1,5}$")
+    private fun relatedAlias(path:String,slug:String,key:String)=
+        path==slug||path==key||slug.replace(numbered,"")==path
+    private fun validPage(r:LocalYelpListing,url:String):Boolean {
+        if(url==r.url)return true
+        val path=alias(url) ?: return false
+        return relatedAlias(path,r.alias,r.businessKey)&&tabs.any {url==gallery(path,it)}
+    }
     fun valid(r:LocalYelpListing):Boolean =
         aliasPattern.matches(r.alias)&&(r.businessKey.isEmpty()||aliasPattern.matches(r.businessKey))&&
-        (yahoo(r.source)||r.source==r.url||tabs.any {r.source==gallery(r.alias,it)})&&r.checkedAt>=0&&
+        (yahoo(r.source)||validPage(r,r.source))&&r.checkedAt>=0&&
         (r.rating==null||r.rating in 1.0..5.0)&&(r.reviews==null||r.reviews in 1..100000000)&&
         r.weekHours.length<=700&&r.weekEnd>=0&&r.photos.size<=18&&
         r.photos.distinctBy {photoId(it.url)}.size==r.photos.size&&r.photos.all {p->
             p.category in tabs&&photoId(p.url)!=null&&photoId(p.url)==photoId(p.thumbnail)&&
                 p.caption.length<=140&&p.credit.length<=80&&p.date.length<=10&&
-                (p.source==r.url||tabs.any {p.source==gallery(r.alias,it)})
+                validPage(r,p.source)
         }
     private fun photos(values:List<LocalYelpPhoto>):List<LocalYelpPhoto> {
         val seen=mutableSetOf<String>()
@@ -124,11 +134,14 @@ object LocalYelp {
         val score=review.obj("reviewRating")?.takeIf {it.str("bestRating")=="5"}?.str("ratingValue")?.let(::rating)
         val links=page.select("a[href]").asSequence().take(400).mapNotNull {LocalDiscoveryIdentity.url(it.attr("href"))}
             .filter {it.startsWith("$base/biz/")||it.startsWith("$base/menu/")}.toList()
-        val key=links.filter {it.startsWith("$base/biz/")&&"utm_source=yahoo" in it&&"hrid=" !in it}
+        val leads=links.filter {it.startsWith("$base/biz/")&&"utm_source=yahoo" in it&&"hrid=" !in it}
+        // Order buttons carry the readable slug, sometimes alongside the
+        // actual listing identifier. Only the listing link supplies the ID.
+        val key=leads.filter {"utm_campaign=search_listing" in it}.ifEmpty {leads}
             .mapNotNull(::alias).distinct().singleOrNull() ?: return null
         val slug=links.filter {it.startsWith("$base/menu/")}.mapNotNull(::alias).distinct().singleOrNull()
         val place=LocalStructuredData.jsonld(item.toString(),url,at,area).businesses.singleOrNull() ?: return null
-        val listing=LocalYelpListing(slug ?: key,url,at,score,null,businessKey=key)
+        val listing=LocalYelpListing(slug ?: key,url,at,score,null,businessKey=key.takeUnless {it==slug}.orEmpty())
         return place.copy(websites=emptyList(),socials=emptyList(),related=null,yelp=listing,
             evidence=place.evidence.map {it.copy(kind=LocalEvidenceKind.DIRECTORY)}+record(listing))
     }
@@ -176,7 +189,7 @@ object LocalYelp {
         return LocalYelpPhoto(full,small,tab,caption,date,source,credit)
     }
 
-    private fun branch(data:JsonObject,b:JsonObject,tab:String?,at:Long):LocalBusiness? {
+    private fun branch(data:JsonObject,b:JsonObject,tab:String?,at:Long,requested:String?):LocalBusiness? {
         val key=b.str("encid")
         val slug=b.str("alias")
         val name=b.str("name")
@@ -188,7 +201,7 @@ object LocalYelp {
         val region=address.str("regionCode")
         if(street.length !in 2..300||city.length !in 1..120||region.length>3)return null
         val label=listOf(street,address.str("addressLine2").take(100),city,region).filter(String::isNotBlank).joinToString(", ")
-        val source=if(tab==null)listing(slug)else gallery(slug,tab)
+        val source=if(tab==null)listing(slug)else gallery(requested ?: return null,tab)
         val media=b.obj("media")
         // Resolve only gallery edges owned by this exact item. Ignore the
         // navigation, other businesses, ads, commenter avatars and videos.
@@ -223,7 +236,13 @@ object LocalYelp {
         if(payload.status!=200||payload.text.length !in 1..LocalStructuredData.MAX_DOCUMENT||!supported(area))return null
         val url=payload.finalUrl.toHttpUrlOrNull() ?: return null
         val wanted=request.toHttpUrlOrNull() ?: return null
-        if(!url.isHttps||url.port!=443||url.host!=wanted.host||url.encodedPath.trimEnd('/')!=wanted.encodedPath.trimEnd('/'))return null
+        if(!url.isHttps||url.port!=443||url.host!=wanted.host||url.username.isNotEmpty()||url.password.isNotEmpty())return null
+        val redirected=url.encodedPath.trimEnd('/')!=wanted.encodedPath.trimEnd('/')
+        val requested=alias(request)
+        // The partner's opaque ID can redirect to a readable slug. Recheck
+        // the ID in the returned root and verify the branch below.
+        if(redirected&&(owner==null||requested==null||wanted.encodedPath!="/biz_photos/$requested"||
+            !url.encodedPath.startsWith("/biz_photos/")))return null
         val page=Jsoup.parse(payload.text,payload.finalUrl)
         val found=if(yahoo(request)&&yahoo(payload.finalUrl)) {
             partner(page,payload.finalUrl.substringBefore('?').substringBefore('#'),at,area)
@@ -231,7 +250,7 @@ object LocalYelp {
             if(url.host!="www.yelp.com")return null
             val search=url.encodedPath=="/search"
             val tab=if(search)null else (wanted.queryParameter("tab") ?: "all").takeIf {it in tabs} ?: return null
-            val slug=alias(request)
+            val slug=alias(payload.finalUrl)
             if(!search&&(slug==null||url.encodedPath!="/biz_photos/$slug"||url.queryParameter("tab")!=wanted.queryParameter("tab")))return null
             if(search&&owner==null)return null
             val data=page.select("script[data-apollo-state]").take(3).mapNotNull {parse(it.data())}
@@ -246,15 +265,29 @@ object LocalYelp {
                 }.toList()
             } else {
                 val root=data.obj("ROOT_QUERY") ?: return null
-                val subject=root.field("businessByEncidOrAlias")?.let {root.obj(it)}?.str("__ref") ?: return null
-                listOfNotNull(data.obj(subject)?.takeIf {it.str("alias")==slug&&subject=="Business:"+it.str("encid")})
+                val field=root.keySet().singleOrNull {it.startsWith("businessByEncidOrAlias(")} ?: return null
+                val subject=root.obj(field)?.str("__ref") ?: return null
+                val entry=data.obj(subject) ?: return null
+                val key=entry.str("encid")
+                if(subject!="Business:$key"||redirected&&requested!=key)return null
+                if(entry.str("alias")!=slug) {
+                    // Only a bound location may follow a declared alias. The
+                    // named root must bind this exact path to this business.
+                    if(owner==null||slug==null||!relatedAlias(slug,entry.str("alias"),key))return null
+                    val args=parse(field.substringAfter('(').removeSuffix(")"))
+                    if(args?.str("encidOrAlias")!=slug)return null
+                }
+                listOf(entry)
             }
-            candidates.mapNotNull {branch(data,it,tab,at)}.filter {owner==null||matches(owner,it,area)}.singleOrNull()
+            candidates.mapNotNull {branch(data,it,tab,at,slug)}.filter {owner==null||matches(owner,it,area)}.singleOrNull()
         } ?: return null
         if(owner==null)return found.takeIf {LocalDiscoveryFilter.business(LocalDiscoveryQuery(area),it)}
         if(!matches(owner,found,area))return null
         val prior=owner.yelp
-        if(prior!=null&&prior.businessKey.isNotEmpty()&&prior.businessKey!=found.yelp?.businessKey)return null
+        if(prior!=null&&prior.businessKey.isNotEmpty()&&prior.businessKey!=found.yelp?.businessKey) {
+            // Early partner records could store their menu slug as a key.
+            if(!yahoo(prior.source)||prior.businessKey!=prior.alias||prior.alias!=found.yelp?.alias)return null
+        }
         // Return an additive patch. Never smuggle a stale copy of the
         // business back into a newer branch while a request is in flight.
         return found.copy(id=owner.id,name=owner.name,address=owner.address,locality=owner.locality,point=owner.point,

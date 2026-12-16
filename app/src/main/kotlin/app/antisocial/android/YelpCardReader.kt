@@ -12,7 +12,7 @@ internal class YelpCardReader(
 ) {
     private val store=repo.localDiscovery
 
-    suspend fun inspect(id:String,area:LocalArea,selected:()->Boolean) {
+    suspend fun inspect(id:String,area:LocalArea,selected:()->Boolean,retry:Boolean=false) {
         if(!backend.yelpAvailable||!LocalYelp.supported(area)||!selected())return
         val owner=store.business(id)?.takeIf {it.address.isNotBlank()} ?: return
         val provider=repo.prefs.searchProvider
@@ -20,19 +20,23 @@ internal class YelpCardReader(
         val tor=repo.prefs.tor
         fun current()=selected()&&originals==repo.prefs.originalFallback&&provider==repo.prefs.searchProvider&&tor==repo.prefs.tor
         val query=LocalDiscoveryQuery(area)
-        val prefix="yelp-v1:"+LocalDiscoveryIdentity.hash(listOf(id,owner.name,owner.address,area.cacheKey,provider.id,originals,tor).joinToString("|"))
-        if(store.cache(prefix)!=null)return
+        val prefix="yelp-v2:"+LocalDiscoveryIdentity.hash(listOf(id,owner.name,owner.address,area.cacheKey,provider.id,originals,tor).joinToString("|"))
+        if(!retry&&store.cache(prefix)!=null)return
         var missed=false
         var committed=false
+        var photos=owner.yelp?.photos.orEmpty().isNotEmpty()
         var deliveredKey:String?=null
         fun checkCurrent(){if(!current())throw CancellationException("Business selection changed")}
         suspend fun request(url:String,branch:LocalBusiness):LocalBusiness? {
             checkCurrent()
             val key=prefix+":"+LocalDiscoveryIdentity.hash(url)
-            if(store.cache(key)!=null)return null
+            val cached=store.cache(key)
+            if(cached!=null&&(!retry||cached=="refused"))return null
             val source=LocalPublisherSource(url,businessId=id,label="Yelp")
             return try {
-                val result=admission.read({false}) {
+                // A selected branch shares the same delayed rescue permit
+                // as first-card work. Follow-ups yield once pictures exist.
+                val result=admission.read({!photos&&current()}) {
                     checkCurrent()
                     withTimeout(8500){backend.read(source,query,branch)}
                 }
@@ -49,7 +53,7 @@ internal class YelpCardReader(
                 // A rejected or empty page is local to this route. Never
                 // poison a different tab or enter it as a successful read.
                 val wait=if(e is SourceFailure&&e.httpStatus in listOf(403,429))30L else 5L
-                store.cache(key,"retry",wait*60000,::current)
+                store.cache(key,if(wait==30L)"refused" else "retry",wait*60000,::current)
                 null
             }
         }
@@ -60,18 +64,21 @@ internal class YelpCardReader(
         catch(_:Exception){emptyList()}
         repo.cardWork.track(listOf(businessWorkKey(id)),"Yelp") {
             withTimeoutOrNull(26_000) {
-                repo.gateway.deferredRead {
+                // The user opened this branch. Its menu, thumbnail and
+                // ordinary foreground reads must not cancel its gallery.
+                repo.gateway.discoveryRead {
                     LocalYelpRoutes.enrich(owner,area,originals,::lookup,::request) {patch->
                         currentCoroutineContext().ensureActive()
                         checkCurrent()
                         if(store.ingest(LocalExtraction(businesses=listOf(patch)),area,::current).first>0) {
                             committed=true
+                            photos=photos||patch.yelp?.photos.orEmpty().isNotEmpty()
                             deliveredKey?.let {store.cache(it,"read",6*3600000L,::current)}
                         }
                     }
                 }
                 checkCurrent()
-                if(committed)store.cache(prefix,"read",if(missed)5*60000L else 6*3600000L,::current)
+                if(committed&&photos)store.cache(prefix,"read",if(missed)5*60000L else 6*3600000L,::current)
             }
         }
     }

@@ -6,8 +6,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object LocalYelpRoutes {
     const val LIMIT=5
     fun partnerQuery(place:LocalBusiness,area:LocalArea):String =
-        ("\""+place.name.replace('"',' ').take(140)+"\" "+
-            place.locality.ifBlank { area.name }+" "+area.label+" Yelp (site:local.yahoo.com OR site:yelp.com/biz)").take(420)
+        listOfNotNull("\""+place.name.replace('"',' ').take(120)+"\"",
+            LocalDiscoveryMerge.street(place.address)?.take(90),place.locality.ifBlank {area.name}.take(80),
+            area.label.split(',').getOrNull(1)?.trim()?.take(48),"Yelp (site:local.yahoo.com OR site:yelp.com/biz)")
+            .joinToString(" ").take(420)
 
     /** Reuse a listing already located by the publisher lanes. For an
      * unverified /biz or /menu link read the address-bearing gallery first.
@@ -27,6 +29,18 @@ object LocalYelpRoutes {
     fun handles(url:String):Boolean {
         val host=url.toHttpUrlOrNull()?.host ?: return false
         return host=="yelp.com"||host.endsWith(".yelp.com")||LocalYelp.yahoo(url)
+    }
+
+    /** A public name and town sometimes identify the published gallery
+     * path. This is only a lead. Never put the reader's query, coordinates
+     * or selected area into a guessed path. The page must prove the branch. */
+    internal fun galleryHint(place:LocalBusiness):String? {
+        if(place.address.isBlank()||place.locality.isBlank())return null
+        fun slug(value:String)=LocalBusinessOwnership.nameWords(value.replace("&"," and ")).joinToString("-")
+        val name=slug(place.name)
+        val city=slug(place.locality)
+        if(name.length<2||city.length<2||name.none(Char::isLetter))return null
+        return "$name-$city".takeIf {it.length<=159&&it.all {c->c in 'a'..'z'||c in '0'..'9'||c=='-'}}
     }
 
     /** Discovery precedes direct fallback. A new finding streams immediately.
@@ -52,11 +66,20 @@ object LocalYelpRoutes {
         if(owner.yelp==null)links.firstOrNull(LocalYelp::yahoo)?.let {fetch(it.substringBefore('?').substringBefore('#'))}
         if(!originals)return
         fun verified()=owner.yelp?.takeUnless {LocalYelp.yahoo(it.source)}
-        val hint=owner.yelp?.alias ?: links.firstNotNullOfOrNull(LocalYelp::alias)
+        val hints=links.mapNotNull(LocalYelp::alias).distinct()
+        val path=galleryHint(owner)
+        val hint=owner.yelp?.alias ?: hints.firstOrNull() ?: path
         if(verified()==null&&hint!=null)fetch(LocalYelp.gallery(hint))
-        // A focused lookup uses only the business name and city. Never use
-        // page-wide ratings or another result from the same search.
+        // A wrong first hit (often another branch of a chain) must not
+        // consume the other routes. Keep one lookup for disambiguation.
         if(verified()==null)LocalYelp.query(owner,area)?.let {fetch(it)}
+        if(verified()==null) {
+            for(candidate in (listOfNotNull(path)+hints).distinct()) {
+                if(candidate==hint)continue
+                fetch(LocalYelp.gallery(candidate))
+                if(verified()!=null||tried.size>=LIMIT)break
+            }
+        }
         val branch=verified() ?: return
         val food=LocalMenuRouting.restaurant(owner)
         // Leave room for the full gallery and menu before optional views.

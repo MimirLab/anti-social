@@ -17,9 +17,10 @@ import androidx.compose.ui.unit.dp
 import app.antisocial.core.*
 
 @Composable internal fun YelpGallery(
-    name:String,listing:LocalYelpListing,initialTab:String,repo:Repository,onDismiss:()->Unit
+    name:String,listing:LocalYelpListing?,initialTab:String,repo:Repository,
+    loading:Boolean,onRetry:(()->Unit)?,onDismiss:()->Unit
 ) {
-    val photos=listing.photos
+    val photos=listing?.photos.orEmpty()
     var selected by remember {mutableStateOf(initialTab)}
     val tabs=remember(photos){listOf("all","outside","menu").filter {it=="all"||photos.any {p->p.category==it}}}
     val tab=selected.takeIf {it in tabs} ?: "all"
@@ -30,7 +31,19 @@ import app.antisocial.core.*
         Column(Modifier.padding(horizontal=18.dp)) {
             Text(name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,
                 maxLines=2,overflow=TextOverflow.Ellipsis)
-            Text("Photos from Yelp",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(if(photos.isEmpty())"Yelp photos" else "Photos from Yelp",
+                    style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                if(loading)ReaderDots()
+            }
+            if(photos.isEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                if(loading)Text("Looking for photos of this location…",Modifier.testTag("Finding business photos"))
+                else {
+                    Text("Couldn’t load matching photos for this location.",Modifier.testTag("Business photos unavailable"))
+                    if(onRetry!=null)TextButton(onClick=onRetry){Text("Try again")}
+                }
+            }
             if(tabs.size>1) FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 for(option in tabs) FilterChip(selected=tab==option,onClick={selected=option},
                     label={Text(when(option){"outside"->"Outside";"menu"->"Menu";else->"All"})})
@@ -54,7 +67,7 @@ import app.antisocial.core.*
             }
         }
     }
-    viewer?.let {(snapshot,start)->
+    if(listing!=null)viewer?.let {(snapshot,start)->
         val media=remember(snapshot) { snapshot.map {p->
             Media(p.url,description=listOf(p.caption,p.date,p.credit,"Yelp").filter(String::isNotBlank).joinToString(" · "))
         }}

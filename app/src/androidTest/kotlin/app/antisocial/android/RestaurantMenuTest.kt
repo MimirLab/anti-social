@@ -116,7 +116,9 @@ class RestaurantMenuTest {
             screenshot("yelp-gallery")
             ui.onNodeWithTag("Yelp photo 0").performClick()
             ui.onNodeWithText("Pinch to zoom").assertIsDisplayed()
-            android.os.SystemClock.sleep(650)
+            ui.waitUntil(9000){ui.onAllNodes(hasContentDescription("Yelp",substring=true),useUnmergedTree=true)
+                .fetchSemanticsNodes().isNotEmpty()}
+            android.os.SystemClock.sleep(350)
             screenshot("yelp-zoom")
             ui.onNodeWithContentDescription("Close image").performClick()
             ui.onNodeWithContentDescription("Back to business").performClick()
@@ -185,6 +187,49 @@ class RestaurantMenuTest {
             try {LocalDiscoveryPortability.decode(exported);fail("Foreign thumbnail accepted")}catch(_:IllegalArgumentException){}
         }
     }
+
+    @Test fun aSlowLookupHasAnImmediateActionAndAnUnavailableResultCanRetry() {
+        val owner=place.copy(websites=emptyList())
+        val release=CompletableDeferred<Unit>()
+        val lookups=java.util.concurrent.atomic.AtomicInteger()
+        val reads=java.util.concurrent.atomic.AtomicInteger()
+        ui.runOnIdle {
+            repo.prefs.originalFallback=true
+            model.localSearch.backend=object:LocalDiscoveryBackend {
+                override val yelpAvailable=true
+                override suspend fun areas(text:String)=listOf(area)
+                override suspend fun directory(query:LocalDiscoveryQuery)=LocalExtraction(businesses=listOf(owner))
+                override suspend fun identities(point:LocalPoint)=LocalExtraction()
+                override suspend fun discover(query:LocalDiscoveryQuery)=emptyList<LocalWebHit>()
+                override suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness):List<LocalWebHit> {
+                    lookups.incrementAndGet()
+                    release.await()
+                    return emptyList()
+                }
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    if(LocalYelpRoutes.handles(source.url))reads.incrementAndGet()
+                    return LocalExtraction()
+                }
+            }
+            model.localSearch.search()
+        }
+        ui.waitUntil(8000){model.localSearch.state.value.businesses.any {it.id==owner.id}}
+        ui.waitUntil(5000){ui.onAllNodesWithTag("Business "+owner.id).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("Business "+owner.id).performClick()
+        ui.onNodeWithTag("Business photos").performScrollTo().performClick()
+        ui.onNodeWithTag("Finding business photos").assertIsDisplayed()
+        release.complete(Unit)
+        ui.waitUntil(9000){ui.onAllNodesWithTag("Business photos unavailable").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(1,lookups.get())
+        val before=reads.get()
+        assertTrue(before in 1..LocalYelpRoutes.LIMIT)
+        ui.onNodeWithText("Try again").performClick()
+        ui.waitUntil(9000){lookups.get()==2&&reads.get()>before}
+        ui.onNodeWithTag("Yelp photo 0").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Back to business").performClick()
+        ui.onNodeWithTag("Business details").assertIsDisplayed()
+    }
+
 
     private fun screenshot(name:String) {
         ui.waitForIdle();val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()

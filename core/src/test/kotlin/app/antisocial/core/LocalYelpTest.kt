@@ -149,4 +149,54 @@ class LocalYelpTest {
         assertNull(LocalYelpRoutes.resolve(business,owner,area.copy(countryCode="DE")))
         assertEquals(direct,LocalYelpRoutes.resolve("$business?utm_source=foo",owner,area))
     }
+    @Test fun galleriesFollowAnExactPublicIdAcrossCanonicalPaths() {
+        val id="-unit01"
+        val slugUrl=LocalYelp.gallery(alias,"menu")
+        val keyUrl=LocalYelp.gallery(id,"menu")
+        val partnerPage=yahoo.replace("/unit01?utm", "/$id?utm_campaign=search_listing&utm")+
+            """<a href="$business?utm_source=yahoo&amp;utm_campaign=action_link_order_food">Order</a>"""
+        val linked=assertNotNull(read(partner,partnerPage))
+        assertEquals(id,linked.yelp?.businessKey)
+        val body=page().replace("unit01",id)
+        val record=assertNotNull(LocalYelp.read(keyUrl,raw(slugUrl,body),area,linked,at))
+        assertEquals(alias,record.yelp?.alias)
+        assertTrue(LocalYelp.valid(record.yelp!!))
+        assertEquals(1,record.yelp?.photos?.size)
+        assertNull(LocalYelp.read(keyUrl,raw(slugUrl,page()),area,linked,at))
+        assertNull(LocalYelp.read(keyUrl,raw(slugUrl,body.replace("18 Main","25 Main")),area,linked,at))
+        assertNull(LocalYelp.read(keyUrl,raw(slugUrl.replace("tab=menu","tab=outside"),body),area,linked,at))
+        assertNull(LocalYelp.read(keyUrl,raw(slugUrl,body),area,null,at))
+    }
+
+    @Test fun aNumberedAliasRequiresRootProofAndAMatchingBranch() {
+        val request=LocalYelp.gallery(alias,"menu")
+        val body=page().replace(alias,"$alias-3").replace("businessByEncidOrAlias({})",
+            """businessByEncidOrAlias({\"encidOrAlias\":\"$alias\"})""")
+        val result=assertNotNull(read(request,body))
+        assertEquals("$alias-3",result.yelp?.alias)
+        assertEquals(request,result.yelp?.photos?.single()?.source)
+        assertTrue(LocalYelp.valid(result.yelp!!))
+        assertNull(read(request,body,null))
+        assertNull(read(request,body.replace("$alias-3","unrelated-3")))
+        assertNull(read(request,body.replace("18 Main","48 Main")))
+        assertNull(read(request,body.replace("encidOrAlias","unrelated")))
+    }
+
+    @Test fun anEmptyIndexOrBadFirstAliasCannotSuppressTheGallery()=runBlocking {
+        assertEquals(alias,LocalYelpRoutes.galleryHint(owner))
+        assertNull(LocalYelpRoutes.galleryHint(owner.copy(locality="")))
+        assertContains(LocalYelpRoutes.partnerQuery(owner,area),"18 main st")
+        for(hits in listOf(emptyList(),listOf(LocalWebHit(LocalYelp.listing("other"),"Other")))) {
+            val requested=mutableListOf<String>()
+            val shown=mutableListOf<LocalBusiness>()
+            LocalYelpRoutes.enrich(owner,area,true,{hits},{url,b->
+                requested+=url
+                if(url==LocalYelp.gallery(alias))read(url,page(),b)else null
+            },{shown+=it})
+            assertEquals(alias,shown.single().yelp?.alias)
+            assertTrue(requested.size<=LocalYelpRoutes.LIMIT)
+            assertEquals(requested.distinct(),requested)
+        }
+    }
+
 }

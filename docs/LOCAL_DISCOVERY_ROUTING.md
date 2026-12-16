@@ -776,9 +776,13 @@ It can end sooner, yield to visible traffic or exhaust its request budget. Missi
 information stays missing. A specific public service may contribute nothing while
 other lanes continue to produce useful cards.
 
-## Yelp photos and branch details (0.38.137)
+## Yelp photos and branch details (0.38.138)
 
-On a US business, **Photos** opens the pictures retrieved for that branch. The
+On a live US business with an address and original fallback enabled, **Find
+photos** opens the gallery while the lookup runs. It changes to **Photos** when
+pictures arrive. A tap joins the active lookup. **Try again** can retry a
+temporary miss and respects refusal cooldowns. Saved snapshots show only
+previously identified pictures and never start a new directory search. The
 gallery can filter to Outside and Menu when those views have photos. A restaurant's
 **Menu** also links straight to its menu pictures, including when no dish list
 was readable. Thumbnail requests start in the open grid. Tapping a photo uses
@@ -786,7 +790,10 @@ the existing zoomable viewer and media cache. No image analysis or navigation
 inference runs here. A photo can be old, and a printed price may have changed.
 
 An opened, addressed branch can reuse known links or run one selected-provider
-lookup. Yahoo Local partner listings can supply a location, hours and a
+lookup with the public branch street. A gallery path derived from the public
+name and town is another lead after discovery. A partner ID redirect needs
+the same business key on the returned gallery. Numbered aliases need an
+explicit mapping from the requested alias. Yahoo Local partner listings can supply a location, hours and a
 Yelp-attributed score. With original fallback enabled, a public Yelp gallery
 or organic result can establish the branch. A matching name and location are
 required before accepting its pictures, score, weekly hours or text menu.
@@ -795,7 +802,9 @@ menu comparison with source links, channels and price differences retained.
 Current-week hours expire at the branch's next Monday and only fill a gap.
 
 The card pass has a 26-second ceiling and at most five directory reads through
-the existing admission queue. Location searches use Tor. Directory pages and
+the existing admission queue. The selected card uses discovery priority so
+an unrelated media read cannot cancel its lookup. Until photos arrive, it can
+share the existing first-result rescue permit. Location searches use Tor. Directory pages and
 photo requests follow the gateway's traffic settings. A selection change or
 policy change invalidates late results. Successful reads have a six-hour cache
 and unavailable routes can retry independently. Saved snapshots stay separate.
@@ -806,6 +815,8 @@ listings, organic results, galleries and structured menus. Some pages instead
 returned refusals, redirects or empty application shells. Those do not qualify.
 The gallery keeps up to six photos per view, deduplicated by photo ID across
 views. Large albums can contain more photos than this selection.
+The opt-in LocalGalleryLiveTest uses privately supplied searches on an isolated
+fixture device to check the first business through grid and full image display.
 
 ## Restaurant menus
 
