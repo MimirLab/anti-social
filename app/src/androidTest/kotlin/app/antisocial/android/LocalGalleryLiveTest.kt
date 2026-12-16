@@ -73,14 +73,14 @@ class LocalGalleryLiveTest {
             ui.onNodeWithTag("Business "+owner.id).performClick()
             ui.waitUntil(6000){exists("Business details")}
             try {
-                ui.waitUntil(5000){exists("Business photos")}
+                ui.waitUntil(34000){exists("Business photos")}
             } finally {
                 trace("published "+controller.state.value.businesses.firstOrNull {it.id==owner.id}?.yelp?.photos?.size)
                 screen("details")
             }
-            ui.onNodeWithTag("Business photos").performScrollTo().performClick()
+            ui.onNodeWithTag("Business photos").assertTextContains("Photos").performScrollTo().performClick()
             try {
-                ui.waitUntil(34000){exists("Yelp photo 0")||exists("Business photos unavailable")}
+                ui.waitUntil(6000){exists("Yelp photo 0")}
                 ui.onNodeWithTag("Yelp photo 0").assertExists()
                 trace("grid")
                 val picture=hasAnyAncestor(hasTestTag("Yelp photo 0")) and hasContentDescription("",substring=true) and

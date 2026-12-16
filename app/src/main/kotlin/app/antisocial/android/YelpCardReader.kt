@@ -12,7 +12,7 @@ internal class YelpCardReader(
 ) {
     private val store=repo.localDiscovery
 
-    suspend fun inspect(id:String,area:LocalArea,selected:()->Boolean,retry:Boolean=false) {
+    suspend fun inspect(id:String,area:LocalArea,selected:()->Boolean) {
         if(!backend.yelpAvailable||!LocalYelp.supported(area)||!selected())return
         val owner=store.business(id)?.takeIf {it.address.isNotBlank()} ?: return
         val provider=repo.prefs.searchProvider
@@ -21,7 +21,7 @@ internal class YelpCardReader(
         fun current()=selected()&&originals==repo.prefs.originalFallback&&provider==repo.prefs.searchProvider&&tor==repo.prefs.tor
         val query=LocalDiscoveryQuery(area)
         val prefix="yelp-v2:"+LocalDiscoveryIdentity.hash(listOf(id,owner.name,owner.address,area.cacheKey,provider.id,originals,tor).joinToString("|"))
-        if(!retry&&store.cache(prefix)!=null)return
+        if(store.cache(prefix)!=null)return
         var missed=false
         var committed=false
         var photos=owner.yelp?.photos.orEmpty().isNotEmpty()
@@ -30,8 +30,7 @@ internal class YelpCardReader(
         suspend fun request(url:String,branch:LocalBusiness):LocalBusiness? {
             checkCurrent()
             val key=prefix+":"+LocalDiscoveryIdentity.hash(url)
-            val cached=store.cache(key)
-            if(cached!=null&&(!retry||cached=="refused"))return null
+            if(store.cache(key)!=null)return null
             val source=LocalPublisherSource(url,businessId=id,label="Yelp")
             return try {
                 // A selected branch shares the same delayed rescue permit
@@ -53,7 +52,7 @@ internal class YelpCardReader(
                 // A rejected or empty page is local to this route. Never
                 // poison a different tab or enter it as a successful read.
                 val wait=if(e is SourceFailure&&e.httpStatus in listOf(403,429))30L else 5L
-                store.cache(key,if(wait==30L)"refused" else "retry",wait*60000,::current)
+                store.cache(key,"retry",wait*60000,::current)
                 null
             }
         }

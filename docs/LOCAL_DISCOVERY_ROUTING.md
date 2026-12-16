@@ -778,11 +778,10 @@ other lanes continue to produce useful cards.
 
 ## Yelp photos and branch details (0.38.138)
 
-On a live US business with an address and original fallback enabled, **Find
-photos** opens the gallery while the lookup runs. It changes to **Photos** when
-pictures arrive. A tap joins the active lookup. **Try again** can retry a
-temporary miss and respects refusal cooldowns. Saved snapshots show only
-previously identified pictures and never start a new directory search. The
+On an addressed US business with original fallback enabled, **Photos** appears
+as soon as there are pictures for that location. Pending and unsuccessful
+lookups leave the action hidden. Saved snapshots show only previously
+identified pictures and never start a new directory search. The
 gallery can filter to Outside and Menu when those views have photos. A restaurant's
 **Menu** also links straight to its menu pictures, including when no dish list
 was readable. Thumbnail requests start in the open grid. Tapping a photo uses
