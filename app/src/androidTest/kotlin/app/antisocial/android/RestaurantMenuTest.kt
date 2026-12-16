@@ -216,6 +216,19 @@ class RestaurantMenuTest {
             store.save(owner.copy(yelp=listing))
             val exported=LocalDiscoveryPortability.encode(store)
             assertEquals(listing,LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
+            // Old listings omit the four observation overrides. A newer save
+            // can carry a score and hours from two distinct earlier reads.
+            val combined=listing.copy(weekHours="Tu 10:00-17:00",hoursAt=at-1,hoursSource=listing.url,
+                ratingAt=at-2,ratingSource=LocalYelp.gallery(slug,"menu"))
+            store.save(owner.copy(yelp=combined))
+            val dated=LocalDiscoveryPortability.encode(store)
+            assertEquals(combined,LocalDiscoveryPortability.decode(dated).businesses.single().yelp)
+            val fields=dated["businesses"].asJsonArray[0].asJsonObject["yelp"].asJsonObject
+            fields.addProperty("hoursAt","123")
+            try {LocalDiscoveryPortability.decode(dated);fail("String timestamp accepted")}catch(_:IllegalArgumentException){}
+            fields.addProperty("hoursAt",at-1)
+            fields.addProperty("ratingSource","https://example.invalid/ratings")
+            try {LocalDiscoveryPortability.decode(dated);fail("Foreign rating source accepted")}catch(_:IllegalArgumentException){}
             val record=exported["businesses"].asJsonArray[0].asJsonObject
             val metadata=record.remove("yelp").asJsonObject
             assertNull(LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
