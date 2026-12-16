@@ -5,10 +5,15 @@ package app.antisocial.core
 enum class LocalMotif {
     PLAIN, DINING, BURGER, PIZZA, TACO, NOODLES, SUSHI, CURRY, WRAP, SEAFOOD, GRILL, SANDWICH,
     SALAD, BREAKFAST, BREAD, DOUGHNUT, ICE_CREAM, CAKE, COFFEE, DRINK,
+    BOBA, BREW, VINE, PASTA, CANDY, HOT_DOG,
     BOOKS, SCHOOL, PETS, PLANT, TOOLS, HEALTH, STAY, CAR, BASKET, SHOP, SPORT, ART, MUSIC, FILM,
-    HALLOWEEN, YULE, WINTER, FIREWORKS, HEART, EASTER, HARVEST;
+    FOOD_TRUCK, BANK, LEGAL, WORK, PARCEL, HOME, TRAVEL, BIKE, TECH, BEAUTY, FASHION, JEWEL, GIFT,
+    LAUNDRY, DENTAL, FLOWERS, PHOTO, CAMP, HIKE, BIRDS, BEACH, SWIM, BOAT, AQUARIUM, GOLF, TENNIS,
+    RUN, FITNESS, YOGA, SOCCER, BASEBALL, BOWLING, GAMES, CHESS, FAIR, KIDS, FESTIVAL, VOLUNTEER,
+    COMEDY, STAGE, TRIVIA, SCIENCE, SPACE, MAKER, MARKET, CARDS, COMMUNITY,
+    HALLOWEEN, YULE, WINTER, FIREWORKS, HEART, EASTER, HARVEST, CLOVER;
 
-    val food: Boolean get() = this >= DINING && this <= DRINK
+    val food: Boolean get() = this >= DINING && this <= HOT_DOG
 
     companion object {
         // Use the reader's conservative word splitter for category labels and names.
@@ -21,10 +26,16 @@ enum class LocalMotif {
         }
         private fun <T> group(motif: T, labels: String) = motif to terms(labels)
         private class Rules<T>(vararg val groups: Pair<T,Array<String>>) {
-            fun exact(text: String): T? = groups.firstOrNull { text in it.second }?.first
+            private val exactLabels = buildMap {
+                for ((value, labels) in groups.reversed()) for (label in labels) put(label,value)
+            }
+            fun exact(text: String): T? = exactLabels[text]
 
             operator fun invoke(text: String): T? {
                 if (text.isEmpty()) return null
+                exact(text)?.let { return it }
+                // A single padded word cannot contain a shorter whole-word alias.
+                if (text.indexOf(' ', 1) == text.lastIndex) return null
                 for ((motif,labels) in groups) if (text.matchesAny(labels)) return motif
                 return null
             }
@@ -32,31 +43,39 @@ enum class LocalMotif {
 
         private val camel = Regex("([a-z])([A-Z])")
         private fun words(text: String): String {
-            if (text.isBlank()) return ""
             val label = text.take(256)
+            if (label.isBlank()) return ""
+            if (label.length <= 64 && label.all { it in 'a'..'z' }) return " $label "
             val spaced = if (camel.containsMatchIn(label)) label.replace(camel,"$1 $2") else label
             return SearchText.words(spaced, maxWords = 40).joinToString(" ", prefix = " ", postfix = " ")
         }
 
         private val dish = Rules(
+            group(BOBA, "bubble tea|boba|milk tea"),
+            group(HOT_DOG, "hot dog|hot dogs|hotdog|hotdogs"),
             group(BURGER, "burger|burgers|hamburger|hamburgers|cheeseburger"),
             group(PIZZA, "pizza|pizzeria|pizzas"),
             group(TACO, "taco|tacos|taqueria|burrito|burritos"),
+            group(PASTA, "pasta|spaghetti|ravioli|lasagna"),
             group(SUSHI, "sushi|sashimi|nigiri"),
-            group(NOODLES, "ramen|noodles|noodle|pho|dim sum|dumplings|wok"),
+            group(NOODLES, "hotpot|hot pot|ramen|noodles|noodle|pho|dim sum|dumplings|wok"),
             group(CURRY, "curry|biryani|tandoori|masala|dosa"),
             group(WRAP, "falafel|shawarma|kebab|kebabs|gyro|gyros|pita|wraps"),
             group(SEAFOOD, "fish|seafood|oyster|oysters|lobster"),
-            group(GRILL, "bbq|barbecue|barbeque|grill|steak|steakhouse|chicken|wings|smokehouse"),
-            group(SANDWICH, "sandwich|sandwiches|subs|deli|panini|bagels|hot dog|hot dogs"),
+            group(GRILL, "bbq|barbecue|barbeque|grill|steak|steakhouse|steak house|chicken|wings|smokehouse"),
+            group(SANDWICH, "sandwich|sandwiches|subs|deli|panini|bagel|bagels"),
             group(SALAD, "salad|salads|vegan|vegetarian|plant based"),
             group(BREAKFAST, "breakfast|brunch|waffles|pancakes"),
             group(DOUGHNUT, "donut|donuts|doughnut|doughnuts"),
             group(ICE_CREAM, "ice cream|gelato|icecream|frozen yogurt|gelateria"),
-            group(BREAD, "bakery|bread|pastry|boulangerie|bakeries"),
+            group(BREAD, "baking oven|bakery|bread|pastry|boulangerie|bakeries"),
+            group(CANDY, "candy|chocolate|chocolatier|sweets"),
+            group(BREW, "beer|biergarten|brewery|brewpub|taproom|pub|brewing"),
+            group(VINE, "winery|wine|vineyard|wine bar"),
+            group(FOOD_TRUCK, "food truck|food trucks"),
             group(CAKE, "cake|cakes|cupcakes|dessert|desserts|confectionery|patisserie"),
             group(COFFEE, "coffee|coffeeshop|tea|tearoom|espresso"),
-            group(DRINK, "brewery|cocktails|pub|juice|smoothie|wine|taproom|brewpub|beverages"),
+            group(DRINK, "happy hour|cocktail|cocktails|mixology|juice|smoothie|beverages|liquor|alcohol|distillery"),
         )
 
         // Match regional cues separately from the item on the tray. A Mexican
@@ -75,39 +94,99 @@ enum class LocalMotif {
             group(CURRY, "nepalese|bangladeshi|sri lankan|south asian"),
             group(WRAP, "mediterranean|lebanese|middle eastern"),
             group(NOODLES, "asian"),
-            group(BURGER, "american diner|american restaurant|american food")
+            group(BURGER, "american|american diner|american restaurant|american food")
         )
 
-        private val activity = Rules(
-            group(BOOKS, "library|libraries|bookstore|books|bookshop|book club|storytime|story time|reading"),
-            group(MUSIC, "music|concert|concerts|gig|jazz|orchestra|choir|symphony|karaoke|dance|recital|dj|open mic"),
-            group(FILM, "cinema|theater|theatre|movie|movies|film|screening"),
-            group(ART, "art|arts|gallery|museum|craft|crafts|painting|pottery|exhibit|exhibition|paint"),
-            group(SPORT, "sports|sport|gym|fitness|stadium|soccer|football|basketball|baseball|yoga|marathon|5k|10k|tournament|trampoline|running|athletics"),
-            group(PETS, "pets|pet|animal|animals|veterinary|veterinarian|dog|cat|dogs|cats|zoo"),
-            group(PLANT, "park|garden|gardens|gardening|nursery|florist|flowers|nature|hike|hiking|trail|outdoors|campground|arboretum"),
-            group(TOOLS, "repair|repairs|hardware|construction|plumber|electrician|makerspace|tools|diy|woodworking"),
-            group(SCHOOL, "school|college|university|education|lecture|class|classes|course|workshop|training|graduation"),
-        )
-
+        // Specific destinations come before ingredients like "breakfast" or "park".
+        // Keep service terms out of the event rules. A meeting at a bank is not banking.
         private val premises = Rules(
-            group(PETS, "pet|pets|veterinary|veterinarian|animal"),
-            group(BASKET, "supermarket|groceries|grocery|greengrocer|marketplace|market|convenience"),
-            group(CAR, "car|auto|automotive|garage|tyres|tires|fuel|parking"),
-            group(STAY, "hotel|hostel|motel|lodging|inn|resort|guest house"),
-            group(HEALTH, "clinic|medical|health|healthcare|hospital|pharmacy|dental|dentist|doctors|doctor|optician")
+            group(VOLUNTEER, "food pantry|food bank|charity|ngo|give box|social facility|blood donation|foundation"),
+            group(COMMUNITY, "community center|community centre|social centre|church|place of worship|monastery|synagogue|mosque|temple|chapel"),
+            group(CARDS, "casino|card room"),
+            group(STAY, "bed and breakfast|bed breakfast|hotel|hostel|motel|lodging|inn|resort|guest house|chalet|apartment"),
+            group(BEAUTY, "hairdresser|barber|barbers|barbershop|beauty|salon|cosmetics|nails|spa|sauna|massage|tattoo|piercing|perfumery|wigs"),
+            group(DENTAL, "dentist|dentists|dental|dentistry|orthodontist"),
+            group(HEALTH, "birthing centre|podiatrist|psychotherapist|clinic|medical|hospital|pharmacy|doctors|doctor|physician|optician|optometrist|chemist|audiologist|physiotherapist|rehabilitation|healthcare|therapist|counselling|hearing aids|midwife|dialysis"),
+            group(BANK, "money lender|payment centre|atm|bank|banking|financial|finance|credit union|accountant|accounting|insurance|money transfer|bureau de change|payment terminal|tax advisor"),
+            group(LEGAL, "legal|attorney|lawyer|law firm|courthouse|notary"),
+            group(PARCEL, "post office|post box|letter box|parcel|post depot|courier|shipping|moving company|storage rental"),
+            group(HOME, "bed|curtain|doors|interior decoration|tiles|estate agent|real estate|property management|furniture|home goods|houseware|interior design|architect|household|flooring|carpet|appliance|lighting|fireplace|bathroom furnishing|home furnishings"),
+            group(WORK, "conference centre|conference center|coworking|company|office|consulting|employment agency|professional service|advertising agency|engineer|government|townhall|civic structure"),
+            group(LAUNDRY, "laundry|dry cleaning|laundromat|cleaners|lavoir"),
+            group(FASHION, "clothing|clothes|fashion|shoes|shoe|apparel|boutique|tailor|sewing|fabric|leather|dressmaker|shoemaker|bag"),
+            group(JEWEL, "jewelry|jewellery|watches|watchmaker|clockmaker"),
+            group(GIFT, "gift|gifts|souvenir|souvenirs|antiques|candles|stationery|party supplies"),
+            group(TECH, "telecom|computer repair|phone repair|computer|computers|electronics|mobile phone|cell phone|telecommunication|telephone|hifi|printer ink|copyshop|device charging station"),
+            group(TRAVEL, "travel|tourist|tourism|viewpoint|attraction|luggage locker|visitor center|visitor centre"),
+            group(BASKET, "supermarket|groceries|grocery|greengrocer|marketplace|market|convenience|farm|agrarian|butcher|dairy|cheese|frozen food|health food|country store|spices"),
+            group(CAR, "car repair|auto repair|car|auto|automotive|garage|tyres|tires|fuel|gas station|parking|motorcycle|taxi|charging station|vehicle inspection"),
+            group(BOOKS, "book store|bookcase|bookbinder|newsagent|newspaper"),
+            group(TOOLS, "floorer|painter|cleaning|doityourself|general contractor|contractor|locksmith|roofing|roofer|hvac|hvacbusiness|carpenter|blacksmith|construction|plumber|electrician|electrical|insulation|joiner|tool hire|key cutter|plasterer|stonemason|welder|tiler|sawmill"),
+            group(FESTIVAL, "entertainment business|events venue|party")
         )
-        private val dining = terms("food|restaurant|restaurants|hot dog|diner|dining|eatery|cafe|bistro|bar|kitchen|canteen|catering|takeaway|grill|takeout|buffet|cuisine|noodle|bbq")
-        private val generic = terms("local business|place|organization")
-        private val retail = terms("shop|store|retail|clothes|clothing|boutique|shoes|mall")
+
+        // Shared by places and calendar titles. Order expresses specificity. A
+        // bird walk beats a walk, and a comedy night beats the name of the pub.
+        private val activity = Rules(
+            group(WINTER, "ski resort|ice rink"),
+            group(MARKET, "farmers market|farmer s market|farmers markets|artisan market|craft fair|flea market|night market|makers market|holiday bazaar|street market|vendor market|craft market"),
+            group(SPACE, "planetarium|observatory|astronomy|stargazing|star gazing|star party|meteor shower|rocket launch|spaceflight|eclipse|telescope|astronaut|night sky"),
+            group(TRIVIA, "trivia|quiz|quizzo|pubquiz|brain games"),
+            group(COMEDY, "comedy|comedian|improv|stand up comedy|open mic"),
+            group(CHESS, "chess|chessboard"),
+            group(CARDS, "card game|card games|bridge club|poker|board game|board games|bingo|tabletop|dungeons and dragons|mahjong|cards night|casino night"),
+            group(GAMES, "gaming|video game|video games|esports|amusement arcade|arcade|escape room|escape game"),
+            group(BOWLING, "bowling|bowlathon"),
+            group(GOLF, "golf|golfing|putt putt|driving range"),
+            group(TENNIS, "tennis|badminton|pickleball|racquetball|padel"),
+            group(BASEBALL, "baseball|softball|little league"),
+            group(SOCCER, "soccer|futsal"),
+            group(YOGA, "yoga|pilates|meditation|mindfulness|sound bath|breathwork|tai chi"),
+            group(BIKE, "bike|bikes|bicycle|bicycles|cycling|bikepacking|cyclist|bikeathon|bmx"),
+            group(RUN, "marathon|half marathon|5k|10k|15k|5 km|10 km|running|fun run|run club|trail run|turkey trot|color run|triathlon|road race|track and field"),
+            group(FITNESS, "gym|fitness|workout|zumba|crossfit|aerobics|health club|weightlifting|bootcamp|strength training|gymnastics"),
+            group(SPORT, "watch party|sports|sport|sporting goods|stadium|soccer field|football|basketball|volleyball|tournament|trampoline|athletics|dojo|martial arts|skating|skateboard|hockey"),
+            group(GAMES, "game night|games night|games"),
+            group(FAIR, "fairground|fairgrounds|amusement park|theme park|state fair|county fair|carnival|funfair|midway rides|circus"),
+            group(AQUARIUM, "aquarium|aquariums|dolphin|dolphins|whale watching|marine life|sharks|coral reef"),
+            group(SWIM, "swimming|swim|water park|waterpark|aquatics|aquatic center|splash pad|snorkeling|scuba|diving|dive centre|bathing place|pool party"),
+            group(BOAT, "boat|boats|boating|sailing|sailboat|marina|kayak|kayaking|canoe|canoeing|paddleboard|paddling|cruise|regatta|fishing|boatbuilder"),
+            group(BEACH, "beach|surf|surfing|beachfront|seaside|surfboard"),
+            group(BIRDS, "birds|bird|birding|birdwatching|birdwatch|owl prowl|wildlife walk|binoculars"),
+            group(CAMP, "camp pitch|caravan|campground|camping|camp site|campsite|summer camp|campfire|firepit|caravan site|alpine hut|wilderness hut"),
+            group(HIKE, "hike|hikes|hiking|trail|trails|nature walk|nature walks|walking tour|wildlife|nature reserve|ranger station|guided walk"),
+            group(FLOWERS, "florist|flowers|flower|floral|bouquet|flower arranging"),
+            group(PETS, "pet|pets|veterinary|veterinarian|animal|animals|dog|cat|dogs|cats|zoo|puppy|kittens|adoption day|horse riding"),
+            group(PHOTO, "photo|photos|camera|photography|photowalk|photographer|photographic laboratory"),
+            group(SCIENCE, "research|science|scientists|chemistry|biology|physics|stem|steam lab|laboratory|science fair|research institute"),
+            group(MAKER, "maker|makerspace|hackerspace|maker faire|robotics|coding|programming|hackathon|3d printing|lego club|lego lab|lego challenge|code club|tech workshop"),
+            group(FILM, "cinema|movie|movies|film|film screening|drive in movie|screening event|outdoor screening"),
+            group(STAGE, "theater|theatre|musical|ballet|opera|performing arts|drama|audition|stage show|puppet|puppets|puppetry"),
+            group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|pottery|exhibit|exhibition|paint|drawing|watercolor|ceramics|knitting|crochet|handicraft|sculptor|graphic design"),
+            group(MUSIC, "music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
+            group(BOOKS, "library|libraries|bookstore|books|bookshop|book club|book sale|book signing|book fair|storytime|story time|storytimes|storytelling|story hour|read aloud|literary|reading|poetry|author talk"),
+            group(TOOLS, "repair|repairs|hardware|fix it|tools|diy|woodworking"),
+            group(HIKE, "outdoors|outdoor"),
+            group(PLANT, "groundskeeping|park|parks|garden|gardens|gardening|gardener|nursery|nature|arboretum|picnic|forestry|botanical|plant swap|earth day|conservation"),
+            group(KIDS, "kids|kid|children|childrens|child|family fun|families|family day|playground|playdate|playtime|indoor play|toys|toy|preschool|toddler|toddlers|baby|childcare|child care|daycare"),
+            group(SCHOOL, "school|college|university|education|educational|lecture|class|classes|course|workshop|workshops|training|graduation|lesson|lessons|schoolyard")
+        )
+
+        private val dining = terms("food|restaurant|restaurants|hot dog|diner|dining|eatery|cafe|bistro|bar|kitchen|canteen|catering|caterer|takeaway|grill|takeout|buffet|cuisine|noodle|bbq|bakery|taqueria|pizzeria")
+        private val generic = terms("local business|place|organization|establishment")
+        private val retail = terms("shop|store|retail|clothes|clothing|boutique|shoes|mall|shopping center|wholesale|kiosk|second hand")
 
         fun place(business: LocalBusiness): LocalMotif = look(business).motif
 
         fun look(business: LocalBusiness): LocalLook {
             val category = words(business.category)
             val isFood = category.matchesAny(dining)
-            if (!isFood) (premises(category) ?: activity(category))?.let { return LocalLook(it) }
-
+            premises.exact(category)?.let { return LocalLook(it) }
+            if (!isFood && category.isNotEmpty()) {
+                // Exact categories are both cheaper and stronger than their individual words.
+                val known = activity(category) ?: premises(category)
+                if (known != null && !known.food) return LocalLook(known)
+            }
             // Older directory records keep the cuisine tag as a key/value in keywords.
             val tagged = business.evidence.firstOrNull { it.field == "cuisine" && it.value.isNotBlank() }?.value
                 ?: business.keywords.indexOf("cuisine").takeIf { it >= 0 }?.let { business.keywords.getOrNull(it+1) }
@@ -115,45 +194,116 @@ enum class LocalMotif {
             val dishType = dish(label) ?: dish(category)
             val cuisineOnly = if (!isFood && tagged == null) cuisine.exact(category) else null
             val restaurant = isFood || tagged != null || dishType != null || cuisineOnly != null
-            val name = if (restaurant || category.isEmpty() || category.matchesAny(generic))
-                words(business.name) else ""
+            val vague = category.isEmpty() || category.matchesAny(generic) || category.matchesAny(retail)
+            if (!restaurant && !vague) return LocalLook(PLAIN)
+            val name = words(business.name)
             val namedDish = dish(name)
+            if (!restaurant && namedDish == null) {
+                // No category. Prefer explicit activity and trade phrases over ambiguous words.
+                val named = activity(name) ?: premises(name)
+                return LocalLook(named ?: if (category.matchesAny(retail)) SHOP else PLAIN)
+            }
             // Render a regional cue only in a food context, never from the address,
             // operator, search term or a similarly named non-food business.
-            val hat = cuisine(label) ?: cuisineOnly ?: if (restaurant) cuisine(category) ?: cuisine(name) else null
+            val hat = cuisine(label) ?: cuisineOnly ?: cuisine(category) ?: cuisine(name)
             val fallback = hat?.typicalDish ?: regionalFood(label) ?: if (isFood) regionalFood(category) else null
             val serving = dishType?.takeUnless { it == GRILL && " grill " in category && label.isEmpty() }
                 ?: namedDish?.takeUnless { it == GRILL }
             val motif = serving ?: fallback ?: dishType ?: namedDish ?: when {
                 " cafe " in category -> COFFEE
                 " bar " in category -> DRINK
-                isFood || tagged != null -> DINING
-                category.matchesAny(retail) -> SHOP
-                else -> PLAIN
+                else -> DINING
             }
             return LocalLook(motif, hat ?: LocalHat.forDish(motif))
         }
 
         private val festival = Rules(
-            group(HALLOWEEN, "halloween|trick or treat|trunk or treat|haunted house|spooky|jack o lantern"),
-            group(YULE, "christmas|xmas|x mas|yuletide|yule|santa claus|with santa|santa photos|noel|tree lighting|holiday lights|holiday market"),
+            group(HALLOWEEN, "halloween|trick or treat|trunk or treat|haunted house|spooky|jack o lantern|pumpkin carving"),
+            group(YULE, "christmas|xmas|x mas|yuletide|yule|santa claus|with santa|santa photos|noel|tree lighting|holiday lights|holiday market|holiday parade|holiday concert|caroling|christmas carols"),
             group(FIREWORKS, "fireworks|firework|new year s eve|new year s day|new years eve|new years day|new year celebration|lunar new year|nye|fourth of july|4th of july|july 4th|independence day"),
             group(HEART, "valentine|valentines|galentine|galentines"),
+            group(CLOVER, "st patrick s day|saint patrick s day|st patricks day|st paddy s day|shamrock run"),
             group(EASTER, "easter|egg hunt"),
             group(HARVEST, "thanksgiving|harvest festival|pumpkin patch|fall festival|autumn festival"),
-            group(WINTER, "winter|snow|snowman|ice skating"),
-            group(BASKET, "market|marketplace|bazaar")
+            group(WINTER, "winter|snow|snowman|ice skating|ice rink|ski resort|snowflake")
         )
-        private val tasting = terms("food truck|food festival|food fair|cook off|tasting")
+        private val occasion = Rules(
+            group(VOLUNTEER, "volunteer|volunteers|volunteering|clean up|cleanup|service day|food drive|blood drive|toy drive|fundraiser|fundraising|benefit gala|charity|donation drive"),
+            group(MARKET, "market|markets|marketplace|sale event|bazaar|yard sale|garage sale|swap meet|vendor fair|pop up shop|rummage sale"),
+            group(WORK, "conference|seminar|networking|business event|career fair|job fair|meetup|town hall|council meeting"),
+            group(FESTIVAL, "festival|festivals|fest|parade|party|celebration|block party|fair|grand opening|anniversary|family night"),
+            group(KIDS, "family|youth|teen|teens|babies|preschoolers"),
+            group(HIKE, "walk|walks|walking|trailhead"),
+            group(COMMUNITY, "social event|meet and greet|community day|community gathering|community meeting|community night|open house|worship service|fellowship|church service"),
+            group(HEALTH, "health|wellness|screening|blood donation|clinic|cpr")
+        )
+        private val catering = Rules(
+            group(FOOD_TRUCK, "food truck|food trucks"),
+            group(BREW, "beer festival|beer tasting|oktoberfest|brewfest|brew fest|beer garden|brewery tour"),
+            group(VINE, "wine tasting|wine festival|wine walk|winery tour"),
+            group(DINING, "food festival|food fair|food event|cook off|tasting|cooking|dinner|luncheon|potluck")
+        )
 
-        // Use the actual announcement. A December meeting need not be a holiday party.
+        // Recognize the actual subject ahead of generic words ("night", "class")
+        // or hosts ("trivia at the brewery"). Never use the current date or area.
+        private fun seasonal(s:String):LocalMotif? = when (s) {
+            " santa " -> YULE
+            " new year ", " new years " -> FIREWORKS
+            else -> festival(s)
+        }
+
+        private fun subject(s: String): LocalMotif? {
+            if (s.isBlank()) return null
+            val topic = activity(s)
+            if (topic == TRIVIA || topic == COMEDY || topic == MARKET) return topic
+            val meal = catering(s)
+            if (meal != null) return if (meal == DINING) dish(s) ?: meal else meal
+            if (topic == null || topic == SCHOOL || topic == PLANT || topic == KIDS) {
+                (dish(s) ?: occasion(s))?.let { return it }
+            }
+            return topic
+        }
+
+        // Hosts often contain stronger keywords than the activity itself.
+        // "Jazz at the Aquarium" should get music. "Evening at the Aquarium"
+        // still gets the fish. Check one short prefix, never recurse into a title.
+        private fun activityTitle(text: String): LocalMotif? {
+            val split = text.indexOf(" at ")
+            if (split > 1) {
+                val lead = subject(text.substring(0, split + 1))
+                if (lead != null && lead != KIDS && lead != SCHOOL && lead != FESTIVAL) return lead
+            }
+            return subject(text)
+        }
+
         fun event(title: String): LocalMotif {
             val s = words(title)
-            if (s == " santa ") return YULE
-            if (s == " new year " || s == " new years " || s == " new year s ") return FIREWORKS
-            festival(s)?.let { return it }
-            if (s.matchesAny(tasting)) return dish(s) ?: DINING
-            return activity(s) ?: dish(s) ?: PLAIN
+            return seasonal(s) ?: activityTitle(s) ?: PLAIN
+        }
+
+        fun look(event: LocalEvent): LocalLook {
+            val text = words(event.title)
+            val holiday = seasonal(text)
+            val theme = activityTitle(text)
+            if (holiday != null) {
+                // A holiday concert|caroling|christmas carols can carry a note under string lights. Keep the
+                // familiar holiday picture for a plain parade or celebration.
+                return when (theme) {
+                    MUSIC, STAGE, FILM, RUN, BIKE, BOOKS, ART, TRIVIA, GAMES, COMEDY, YOGA ->
+                        LocalLook(requireNotNull(theme), occasion = holiday)
+                    else -> LocalLook(holiday)
+                }
+            }
+            if (theme != null) return LocalLook(theme)
+            // Some titles are just the name of a show. Only use an explicit,
+            // source-attributed category as a fallback. Never scan the venue or body.
+            for (item in event.evidence.asSequence().take(96)) {
+                if (item.field == "event category" || item.field == "event type") {
+                    val fallback = LocalMotif.event(item.value)
+                    if (fallback != PLAIN) return LocalLook(fallback)
+                }
+            }
+            return LocalLook(PLAIN)
         }
     }
 }
@@ -176,12 +326,16 @@ enum class LocalHat {
         fun forDish(dish: LocalMotif) = when (dish) {
             LocalMotif.TACO -> SOMBRERO
             LocalMotif.SUSHI, LocalMotif.NOODLES -> CONICAL
-            LocalMotif.PIZZA -> BOATER
+            LocalMotif.PIZZA, LocalMotif.PASTA -> BOATER
             LocalMotif.CURRY -> SAFA
-            LocalMotif.BURGER, LocalMotif.GRILL -> WESTERN
+            LocalMotif.BURGER, LocalMotif.GRILL, LocalMotif.HOT_DOG -> WESTERN
             else -> null
         }
     }
 }
 
-data class LocalLook(val motif: LocalMotif, val hat: LocalHat? = LocalHat.forDish(motif))
+data class LocalLook(
+    val motif: LocalMotif,
+    val hat: LocalHat? = LocalHat.forDish(motif),
+    val occasion: LocalMotif = motif
+)

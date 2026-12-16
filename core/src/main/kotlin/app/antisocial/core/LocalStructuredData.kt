@@ -159,7 +159,8 @@ object LocalStructuredData {
             val venueAddress=venue?.get("address")?.takeIf(JsonElement::isJsonObject)?.asJsonObject
             val venueCountry=venueAddress?.get("addressCountry")?.let {if(it.isJsonObject)text(it.asJsonObject["name"],200)else text(it,200)}.orEmpty()
             val fields=mapOf("title" to title,"start" to start.value,"venue" to venueName,"address" to address,"locality" to locality,"country" to venueCountry,"region" to text(venueAddress?.get("addressRegion"),200),"price" to price,"status" to status,
-                "organizer" to organizerName,"description" to text(o["description"]),"age" to text(o["typicalAgeRange"],100))
+                "organizer" to organizerName,"description" to text(o["description"]),"age" to text(o["typicalAgeRange"],100),
+                "event type" to types(o).firstOrNull { it != "Event" && it in eventTypes }.orEmpty())
             val actualPoint=geo ?: matchedVenue?.point
             events+=LocalEvent("event:"+LocalDiscoveryIdentity.hash(sourceId),title,start,moment(o["endDate"],area?.zoneId),text(o["description"]),venueName,address,locality,actualPoint,
                 organizerName,LocalDiscoveryIdentity.url(str(organizerObj?.get("url")),url),links,LocalDiscoveryIdentity.url(str(offers?.get("url")),url),price,text(o["typicalAgeRange"],100),status,

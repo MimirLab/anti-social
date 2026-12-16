@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,20 +301,32 @@ class LocalDiscoveryTest {
     }
 
     @Test fun everyLocalIllustrationDrawsAtPhoneSize() {
-        val event = LocalEvent("fixture-party","Street party",LocalEventTime("2032-04-24",allDay=true))
         val selected = mutableStateOf(LocalMotif.PLAIN)
         ui.runOnIdle {
             ui.activity.setContent {
                 ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
                     val motif = selected.value
-                    val night = motif >= LocalMotif.HALLOWEEN || motif in listOf(LocalMotif.ART,LocalMotif.MUSIC,LocalMotif.FILM)
+                    val night = motif >= LocalMotif.HALLOWEEN || motif in listOf(LocalMotif.ART,LocalMotif.MUSIC,LocalMotif.FILM,LocalMotif.SPACE,LocalMotif.TRIVIA,
+                        LocalMotif.RUN,LocalMotif.MARKET,LocalMotif.COMEDY,LocalMotif.FESTIVAL,LocalMotif.STAGE)
+                    val day = when (motif) {
+                        LocalMotif.HALLOWEEN -> "10-31"
+                        LocalMotif.YULE -> "12-25"
+                        LocalMotif.WINTER -> "01-15"
+                        LocalMotif.HEART -> "02-14"
+                        LocalMotif.FIREWORKS -> "07-04"
+                        LocalMotif.CLOVER -> "03-17"
+                        LocalMotif.HARVEST -> "10-12"
+                        LocalMotif.EASTER -> "03-28"
+                        else -> "04-24"
+                    }
+                    val event = LocalEvent("fixture-party","Street party",LocalEventTime("2032-$day",allDay=true))
                     Row(Modifier.testTag("Motif strip"),verticalAlignment=Alignment.CenterVertically) {
                         ShopStamp(motif)
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.weight(1f).height(74.dp).clip(RoundedCornerShape(20.dp))) {
                             DetailStrip(night,LocalLook(motif),Modifier.fillMaxSize())
                             Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) {
-                                if(night) EventStamp(event,null) else ShopStamp(LocalMotif.DINING)
+                                if(night) EventStamp(event,null) else PlacePassStamp(motif)
                             }
                         }
                     }
@@ -346,7 +359,7 @@ class LocalDiscoveryTest {
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f).height(74.dp).clip(RoundedCornerShape(20.dp))) {
                         DetailStrip(false,look,Modifier.fillMaxSize())
-                        Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) { ShopStamp(LocalMotif.DINING) }
+                        Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) { PlacePassStamp(look.motif) }
                     }
                 }
             }
@@ -367,6 +380,54 @@ class LocalDiscoveryTest {
             }
             File(dir,"region-${label.replace(' ','-')}.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
         }
+    }
+
+    @Test fun outingScenesSettleAfterOneBowAndKeepEventDates() {
+        val shows=listOf("Star party","Jazz concert","Nature walk","Farmers’ market","Halloween 5K","Christmas storytime")
+            .mapIndexed { i,title -> LocalEvent("fixture-scene-$i",title,LocalEventTime("2032-"+listOf("06-18","07-11","08-08","09-03","10-31","12-19")[i],allDay=true)) }
+        val capture=InstrumentationRegistry.getArguments().getString("captureOutings")=="true"
+        val dir=File(ui.activity.getExternalFilesDir("validation"),"outing-scenes").apply { mkdirs() }
+        val motion=android.animation.ValueAnimator.areAnimatorsEnabled()
+        ui.mainClock.autoAdvance=false
+        try {
+            ui.runOnUiThread {
+                ui.activity.setContent {
+                    ReaderTheme(false) {
+                        Column(Modifier.fillMaxWidth().testTag("Outing scenes"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            for (event in shows) {
+                                val look=remember(event) { LocalMotif.look(event) }
+                                Box(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(18.dp))) {
+                                    DetailStrip(true,look,Modifier.fillMaxSize())
+                                    Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) { EventStamp(event,null) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.mainClock.advanceTimeByFrame()
+            val scene=ui.onNodeWithTag("Outing scenes")
+            val hashes=mutableListOf<Int>()
+            val dates=mutableSetOf<Int>()
+            for (step in 0..30) {
+                if(step>0) ui.mainClock.advanceTimeBy(32L)
+                if(!capture && step !in listOf(0,12,27,30)) continue
+                ui.waitForIdle()
+                val image=scene.captureToImage().asAndroidBitmap()
+                val pixels=IntArray(image.width*image.height)
+                image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                hashes+=pixels.contentHashCode()
+                val unit=ui.activity.resources.displayMetrics.density
+                val side=(36*unit).toInt()
+                val date=IntArray(side*side)
+                image.getPixels(date,0,side,(23*unit).toInt(),(21*unit).toInt(),side,side)
+                dates+=date.contentHashCode()
+                if(capture||step==30)File(dir,"scene-$step.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+            }
+            assertEquals("Date stamp moved",1,dates.size)
+            assertEquals("Scenery must settle",hashes.last(),hashes[hashes.lastIndex-1])
+            if (motion) assertTrue(hashes.distinct().size>1) else assertEquals(1,hashes.distinct().size)
+        } finally { ui.mainClock.autoAdvance=true }
     }
 
     @Test fun lateCuisineAndHolidayArtworkKeepThePlaceAndEventControls() {

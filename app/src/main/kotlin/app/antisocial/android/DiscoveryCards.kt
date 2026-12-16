@@ -34,6 +34,13 @@ import java.time.format.TextStyle
 @Composable internal fun placeLook(place: LocalBusiness): LocalLook =
     remember(place.category, place.name, place.evidence, place.keywords) { LocalMotif.look(place) }
 
+/** The tray has the specific item, so the second symbol stays simple. */
+@Composable internal fun PlacePassStamp(motif: LocalMotif) = ShopStamp(when {
+    motif == LocalMotif.COFFEE || motif == LocalMotif.BOOKS -> motif
+    motif.food || motif == LocalMotif.FOOD_TRUCK -> LocalMotif.DINING
+    else -> LocalMotif.SHOP
+})
+
 private fun DrawScope.tile(
     x: Float, y: Float, w: Float, h: Float, r: Float, color: Color
 ) = drawRoundRect(color, Offset(x,y), Size(w,h), CornerRadius(r))

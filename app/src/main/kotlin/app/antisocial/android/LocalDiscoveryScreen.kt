@@ -241,14 +241,7 @@ import java.time.format.DateTimeFormatter
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal=16.dp)
             .testTag("Business details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
             val look = placeLook(value)
-            val motif = look.motif
-            // The robot holds the specific item. Keep the second symbol simple.
-            val badge = when {
-                motif == LocalMotif.COFFEE || motif == LocalMotif.BOOKS -> motif
-                motif.food -> LocalMotif.DINING
-                else -> LocalMotif.SHOP
-            }
-            DetailPass(value.name, subtitle, value.status, event=false, look=look, badge={ ShopStamp(badge) }) {
+            DetailPass(value.name, subtitle, value.status, event=false, look=look, badge={ PlacePassStamp(look.motif) }) {
                 if (locations.size > 1 && onLocation != null) PlaceLocations(value, locations, area, unit, onLocation)
                 if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
                 else if (value.locality.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Area", value.locality)
@@ -522,7 +515,7 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp)
             .testTag("Event details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
             DetailPass(value.title, eventTime(value,area), value.status.takeUnless { it=="scheduled" }.orEmpty(),
-                event=true, look=remember(value.title) { LocalLook(LocalMotif.event(value.title)) }, badge={ EventStamp(value,area) }) {
+                event=true, look=remember(value.title,value.evidence) { LocalMotif.look(value) }, badge={ EventStamp(value,area) }) {
                 val address = value.address.ifBlank { value.locality }
                 if (value.venue.isNotBlank()) DetailRow(Icons.Rounded.Place,"Venue",value.venue)
                 if (address.isNotBlank() && !value.venue.equals(address, ignoreCase=true))

@@ -323,10 +323,41 @@ private fun DrawScope.season(motif: LocalMotif, width: Float, x: Float, pop: Flo
     }
 }
 
+internal fun DrawScope.town(motif: LocalMotif, width: Float, x: Float, pop: Float, event: Boolean, showProp: Boolean): Color {
+    val sky = when (motif) {
+        LocalMotif.HALLOWEEN -> Lilac
+        LocalMotif.YULE -> Color(0xFF144A40)
+        LocalMotif.WINTER -> Color(0xFF3A5984)
+        LocalMotif.HEART -> Color(0xFFFFB5C9)
+        else -> if (event) Midnight else Color(0xFF9BDDF5)
+    }
+    drawRect(sky, size = Size(width, 74f))
+    drawCircle(if (event) Butter else Cream, 51f, Offset(x, 65f))
+    for (i in 0..(width / 24f).toInt()) {
+        val left = i * 24f - 4f
+        val top = 33f + i * 17 % 27
+        panel(left, top, 26f, 50f, 2f, if (i % 2 == 0) Pine else BrandInk, BrandInk)
+        repeat(3) { a -> repeat(3) { b ->
+            if ((a+b+i)%3 != 0) drawRect(if (motif == LocalMotif.HALLOWEEN) Butter else BrandMint,
+                Offset(left+4+a*7, top+6+b*8), Size(3f,4f))
+        } }
+    }
+    if (event) season(motif, width, x, pop) else {
+        for (left in listOf(if (showProp) x-165f else x-133f, width-63f)) {
+            panel(left, 41f, 63f, 43f, 2f, Cream, BrandInk)
+            panel(left+8, 52f, 47f, 25f, 2f, Pine, BrandInk)
+            repeat(6) { i -> panel(left-2+i*11f, 29f, 11f, 20f, 5f,
+                if (i%2 == 0) Coral else Butter, BrandInk) }
+        }
+    }
+    return if (event) Cream else BrandInk
+}
+
 /** A short, edge-to-edge scene for an opened pass. Late facts can update
  * the prop without restarting the entry animation or moving the text. */
 @Composable internal fun DetailStrip(event: Boolean, look: LocalLook, modifier: Modifier = Modifier) {
     val motif = look.motif
+    val scene = LocalScenery.of(look.occasion)
     val props = remember(look) { if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look) }
     val motion = motionEnabled()
     val entry = remember(event, motion) { Animatable(if (motion) 0f else 1f) }
@@ -341,33 +372,7 @@ private fun DrawScope.season(motif: LocalMotif, width: Float, x: Float, pop: Flo
             // The date / shop stamp occupies the first 66 dp. On narrow
             // sheets move the mascot over, then omit just the tray if needed.
             val x = if (showProp) maxOf(157f, width*.63f) else width*.63f
-            val sky = when (motif) {
-                LocalMotif.HALLOWEEN -> Lilac
-                LocalMotif.YULE -> Color(0xFF144A40)
-                LocalMotif.WINTER -> Color(0xFF3A5984)
-                LocalMotif.HEART -> Color(0xFFFFB5C9)
-                else -> if (event) Midnight else Color(0xFF9BDDF5)
-            }
-            drawRect(sky, size = Size(width, 74f))
-            drawCircle(if (event) Butter else Cream, 51f, Offset(x, 65f))
-            for (i in 0..(width / 24f).toInt()) {
-                val left = i * 24f - 4f
-                val top = 33f + i * 17 % 27
-                panel(left, top, 26f, 50f, 2f, if (i % 2 == 0) Pine else BrandInk, BrandInk)
-                repeat(3) { a -> repeat(3) { b ->
-                    if ((a+b+i)%3 != 0) drawRect(if (motif == LocalMotif.HALLOWEEN) Butter else BrandMint,
-                        Offset(left+4+a*7, top+6+b*8), Size(3f,4f))
-                } }
-            }
-            if (event) season(motif, width, x, pop) else {
-                for (left in listOf(if (showProp) x-165f else x-133f, width-63f)) {
-                    panel(left, 41f, 63f, 43f, 2f, Cream, BrandInk)
-                    panel(left+8, 52f, 47f, 25f, 2f, Pine, BrandInk)
-                    repeat(6) { i -> panel(left-2+i*11f, 29f, 11f, 20f, 5f,
-                        if (i%2 == 0) Coral else Butter, BrandInk) }
-                }
-            }
-            val ink = if (event) Cream else BrandInk
+            val ink = scenery(scene, look.occasion, width, x, pop, event, showProp)
             spark(x-46f, if (showProp) 12f else 19f, 5f+pop*2f, ink)
             spark(x+44f, 24f, 7f-3f*pop, ink)
             spark(x+53f, 10f, 3f, ink)

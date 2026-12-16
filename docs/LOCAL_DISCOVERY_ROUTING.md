@@ -143,20 +143,32 @@ newly extracted record and preserves its contacts and social connections.
 
 ### Place and event illustrations
 
-The result list and opened card share a local illustration choice. A restaurant
-can pick up a more specific drawing as a cuisine tag arrives. The event stamp
-always keeps its date. Seasonal artwork follows words in the announcement title
-so a December class can keep its own theme.
+The result list and opened card share a local illustration choice. For places,
+`LocalMotif` reads the category, explicit cuisine tags and an eligible business
+name. Exact trade labels take precedence over words inside them. A bicycle
+repair station gets a bicycle, a car repair shop gets a car. A bakery can keep
+its loaf as a cuisine tag changes the hat. Burgers default to a cowboy hat
+and bolo tie. A more specific cuisine takes precedence.
 
-`LocalMotif` uses the listing's category, cuisine and eligible name or the event
-title. A regional hat and the item on the tray can vary independently. A
-bakery can keep its loaf as a cuisine tag changes the hat. Burgers default to
-a cowboy hat and bolo tie. A more specific cuisine takes precedence.
-Artwork is decorative. It establishes no dish availability, event date
-or service and has no effect on search, ranking, saved records or routing.
-`LocalProps` draws the miniature from built-in paths. The small cache holds
-only drawings keyed by theme. Result icons stay still. The header uses the
-reader's existing one-shot animation and respects reduced motion.
+For events, the activity in the headline takes priority over a host. Jazz at
+the aquarium gets a music note. An evening at the aquarium gets a fish.
+For an opaque show title, the reader can use the publisher's specific JSON-LD
+event type or a bounded sample of iCalendar categories from the same record.
+These fields retain source attribution. The artwork never scans the description,
+address or search terms. A Halloween 5K can combine a running shoe with a
+witch hat and bats. Dates alone never trigger holiday art. The date stamp
+stays in place throughout the animation.
+
+`LocalProps` draws miniatures from built-in paths. Its eight-entry cache holds
+only drawings keyed by theme. `LocalScenery` shares backgrounds across related
+activities and uses the header's existing one-shot animation. Result icons
+stay still and the header respects reduced motion. Artwork makes no network
+requests and supplies no evidence to search, ranking or routing.
+
+When adding a theme, give it a reachable listing or calendar example in
+`LocalMotifTest`. The test runs the directory vocabulary through the selector
+alongside publisher types and ordinary headlines. The Android tests separately
+render every design at card size and check date stability and motion.
 
 ### Detail delivery and reading panels (0.38.33)
 

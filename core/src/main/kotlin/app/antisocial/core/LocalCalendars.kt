@@ -87,7 +87,9 @@ object LocalCalendars {
                         val links=listOfNotNull(LocalDiscoveryIdentity.url(e.url?.value ?: base?.url?.value,url),url).distinct()
                         val status=if(e.status?.isCancelled==true||base?.status?.isCancelled==true)"cancelled"else if(e.status?.isTentative==true)"tentative"else "scheduled"
                         val identity="ical:$url|$uid|${occurrence.time}"
-                        val fields=mapOf("title" to title,"start" to start.value,"venue" to location,"address" to address,"locality" to locality,"description" to description,"status" to status)
+                        val categories=e.categories.ifEmpty { base?.categories.orEmpty() }.asSequence()
+                            .take(4).flatMap { it.values.asSequence() }.take(8).joinToString(", ") { it.take(80) }.take(256)
+                        val fields=mapOf("title" to title,"start" to start.value,"venue" to location,"address" to address,"locality" to locality,"description" to description,"status" to status,"event category" to categories)
                         output+=LocalEvent("event:"+LocalDiscoveryIdentity.hash(identity),title,start,end,description,known?.name ?: location,address,locality,point,
                             (e.organizer?.commonName ?: base?.organizer?.commonName ?: business?.name.orEmpty()).take(300),urls=links,status=status,sourceIds=listOf(identity),
                             evidence=fields.filterValues(String::isNotBlank).map {(field,value)->LocalDiscoveryIdentity.evidence(field,value,url,at,LocalEvidenceKind.CALENDAR)},checkedAt=at,
