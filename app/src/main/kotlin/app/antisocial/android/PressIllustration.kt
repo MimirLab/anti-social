@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import app.antisocial.core.Platform
+import app.antisocial.core.LocalLook
+import app.antisocial.core.LocalMotif
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -202,7 +204,7 @@ private fun DrawScope.heart(x: Float, y: Float) = translate(x, y) {
     }, Coral)
 }
 
-private fun DrawScope.executive(progress: Float) {
+private fun DrawScope.executive(progress: Float, props: LocalProps? = null) {
     panel(-21f, 13f, 42f, 35f, 12f, BrandInk, BrandInk)
     drawPath(Path().apply {
         moveTo(-13f, 14f); lineTo(13f, 14f); lineTo(0f, 33f); close()
@@ -213,7 +215,10 @@ private fun DrawScope.executive(progress: Float) {
     }, Coral)
     val bow = sin(progress * PI).toFloat()
     translate(0f, bow * 3f) {
-        rotate(-5f + bow * 12f, Offset.Zero) { face(progress) }
+        rotate(-5f + bow * 12f, Offset.Zero) {
+            face(progress)
+            props?.head(this)
+        }
     }
 }
 
@@ -260,8 +265,63 @@ private fun DrawScope.executive(progress: Float) {
     }
 }
 
-/** A short, edge-to-edge scene for an opened pass. The data below stays still as it fills in. */
-@Composable internal fun DetailStrip(event: Boolean, modifier: Modifier = Modifier) {
+private fun DrawScope.finale(cx: Float, pop: Float) {
+    repeat(12) { i ->
+        rotate(i * 30f + 8f * pop, Offset(cx, 25f)) {
+            drawLine(if (i%2 == 0) Coral else Butter, Offset(cx, 15f),
+                Offset(cx, (if (i%2 == 0) 6f else 10f) - pop*3f), 2.5f, StrokeCap.Round)
+        }
+    }
+}
+
+private val bat by lazy {
+    Path().apply { addSvg("M-14 -4Q-5 -6 -2 0L-2 -4L0 -2L2 -4L2 0Q5 -6 14 -4Q9 -2 10 2Q3 0 0 6Q-3 0 -10 2Q-9 -2 -14 -4Z") }
+}
+
+private fun DrawScope.season(motif: LocalMotif, width: Float, x: Float, pop: Float) {
+    when (motif) {
+        LocalMotif.YULE, LocalMotif.WINTER -> {
+            repeat((width/13).toInt()) { i ->
+                drawCircle(Cream, if (i%3 == 0) 1.6f else 1f,
+                    Offset(6f+i*13, 3f+i*17%43+pop*3))
+            }
+            if (motif == LocalMotif.YULE) {
+                val wire = Path().apply { moveTo(0f,1f) }
+                repeat((width/80).toInt()+1) { i ->
+                    wire.quadraticTo(i*80+40f,19f,i*80+80f,1f)
+                }
+                drawPath(wire, BrandInk, style = Stroke(2f))
+                repeat((width/16).toInt()) { i ->
+                    val u = (i%5 + .5f)/5
+                    drawCircle(when (i%3) { 0 -> Coral; 1 -> Butter; else -> BrandMint },
+                        2.7f, Offset(8f+i*16f, 4f+36*u*(1-u)))
+                }
+            }
+        }
+        LocalMotif.HALLOWEEN -> {
+            for (i in 0..1) translate(width-39f+i*17f, 16f+14*i-pop*4f) {
+                rotate(-12f+i*25f, Offset.Zero) {
+                    drawPath(bat, BrandInk)
+                }
+            }
+        }
+        LocalMotif.HEART -> {
+            translate(width-32, 24f-pop*3) { heart(0f,0f) }
+            translate(width-54, 13f+pop*3) { scale(.48f, Offset.Zero) { heart(0f,0f) } }
+        }
+        LocalMotif.PLAIN, LocalMotif.FIREWORKS -> {
+            if (motif == LocalMotif.PLAIN && x > 169f) finale(x-81f, pop)
+            finale(width-34f, pop)
+        }
+        else -> spark(width-28f, 18f, 6f+pop*3, Butter)
+    }
+}
+
+/** A short, edge-to-edge scene for an opened pass. Late facts can update
+ * the prop without restarting the entry animation or moving the text. */
+@Composable internal fun DetailStrip(event: Boolean, look: LocalLook, modifier: Modifier = Modifier) {
+    val motif = look.motif
+    val props = remember(look) { if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look) }
     val motion = motionEnabled()
     val entry = remember(event, motion) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(entry) { if (motion) entry.animateTo(1f, tween(760, easing = LinearEasing)) }
@@ -271,28 +331,30 @@ private fun DrawScope.executive(progress: Float) {
         val unit = size.height / 74f
         val width = size.width / unit
         withTransform({ scale(unit, unit, Offset.Zero) }) {
-            val x = width * .63f
-            drawRect(if (event) Midnight else Color(0xFF9BDDF5), size = Size(width, 74f))
+            val showProp = props != null && width >= 200f
+            // The date / shop stamp occupies the first 66 dp. On narrow
+            // sheets move the mascot over, then omit just the tray if needed.
+            val x = if (showProp) maxOf(157f, width*.63f) else width*.63f
+            val sky = when (motif) {
+                LocalMotif.HALLOWEEN -> Lilac
+                LocalMotif.YULE -> Color(0xFF144A40)
+                LocalMotif.WINTER -> Color(0xFF3A5984)
+                LocalMotif.HEART -> Color(0xFFFFB5C9)
+                else -> if (event) Midnight else Color(0xFF9BDDF5)
+            }
+            drawRect(sky, size = Size(width, 74f))
             drawCircle(if (event) Butter else Cream, 51f, Offset(x, 65f))
             for (i in 0..(width / 24f).toInt()) {
                 val left = i * 24f - 4f
                 val top = 33f + i * 17 % 27
                 panel(left, top, 26f, 50f, 2f, if (i % 2 == 0) Pine else BrandInk, BrandInk)
                 repeat(3) { a -> repeat(3) { b ->
-                    if ((a+b+i)%3 != 0) drawRect(BrandMint, Offset(left+4+a*7, top+6+b*8), Size(3f,4f))
+                    if ((a+b+i)%3 != 0) drawRect(if (motif == LocalMotif.HALLOWEEN) Butter else BrandMint,
+                        Offset(left+4+a*7, top+6+b*8), Size(3f,4f))
                 } }
             }
-            if (event) {
-                for (cx in listOf(x - 81f, width - 35f)) {
-                    repeat(12) { i ->
-                        rotate(i * 30f + 8f * pop, Offset(cx, 25f)) {
-                            drawLine(if (i%2 == 0) Coral else Butter, Offset(cx, 15f),
-                                Offset(cx, (if (i%2 == 0) 6f else 10f) - pop*3f), 2.5f, StrokeCap.Round)
-                        }
-                    }
-                }
-            } else {
-                for (left in listOf(x-133f, width-63f)) {
+            if (event) season(motif, width, x, pop) else {
+                for (left in listOf(if (showProp) x-165f else x-133f, width-63f)) {
                     panel(left, 41f, 63f, 43f, 2f, Cream, BrandInk)
                     panel(left+8, 52f, 47f, 25f, 2f, Pine, BrandInk)
                     repeat(6) { i -> panel(left-2+i*11f, 29f, 11f, 20f, 5f,
@@ -300,10 +362,20 @@ private fun DrawScope.executive(progress: Float) {
                 }
             }
             val ink = if (event) Cream else BrandInk
-            spark(x-48f, 19f, 5f+pop*3f, ink)
-            spark(x+44f, 25f, 8f-3f*pop, ink)
+            spark(x-46f, if (showProp) 12f else 19f, 5f+pop*2f, ink)
+            spark(x+44f, 24f, 7f-3f*pop, ink)
             spark(x+53f, 10f, 3f, ink)
-            withTransform({ translate(x,40f+6f*(1f-t)); scale(1.17f,1.17f,Offset.Zero) }) { executive(t) }
+            withTransform({ translate(x,41f+6f*(1f-t)); scale(1.17f,1.17f,Offset.Zero) }) { executive(t, props) }
+            if (props != null && showProp) {
+                val y = 57f + 5f*(1f-t) - pop*4f
+                val hand = Offset(x-60f,y+7f)
+                drawLine(BrandInk, Offset(x-17f,71f), hand, 13f, StrokeCap.Round)
+                drawLine(Cream, Offset(x-33f,67f), hand, 3f, StrokeCap.Round)
+                panel(hand.x-9,y+1,18f,11f,5.5f,BrandMint,BrandInk)
+                val half = if (motif.food) 23f else 15f
+                panel(hand.x-half,y,half*2,5f,2.5f,Cream,BrandInk)
+                translate(hand.x-20,y-36) { props.item(this) }
+            }
         }
     }
 }

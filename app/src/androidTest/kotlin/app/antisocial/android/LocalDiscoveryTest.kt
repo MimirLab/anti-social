@@ -1,7 +1,16 @@
 package app.antisocial.android
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -288,6 +297,111 @@ class LocalDiscoveryTest {
         val text=eventShareText(notice,firstDeckArea,link)
         assertTrue(listOf("CANCELLED",e.title,"18:00","UTC",e.venue,e.price,link).all {text.contains(it)})
         assertFalse(text.contains(firstDeckArea.name))
+    }
+
+    @Test fun everyLocalIllustrationDrawsAtPhoneSize() {
+        val event = LocalEvent("fixture-party","Street party",LocalEventTime("2032-04-24",allDay=true))
+        val selected = mutableStateOf(LocalMotif.PLAIN)
+        ui.runOnIdle {
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    val motif = selected.value
+                    val night = motif >= LocalMotif.HALLOWEEN || motif in listOf(LocalMotif.ART,LocalMotif.MUSIC,LocalMotif.FILM)
+                    Row(Modifier.testTag("Motif strip"),verticalAlignment=Alignment.CenterVertically) {
+                        ShopStamp(motif)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f).height(74.dp).clip(RoundedCornerShape(20.dp))) {
+                            DetailStrip(night,LocalLook(motif),Modifier.fillMaxSize())
+                            Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) {
+                                if(night) EventStamp(event,null) else ShopStamp(LocalMotif.DINING)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val dir=File(ui.activity.getExternalFilesDir("validation"),"illustrations").apply { mkdirs() }
+        val rendered = mutableSetOf<Int>()
+        for (motif in LocalMotif.entries) {
+            ui.runOnIdle { selected.value = motif }
+            ui.waitForIdle()
+            val bitmap = ui.onNodeWithTag("Motif strip").captureToImage().asAndroidBitmap()
+            val pixels = IntArray(bitmap.width*bitmap.height)
+            bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+            assertTrue("Repeated artwork for $motif",rendered.add(pixels.contentHashCode()))
+            File(dir,"${motif.name}.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        }
+    }
+
+    @Test fun regionalHatsKeepTheirDishAndFitTheBanner() {
+        val list = listOf("Mexican","Vietnamese","French","Italian","Indian","Greek","Texas BBQ","Turkish",
+            "Japanese sushi","Thai curry","Mexican burger","Mexican bakery","French bakery","Japanese bakery")
+        val choice = mutableStateOf(list.first())
+        ui.runOnIdle {
+            ui.activity.setContent {
+                val cafe = LocalBusiness("fixture-cuisine","Counter Eight","Restaurant",keywords=listOf("cuisine",choice.value))
+                val look = placeLook(cafe)
+                Row(Modifier.testTag("Cuisine strip"),verticalAlignment=Alignment.CenterVertically) {
+                    ShopStamp(look.motif)
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f).height(74.dp).clip(RoundedCornerShape(20.dp))) {
+                        DetailStrip(false,look,Modifier.fillMaxSize())
+                        Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) { ShopStamp(LocalMotif.DINING) }
+                    }
+                }
+            }
+        }
+        val dir=File(ui.activity.getExternalFilesDir("validation"),"illustrations").apply { mkdirs() }
+        val hats = mutableSetOf<Int>()
+        for (label in list) {
+            ui.runOnIdle { choice.value=label }
+            ui.waitForIdle()
+            val bitmap = ui.onNodeWithTag("Cuisine strip").captureToImage().asAndroidBitmap()
+            if (label in list.take(8)) {
+                val x = (bitmap.height * 58 / 74)
+                val head = x+((bitmap.width-x)*.63f).toInt()
+                val side = bitmap.height/3
+                val pixels = IntArray(2*side*side)
+                bitmap.getPixels(pixels,0,side*2,head-side,0,side*2,side)
+                assertTrue("Repeated headwear for $label",hats.add(pixels.contentHashCode()))
+            }
+            File(dir,"region-${label.replace(' ','-')}.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        }
+    }
+
+    @Test fun lateCuisineAndHolidayArtworkKeepThePlaceAndEventControls() {
+        val shop = mutableStateOf(LocalBusiness("fixture-food","Counter Eight","fast_food",address="8 Example Lane"))
+        ui.runOnIdle {
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    BusinessDetails(shop.value,null,LocalDistanceUnit.KILOMETRES,false,false,null,{},{},{},{})
+                }
+            }
+        }
+        val name = ui.onNodeWithText("Counter Eight")
+        name.assertIsDisplayed()
+        ui.waitForIdle()
+        android.os.SystemClock.sleep(450)
+        val position = name.getUnclippedBoundsInRoot()
+        ui.runOnIdle { shop.value = shop.value.copy(keywords=listOf("cuisine","burger")) }
+        name.assertIsDisplayed()
+        assertEquals(position,name.getUnclippedBoundsInRoot())
+        ui.onNodeWithText("8 Example Lane").assertIsDisplayed()
+        evidence("burger-counter")
+        for ((title,day) in listOf("Halloween parade" to "2032-10-31","Yule market" to "2032-12-19","Summer fireworks" to "2032-07-04")) {
+            val event = LocalEvent("fixture-holiday",title,LocalEventTime(day,allDay=true),venue="Festival Hall")
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                        EventDetails(event,null,saved=false,onDismiss={},onSave={},onRead={},onImage={_,_->})
+                    }
+                }
+            }
+            ui.onNodeWithText(title).assertIsDisplayed()
+            ui.waitForIdle()
+            android.os.SystemClock.sleep(450)
+            evidence("pass-"+LocalMotif.event(title).name)
+        }
     }
 
     @Test fun passesPrioritizeTheScheduleAndKeepActionsReachable() {

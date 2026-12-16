@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -30,32 +31,31 @@ import app.antisocial.core.*
 import java.time.*
 import java.time.format.TextStyle
 
-private enum class PlaceArt { BOOKS, COFFEE, DINING, SHOP }
-
-/** Only the listing's own category chooses the art. Never infer a service from search text. */
-private fun placeArt(category: String): PlaceArt {
-    val words = SearchText.words(LocalBusinessContact.category(category))
-    return when {
-        "library" in words || "bookstore" in words || "books" in words -> PlaceArt.BOOKS
-        "cafe" in words || "coffeeshop" in words || "tearoom" in words || words == listOf("coffee", "shop") -> PlaceArt.COFFEE
-        "restaurant" in words || "diner" in words || "pizzeria" in words || words == listOf("fast", "food") -> PlaceArt.DINING
-        else -> PlaceArt.SHOP
-    }
-}
+@Composable internal fun placeLook(place: LocalBusiness): LocalLook =
+    remember(place.category, place.name, place.evidence, place.keywords) { LocalMotif.look(place) }
 
 private fun DrawScope.tile(
     x: Float, y: Float, w: Float, h: Float, r: Float, color: Color
 ) = drawRoundRect(color, Offset(x,y), Size(w,h), CornerRadius(r))
 
 /** Miniatures of the high street on the search landing page. No thumbnail requests. */
-@Composable internal fun ShopStamp(category: String) {
-    val art = remember(category) { placeArt(category) }
+@Composable internal fun ShopStamp(motif: LocalMotif) {
+    val props = when (motif) {
+        LocalMotif.PLAIN, LocalMotif.SHOP, LocalMotif.DINING, LocalMotif.BOOKS, LocalMotif.COFFEE -> null
+        else -> remember(motif) { LocalProps.forLook(LocalLook(motif)) }
+    }
     Canvas(Modifier.size(50.dp)) {
         scale(size.width / 50f, pivot = Offset.Zero) {
             val cream = Color(0xFFFFF8E6)
             val coral = Color(0xFFFF886E)
-            when (art) {
-                PlaceArt.BOOKS -> {
+            if (props != null) {
+                tile(0f,0f,50f,50f,16f, props.accent)
+                translate(5f,4f) { props.item(this) }
+                if (motif.food) panel(5f,40f,40f,4f,2f,Cream,BrandInk)
+                return@scale
+            }
+            when (motif) {
+                LocalMotif.BOOKS -> {
                     tile(0f,0f,50f,50f,16f, Color(0xFFB8ACFF))
                     for (i in 0..2) {
                         val x = if (i == 1) 8f else 12f
@@ -66,7 +66,7 @@ private fun DrawScope.tile(
                         if (i == 0) tile(x+18f,y+2f,4f,10f,1f,BrandInk)
                     }
                 }
-                PlaceArt.COFFEE -> {
+                LocalMotif.COFFEE -> {
                     tile(0f,0f,50f,50f,16f, Color(0xFFFFC6AC))
                     drawCircle(BrandInk, 7.5f, Offset(35f,24f))
                     drawCircle(cream, 5.5f, Offset(35f,24f))
@@ -82,7 +82,7 @@ private fun DrawScope.tile(
                     }
                     tile(8f,37f,31f,2f,1f,BrandInk)
                 }
-                PlaceArt.DINING -> {
+                LocalMotif.DINING -> {
                     tile(0f,0f,50f,50f,16f,Color(0xFFFFDE86))
                     drawCircle(BrandInk,14f,Offset(25f,25f))
                     drawCircle(cream,12f,Offset(25f,25f))
@@ -94,7 +94,7 @@ private fun DrawScope.tile(
                     tile(41f,13f,2f,24f,1f,BrandInk)
                     tile(39f,13f,5f,14f,2f,BrandInk)
                 }
-                PlaceArt.SHOP -> {
+                else -> {
                     tile(0f,0f,50f,50f,16f,Color(0xFFBDE5FF))
                     tile(10f,17f,30f,23f,2f,BrandInk)
                     tile(12f,19f,26f,19f,1f,cream)
@@ -207,7 +207,7 @@ private fun DrawScope.tile(
     val colors = MaterialTheme.colorScheme
     val subtitle = listOfNotNull(LocalBusinessContact.category(place.category).takeIf { it.isNotBlank() },
         placeDistance(place, area, unit)).joinToString(" · ")
-    ResultCard("Business ${place.id}", label, subtitle, saved, onOpen, onSave, stamp = { ShopStamp(place.category) }) {
+    ResultCard("Business ${place.id}", label, subtitle, saved, onOpen, onSave, stamp = { ShopStamp(placeLook(place).motif) }) {
         val address = if (locations > 1) "$locations nearby locations" else place.address
         val compact = place.socials.isEmpty() && activity != null && address.length <= 26 &&
             LocalDensity.current.fontScale <= 1.15f

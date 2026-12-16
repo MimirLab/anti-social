@@ -141,6 +141,21 @@ discoveries. A subsequently identified owner can bind an earlier unowned source
 without clearing its failure cooldown. In-memory description fallback extends the
 newly extracted record and preserves its contacts and social connections.
 
+### Place and event illustrations
+
+The result list and opened card share a local illustration choice. A restaurant
+can pick up a more specific drawing as a cuisine tag arrives. The event stamp
+always keeps its date. Seasonal artwork follows words in the announcement title
+so a December class can keep its own theme.
+
+`LocalMotif` uses the listing's category, cuisine and eligible name or the event
+title. A regional hat and the item on the tray can vary independently. A
+bakery can keep its loaf as a cuisine tag changes the hat. Artwork is decorative. It establishes no dish availability, event date
+or service and has no effect on search, ranking, saved records or routing.
+`LocalProps` draws the miniature from built-in paths. The small cache holds
+only drawings keyed by theme. Result icons stay still. The header uses the
+reader's existing one-shot animation and respects reduced motion.
+
 ### Detail delivery and reading panels (0.38.33)
 
 An explicitly started regional search uses a local scheduling marker in

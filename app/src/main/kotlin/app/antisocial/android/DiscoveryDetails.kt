@@ -43,7 +43,7 @@ import app.antisocial.core.*
 }
 
 @Composable internal fun DetailPass(
-    title: String, subtitle: String, status: String, event: Boolean,
+    title: String, subtitle: String, status: String, event: Boolean, look: LocalLook,
     badge: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -51,7 +51,7 @@ import app.antisocial.core.*
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.surface) {
         Column {
             if (!compact) Box(Modifier.fillMaxWidth().height(74.dp)) {
-                DetailStrip(event, Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape))
+                DetailStrip(event, look, Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape))
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { badge() }
             }
             Column(Modifier.fillMaxWidth().background(BrandInk).padding(horizontal = 17.dp, vertical = 13.dp),
