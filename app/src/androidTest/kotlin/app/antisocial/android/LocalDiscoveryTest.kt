@@ -96,8 +96,20 @@ class LocalDiscoveryTest {
             }
             ui.onNodeWithTag("Discovery area").assertIsDisplayed().performClick()
             ui.onNodeWithText("Choose your area").assertIsDisplayed()
-            ui.onNodeWithTag("Area lookup query").performClick()
-            ui.onNodeWithContentDescription("Close area picker").assertIsDisplayed().performClick()
+            ui.onNodeWithTag("Area lookup query").performClick().assertIsFocused()
+            // The system keyboard moves the whole sheet outside Compose's
+            // test clock. Tap once, after the button stops moving. This also
+            // works on devices with a hardware keyboard and no visible IME.
+            val close = ui.onNodeWithContentDescription("Close area picker")
+            var last = close.fetchSemanticsNode().boundsInRoot
+            var since = android.os.SystemClock.uptimeMillis()
+            ui.waitUntil(5_000) {
+                val bounds = close.fetchSemanticsNode().boundsInRoot
+                val now = android.os.SystemClock.uptimeMillis()
+                if (bounds != last) { last = bounds; since = now }
+                now - since >= 350
+            }
+            close.assertIsDisplayed().performClick()
             ui.onNodeWithTag("Area picker").assertDoesNotExist()
             ui.onNodeWithTag("Search mode $mode").assertIsSelected()
             assertNull(model.localSearch.state.value.area)
