@@ -37,13 +37,15 @@ def version(config):
 def android_identity(apk, tag, code, revision):
     root = Path(os.environ.get('ANTISOCIAL_BUILD_ROOT', '.'))
     sdk = Path(os.environ.get('ANDROID_HOME', root / 'android-sdk'))
-    tools = [p.parent for p in (sdk / 'build-tools').glob('*/aapt2')
-             if (p.parent / 'apksigner').is_file()]
-    require(tools, 'Set ANDROID_HOME to an SDK with Android Build Tools')
-    tool = max(tools, key=lambda d: tuple(map(int, re.findall(r'\d+', d.name))))
+    # Match scripts/bootstrap.py. A hosted image can install multiple SDKs and
+    # newer apksigner releases can change the certificate report format.
+    tool = sdk / 'build-tools/36.0.0'
+    require(all((tool / name).is_file() for name in ('aapt2', 'apksigner')),
+            'Set ANDROID_HOME to an SDK with Android Build Tools 36.0.0')
     signer = subprocess.check_output([tool / 'apksigner', 'verify', '--print-certs', apk], text=True)
-    require(re.findall(r'Signer #\d+ certificate SHA-256 digest: (\w+)', signer) == [SIGNER],
-            'APK signing identity changed')
+    fingerprints = re.findall(r'Signer #\d+ certificate SHA-256 digest: (\w+)', signer)
+    require(fingerprints, 'Missing signer fingerprint in apksigner output')
+    require(fingerprints == [SIGNER], 'APK signing identity changed')
     info = subprocess.check_output([tool / 'aapt2', 'dump', 'badging', apk], text=True)
     require("package: name='app.antisocial.android'" in info and 'application-debuggable' not in info
             and f"versionCode='{code}'" in info and f"versionName='{tag[1:]}'" in info,

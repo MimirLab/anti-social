@@ -153,17 +153,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(check.version('versionCode = 12; versionName = "1.2.3"'), (TAG, 12))
         with tempfile.TemporaryDirectory() as temp, patch.dict(check.os.environ, {'ANDROID_HOME': temp}):
             tools = Path(temp)/'build-tools/36.0.0'
-            tools.mkdir(parents=True)
-            for tool in ['aapt2', 'apksigner']:
-                (tools/tool).touch()
+            for directory in [tools, tools.parent/'37.0.0']:
+                directory.mkdir(parents=True)
+                for tool in ['aapt2', 'apksigner']:
+                    (directory/tool).touch()
             apk = Path(temp)/check.ALIAS
             with zipfile.ZipFile(apk, 'w') as archive:
                 archive.writestr('META-INF/version-control-info.textproto', f'revision: "{COMMIT}"')
             cert = 'Signer #1 certificate SHA-256 digest: ' + check.SIGNER
             info = "package: name='app.antisocial.android' versionCode='12' versionName='1.2.3'"
-            with patch.object(check.subprocess, 'check_output', side_effect=[cert, info]):
+            with patch.object(check.subprocess, 'check_output', side_effect=[cert, info]) as sdk:
                 check.android_identity(apk, TAG, 12, COMMIT)
+                self.assertEqual([c.args[0][0] for c in sdk.call_args_list], [tools/'apksigner', tools/'aapt2'])
             for signer, package, rev in [(cert, info, '2'*40), ('wrong', info, COMMIT),
+                                         (cert.replace(check.SIGNER, 'b'*64), info, COMMIT),
                                          (cert, info.replace("'12'", "'11'"), COMMIT),
                                          (cert, info + '\napplication-debuggable', COMMIT)]:
                 with patch.object(check.subprocess, 'check_output', side_effect=[signer, package]), \

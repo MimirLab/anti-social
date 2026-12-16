@@ -45,7 +45,8 @@ location when used as their reproduction example.
    verifies both uploaded files against the local archives, the signer, package,
    tag revision and increasing Android version code. It adds the fixed APK and
    checksums, promotes the release, then checks delivery. Use Python 3.11 or
-   later, Git, curl and Android Build Tools. Set `ANDROID_HOME` for a custom SDK.
+   later, Git, curl and Android Build Tools 36.0.0 as installed by
+   `scripts/bootstrap.py`. Set `ANDROID_HOME` for a custom SDK.
 4. Check that the helper completed the **public verification**. A nonzero
    exit after promotion can mean that the release is already public. Inspect
    the error and rerun `python3 scripts/verify_release.py --tag vVERSION` from
