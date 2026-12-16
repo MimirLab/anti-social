@@ -38,7 +38,8 @@ object LocalOpportunityDocuments {
             val status=if(yes(s(e,"is_canceled")))"cancelled"else "scheduled"
             LocalEvent("event:"+LocalDiscoveryIdentity.hash(identity),title,start,end,description,venue,location,locality,geo,organizer=clean(s(e,"group_title"),300),urls=listOf(link),price=clean(s(e,"cost"),1000),status=status,online=yes(s(e,"is_online")),sourceIds=listOf(identity),checkedAt=at,
                 modifiedAt=s(e,"last_modified").toLongOrNull()?.takeIf {it in 1..253402300799L}?.times(1000),
-                evidence=fields(mapOf("title" to title,"start" to start.value,"venue" to venue,"address" to location,"description" to description,"status" to status),url,at)+listOfNotNull(geo?.let {LocalDiscoveryIdentity.evidence("location","${it.latitude},${it.longitude}",url,at,LocalEvidenceKind.CALENDAR)}))
+                evidence=fields(mapOf("title" to title,"start" to start.value,"venue" to venue,"address" to location,"description" to description,"status" to status,
+                    "event category" to LocalStructuredData.eventLabels(e["categories"],e["tags"])),url,at)+listOfNotNull(geo?.let {LocalDiscoveryIdentity.evidence("location","${it.latitude},${it.longitude}",url,at,LocalEvidenceKind.CALENDAR)}))
         }
         val total=if(root.isJsonObject)obj(root.asJsonObject,"meta")?.let {s(it,"total_results").toIntOrNull()} ?: s(root.asJsonObject,"total_results").toIntOrNull()else null
         return LocalExtraction(events=events,validEmpty=true,notice=if(data.size>=50||(total ?: 0)>data.size)"This calendar check is limited; open its source for the complete programme."else null)
@@ -97,7 +98,8 @@ object LocalOpportunityDocuments {
             val minAge=s(e,"audience_min_age").toIntOrNull()?.takeIf {it in 0..125};val maxAge=s(e,"audience_max_age").toIntOrNull()?.takeIf {it in 0..125}
             val age=when {minAge!=null&&maxAge!=null&&maxAge>=minAge->"$minAge–$maxAge";minAge!=null&&maxAge==null->"$minAge+";maxAge!=null&&minAge==null->"Up to $maxAge";else->""}
             val identity="linkedevents:${url.toHttpUrlOrNull()?.host}:$id"
-            val fields=fields(mapOf("title" to title,"start" to start.value,"venue" to venue,"address" to address,"country" to s(loc,"address_country"),"description" to description,"age" to age,"status" to status),url,at)
+            val fields=fields(mapOf("title" to title,"start" to start.value,"venue" to venue,"address" to address,"country" to s(loc,"address_country"),"description" to description,"age" to age,"status" to status,
+                "event category" to LocalStructuredData.eventLabels(e["keywords"])),url,at)
             val event=LocalEvent("event:"+LocalDiscoveryIdentity.hash(identity),title,start,time(s(e,"end_time"),null),description,venue,address,city,geo,urls=listOf(link),price=price,age=age,status=status,sourceIds=listOf(identity),checkedAt=at,
                 modifiedAt=runCatching {Instant.parse(s(e,"last_modified_time")).toEpochMilli()}.getOrNull(),
                 evidence=fields+listOfNotNull(geo?.let {LocalDiscoveryIdentity.evidence("location","${it.latitude},${it.longitude}",url,at,LocalEvidenceKind.CALENDAR)}))

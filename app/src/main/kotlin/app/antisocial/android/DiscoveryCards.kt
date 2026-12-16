@@ -126,7 +126,7 @@ private fun DrawScope.tile(
     }
 }
 
-@Composable internal fun EventStamp(event: LocalEvent, area: LocalArea?) {
+@Composable internal fun EventStamp(event: LocalEvent, area: LocalArea?, motif: LocalMotif = LocalMotif.PLAIN) {
     val locale = LocalConfiguration.current.locales[0]
     val day = remember(event.start, area?.zoneId) {
         runCatching {
@@ -157,6 +157,18 @@ private fun DrawScope.tile(
                     fontWeight=FontWeight.ExtraBold, fontSize=11.dp.toSp(), lineHeight=15.dp.toSp(), maxLines=1)
                 Text(day.dayOfMonth.toString(),Modifier.padding(bottom=3.dp), color=BrandInk,
                     fontSize=22.dp.toSp(), lineHeight=25.dp.toSp(), fontWeight=FontWeight.Black)
+            }
+        }
+        // Use the existing gutter. The date, time, title and bookmark keep
+        // their positions when a richer calendar record arrives.
+        if (motif != LocalMotif.PLAIN) {
+            val prop = remember(motif) { LocalProps.forLook(LocalLook(motif)) }
+            Canvas(Modifier.align(Alignment.BottomEnd).offset(x=10.dp,y=6.dp).size(22.dp)) {
+                scale(size.width / 50f, pivot = Offset.Zero) {
+                    drawCircle(BrandInk,25f,Offset(25f,25f))
+                    drawCircle(Cream,22f,Offset(25f,25f))
+                    translate(5f,5f) { prop.item(this) }
+                }
             }
         }
     }
@@ -242,8 +254,9 @@ private fun DrawScope.tile(
     onOpen: () -> Unit, onSave: () -> Unit, activity: (@Composable () -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val motif = remember(event.title,event.description,event.evidence) { LocalMotif.stamp(event) }
     ResultCard("Event ${event.id}", event.title, eventTime(event,area,compact=true), saved, onOpen, onSave,
-        stamp = { EventStamp(event,area) }, subtitleDescription = eventTime(event,area)) {
+        stamp = { EventStamp(event,area,motif) }, subtitleDescription = eventTime(event,area)) {
         if (event.status != "scheduled") Text(event.status.replaceFirstChar(Char::titlecase),
             color = colors.error, fontWeight = FontWeight.SemiBold)
         val where = listOf(event.venue,event.locality,event.price).filter(String::isNotBlank).distinct().joinToString(" · ")

@@ -91,6 +91,9 @@ object LocalCalendarPlatforms {
             val audiences=e["filters"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("event_audiences")?.takeIf(JsonElement::isJsonArray)?.asJsonArray?.take(8)?.mapNotNull {it.takeIf(JsonElement::isJsonObject)?.asJsonObject?.let {a->str(a,"name")}.takeUnless {it.isNullOrBlank()}}
             val description=(LocalDocumentWashing.text(str(e,"description_text").ifBlank {str(e,"description")},7000)+audiences?.takeIf {it.isNotEmpty()}?.joinToString(", ",prefix="\nAudience: ").orEmpty()).take(8000)
             val price=LocalDocumentWashing.text(str(e,"ticket_cost"),1000).ifBlank {if(str(e,"free")=="true")"Free"else ""}
+            val filters=e["filters"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject
+            val topics=LocalStructuredData.eventLabels(filters?.get("event_types"),filters?.get("event_topics"),e["tags"],e["keywords"])
+                .takeIf(String::isNotEmpty)?.let { LocalDiscoveryIdentity.evidence("event category",it,link,at,LocalEvidenceKind.CALENDAR) }
             e["event_instances"]?.takeIf(JsonElement::isJsonArray)?.asJsonArray?.take(100)?.forEach instances@{rawInstance->
                 val i=rawInstance.asJsonObject["event_instance"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return@instances
                 val allDay=str(i,"all_day")=="true";val startLiteral=str(i,"start");val endLiteral=str(i,"end")
@@ -100,7 +103,8 @@ object LocalCalendarPlatforms {
                 result+=LocalEvent("event:"+LocalDiscoveryIdentity.hash(identity),title,start,end,description,str(e,"location_name").ifBlank {str(e,"location")},address,city,point,urls=listOf(link),registrationUrl=LocalDiscoveryIdentity.url(str(e,"ticket_url"),url),price=price,
                     status=if(str(e,"status").contains("cancel",true))"cancelled"else "scheduled",online=str(e,"experience")=="virtual",sourceIds=listOf(identity),checkedAt=at,
                     modifiedAt=LocalEventTime(str(e,"updated_at").replace(' ','T'),area.zoneId).instant()?.toEpochMilli(),
-                    evidence=listOf(LocalDiscoveryIdentity.evidence("occurrence",start.value,link,at,LocalEvidenceKind.CALENDAR),LocalDiscoveryIdentity.evidence("description",description,link,at,LocalEvidenceKind.CALENDAR)))
+                    evidence=listOfNotNull(LocalDiscoveryIdentity.evidence("occurrence",start.value,link,at,LocalEvidenceKind.CALENDAR),
+                        LocalDiscoveryIdentity.evidence("description",description,link,at,LocalEvidenceKind.CALENDAR),topics))
             }
         }
         val next=root["page"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("next_page")?.takeIf(JsonElement::isJsonPrimitive)?.asString

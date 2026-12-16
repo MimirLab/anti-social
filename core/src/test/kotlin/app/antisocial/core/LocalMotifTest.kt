@@ -216,4 +216,94 @@ class LocalMotifTest {
         assertEquals(SPACE, LocalMotif.look(event).motif)
         assertEquals(BOOKS, LocalMotif.look(event.copy(title="Library story time")).motif)
     }
+
+    @Test fun seasonalWordsWorkInsideOrdinaryHeadlinesAndOutsideTheHolidayMonth() {
+        val start = LocalEventTime("2031-06-19",allDay=true)
+        val cases = mapOf(
+            "Santa’s express" to YULE, "CRAFTS W/ SANTA" to YULE,
+            "Brunch with Mr. & Mrs. Claus" to YULE, "Santa visits the fire station" to YULE,
+            "Meet Santa!" to YULE, "Seasonal #santapaws" to YULE, "Secret Santa swap" to YULE,
+            "Holiday bazaar" to YULE, "Santa 5K" to YULE, "St. Nick arrives" to YULE,
+            "#TRICKORTREAT2029" to HALLOWEEN, "Costume parade" to HALLOWEEN,
+            "City #TreeLighting" to YULE, "July fourth picnic" to FIREWORKS,
+            "Valentine's Jazz" to HEART, "Eggstravaganza" to EASTER,
+            "Friendsgiving" to HARVEST, "Turkey trot" to HARVEST,
+            "Shamrock shuffle" to CLOVER, "Snow day" to WINTER,
+            "#boardgamenight" to CARDS, "#starparty" to SPACE, "#foodtruck" to FOOD_TRUCK,
+            "Santa Fe Jazz Festival" to MUSIC, "Santa Monica beach" to BEACH,
+            "Santa Clara book club" to BOOKS, "Santa Cruz meets Santa" to YULE,
+            "Santana live" to PLAIN, "Santa Rosa" to PLAIN
+        )
+        for ((title,expected) in cases) {
+            val event = LocalEvent("fixture",title,start)
+            assertEquals(expected,LocalMotif.event(title),title)
+            assertEquals(expected,LocalMotif.stamp(event),title)
+            assertEquals(expected,LocalMotif.look(event).occasion,title)
+        }
+    }
+
+    @Test fun theActivityCannotHideAnOccasionOnAnotherField() {
+        val event = LocalEvent("fixture","Jazz concert",LocalEventTime("2032-12-14",allDay=true))
+        for ((text,season) in mapOf("Special guest Santa!" to YULE, "🎅" to YULE,
+            "Halloween costumes encouraged" to HALLOWEEN, "Bring your Valentine" to HEART,
+            "Join the fireworks!" to FIREWORKS,"Egg hunt at noon" to EASTER,
+            "Our harvest festival" to HARVEST, "St. Patrick’s Day" to CLOVER, "Winter weekend" to WINTER)) {
+            val entry=event.copy(description=text)
+            assertEquals(season,LocalMotif.stamp(entry),text)
+            assertEquals(LocalLook(MUSIC,occasion=season),LocalMotif.look(entry),text)
+        }
+        assertEquals(YULE,LocalMotif.stamp(event.copy(description="❄️🎅🎶")))
+        assertEquals(LocalLook(MUSIC,occasion=YULE),LocalMotif.look(event.copy(title="🎅🎸")))
+        assertEquals(LocalLook(MUSIC,occasion=YULE),LocalMotif.look(event.copy(title="Santa workshop",
+            evidence=listOf(LocalFieldEvidence("event type","MusicEvent","https://fixture.invalid",0L,LocalEvidenceKind.PUBLISHER)))))
+        assertEquals(LocalLook(BREAKFAST,occasion=YULE),LocalMotif.look(event.copy(title="Brunch w/ Santa")))
+        assertEquals(LocalLook(PHOTO,occasion=YULE),LocalMotif.look(event.copy(title="Photos with Santa")))
+        assertEquals(LocalLook(MUSIC,occasion=YULE),LocalMotif.look(event.copy(title="Winter jazz",description="Meet Santa")))
+        assertEquals(LocalLook(MUSIC,occasion=HALLOWEEN),LocalMotif.look(event.copy(title="Halloween concert",description="Christmas preview")))
+        assertEquals(LocalLook(MUSIC),LocalMotif.look(event.copy(venue="Santa's Place",address="86 Christmas Way",
+            description="Our site https://example.org/santa",organizer="Santa",urls=listOf("https://example.org/Christmas"))))
+        assertEquals(LocalLook(MUSIC),LocalMotif.look(event.copy(description="Catch the shuttle from Santa Fe")))
+        assertEquals(listOf(YULE),LocalMotif.look(place("bakery").copy(description="Christmas preorders")).extras)
+    }
+
+    @Test fun scopedEventTagsSurviveDifferentPublisherFormats() {
+        val at=java.time.Instant.parse("2030-01-04T00:00:00Z").toEpochMilli()
+        val area=LocalArea("fixture","Sampleton","Sampleton",LocalPoint(41.0,-100.0),10,"UTC")
+        val source="https://fixture.invalid/calendar"
+        val schema=LocalStructuredData.html("""<script type="application/ld+json">
+            [{"@type":["Event","MusicEvent"],"name":"Blue Hour","startDate":"2030-01-07",
+              "keywords":["Family","Santa"],"location":"Studio 4"},
+             {"@type":"Event","name":"Studio 4","startDate":"2030-01-08","location":"Studio 4",
+              "keywords":[{"@id":"https://fixture.invalid/santa"}]}]</script>""",source,at,area).events
+        assertEquals(PLAIN,LocalMotif.stamp(schema.single {it.title=="Studio 4"}))
+        val ical = """BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:sample-1
+            SUMMARY:Jazz night
+            DTSTART:20300108T100000Z
+            CATEGORIES:Family,Christmas
+            END:VEVENT
+            END:VCALENDAR""".replace("\n            ","\r\n")+"\r\n"
+        val tribe="""{"events":[{"title":"Jazz night","start_date":"2030-01-07 19:00:00",
+            "timezone":"UTC","url":"https://fixture.invalid/show","categories":[{"name":"Yule"}]}]}"""
+        val localist="""{"events":[{"event":{"id":7,"title":"Jazz night","filters":{"event_types":[{"name":"Santa"}]},
+            "event_instances":[{"event_instance":{"id":29,"start":"2030-01-07T19:00:00Z"}}]}}]}"""
+        val whale="""[{"id":56,"title":"Jazz night","date_iso":"2030-01-07T19:00:00Z","tags":["🎅"]}]"""
+        val linked="""{"data":[{"id":"test:24","name":{"en":"Jazz night"},"start_time":"2030-01-07T19:00:00Z",
+            "location":{"name":{"en":"Studio 4"},"position":{"coordinates":[-100,41]}},
+            "keywords":[{"name":{"en":"Santa"}}]}]}"""
+        for (entry in listOf(
+            schema.single {it.title=="Blue Hour"},
+            LocalCalendars.parse(ical,source,at,area).events.single(),
+            LocalStructuredData.tribe(tribe,source,at,area).events.single(),
+            LocalCalendarPlatforms.localist(localist,source,at,area).events.single(),
+            LocalOpportunityDocuments.livewhale(whale,source,at,area).events.single(),
+            LocalOpportunityDocuments.linkedEvents(linked,source,at,area).events.single()
+        )) {
+            assertEquals(source,entry.evidence.first {it.field=="event category"}.sourceUrl)
+            assertEquals(YULE,LocalMotif.stamp(entry))
+            assertEquals(LocalLook(MUSIC,occasion=YULE),LocalMotif.look(entry))
+        }
+    }
 }

@@ -97,7 +97,7 @@ android {
     namespace = "app.antisocial.android"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
-    defaultConfig { applicationId = "app.antisocial.android"; minSdk = 26; targetSdk = 36; versionCode = 244; versionName = "0.38.135"
+    defaultConfig { applicationId = "app.antisocial.android"; minSdk = 26; targetSdk = 36; versionCode = 245; versionName = "0.38.136"
         // Explicit engineering sampler; the ordinary tester and shipping
         // application's manifest/authority retain their normal configuration.
         testInstrumentationRunner=providers.gradleProperty("antisocialStartupTraceRunner").map {value->

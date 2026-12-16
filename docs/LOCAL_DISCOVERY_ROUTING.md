@@ -152,10 +152,18 @@ and bolo tie. A more specific cuisine takes precedence.
 
 For events, the activity in the headline takes priority over a host. Jazz at
 the aquarium gets a music note. An evening at the aquarium gets a fish.
-For an opaque show title, the reader can use the publisher's specific JSON-LD
-event type or a bounded sample of iCalendar categories from the same record.
-These fields retain source attribution. A Halloween 5K can combine a running
-shoe with a witch hat and bats. Dates alone never trigger holiday art.
+The date tile and the opened pass look for an activity and an occasion
+independently. A holiday tag arriving after the title can dress a jazz concert
+for Christmas while the robot keeps its music note. The small date sticker
+changes in place. The selector recognizes ordinary wording such as “brunch
+w/ Santa”, common joined hashtags and symbols. It skips familiar place names
+such as Santa Fe. Dates alone never trigger holiday art.
+
+The reader checks the headline, up to four event type or category fields and
+the first 512 characters of the description. It can use event-specific labels
+from JSON-LD, iCalendar, The Events Calendar, Localist, LiveWhale and Linked
+Events when the publisher supplies them. Labels retain source attribution.
+This step uses data already on the card and makes no requests.
 
 One word or emoji in the name, title or first 512 characters of the description
 can fill in a generic illustration. The selector doesn't use addresses, user

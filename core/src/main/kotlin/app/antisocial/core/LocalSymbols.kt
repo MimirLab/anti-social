@@ -41,8 +41,12 @@ internal object LocalSymbols {
     }
 
     fun holiday(text: String): LocalMotif? {
-        scan(text.take(256)) { if (it >= HALLOWEEN) return it }
-        return null
+        var fallback: LocalMotif? = null
+        scan(text.take(512)) {
+            if (it == WINTER) fallback = it
+            else if (it >= HALLOWEEN) return it
+        }
+        return fallback
     }
 
     internal inline fun scan(text: String, onSymbol: (LocalMotif) -> Unit) {

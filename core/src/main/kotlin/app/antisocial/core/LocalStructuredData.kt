@@ -25,6 +25,30 @@ object LocalStructuredData {
     private fun arr(value:JsonElement?):List<JsonElement> = when {value==null||value.isJsonNull->emptyList();value.isJsonArray->value.asJsonArray.take(128);else->listOf(value)}
     private fun reference(item:JsonElement)=if(item.isJsonObject)str(item.asJsonObject["@id"]).ifBlank {str(item.asJsonObject["url"])}else str(item)
     private fun text(value:JsonElement?,limit:Int=8000)=LocalDocumentWashing.text(str(value),limit)
+
+    /** Only labels attached to this event. Ignore opaque IDs, external
+     * references and page-level tags. Keep the same bounds as iCalendar. */
+    internal fun eventLabels(vararg fields: JsonElement?): String {
+        if (fields.all { it == null || it.isJsonNull }) return ""
+        val names = linkedSetOf<String>()
+        for (field in fields) {
+            for (entry in arr(field).take(8)) {
+                val label = if (entry.isJsonObject) {
+                    val record = entry.asJsonObject
+                    record["name"] ?: record["label"] ?: record["title"]
+                } else entry
+                val value = if (label?.isJsonObject == true) label.asJsonObject["en"] else label
+                if (value?.isJsonPrimitive != true || !value.asJsonPrimitive.isString) continue
+                val name = text(value, if (field?.isJsonPrimitive == true) 256 else 80)
+                // Calendar tags can consist entirely of a symbol. Reject
+                // numeric IDs without dropping the organizer's emoji.
+                if (name.isBlank() || "://" in name || name.all { it.isDigit() || it.isWhitespace() }) continue
+                names.add(name)
+                if (names.size >= 8) return names.joinToString(", ").take(256)
+            }
+        }
+        return names.joinToString(", ").take(256)
+    }
     private fun types(value:JsonObject)=arr(value["@type"]).map {str(it).substringAfterLast('/').substringAfterLast('#')}.toSet()
     private fun address(value:JsonElement?):Pair<String,String> {
         if(value==null)return "" to ""
@@ -160,7 +184,8 @@ object LocalStructuredData {
             val venueCountry=venueAddress?.get("addressCountry")?.let {if(it.isJsonObject)text(it.asJsonObject["name"],200)else text(it,200)}.orEmpty()
             val fields=mapOf("title" to title,"start" to start.value,"venue" to venueName,"address" to address,"locality" to locality,"country" to venueCountry,"region" to text(venueAddress?.get("addressRegion"),200),"price" to price,"status" to status,
                 "organizer" to organizerName,"description" to text(o["description"]),"age" to text(o["typicalAgeRange"],100),
-                "event type" to types(o).firstOrNull { it != "Event" && it in eventTypes }.orEmpty())
+                "event type" to types(o).filter { it != "Event" && it in eventTypes }.take(4).joinToString(", "),
+                "event category" to eventLabels(o["category"],o["genre"],o["keywords"]))
             val actualPoint=geo ?: matchedVenue?.point
             events+=LocalEvent("event:"+LocalDiscoveryIdentity.hash(sourceId),title,start,moment(o["endDate"],area?.zoneId),text(o["description"]),venueName,address,locality,actualPoint,
                 organizerName,LocalDiscoveryIdentity.url(str(organizerObj?.get("url")),url),links,LocalDiscoveryIdentity.url(str(offers?.get("url")),url),price,text(o["typicalAgeRange"],100),status,
@@ -237,6 +262,8 @@ object LocalStructuredData {
         val json=JsonParser.parseString(body).asJsonObject;val events=JsonArray()
         arr(json["events"]).filter(JsonElement::isJsonObject).take(100).forEach {value->
             val e=value.asJsonObject;val out=JsonObject();out.addProperty("@type","Event");out.add("name",e["title"]);out.add("description",e["description"])
+            out.addProperty("category",eventLabels(e["categories"]))
+            out.addProperty("keywords",eventLabels(e["tags"]))
             out.add("url",e["url"]);out.add("@id",e["url"])
             val allDay=str(e["all_day"]).equals("true",true)
             val zone=str(e["timezone"]).let {runCatching {ZoneId.of(it)}.getOrNull()}

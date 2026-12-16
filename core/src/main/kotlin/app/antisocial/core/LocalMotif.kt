@@ -43,7 +43,8 @@ enum class LocalMotif {
 
         private val camel = Regex("([a-z])([A-Z])")
         private fun words(text: String, limit: Int = 256): String {
-            val label = text.take(limit)
+            val raw = text.take(limit)
+            val label = if ('#' in raw) splitTags(raw) else raw
             if (label.isBlank()) return ""
             if (label.length <= 64 && label.all { it in 'a'..'z' }) return " $label "
             val spaced = if (camel.containsMatchIn(label)) label.replace(camel,"$1 $2") else label
@@ -68,7 +69,7 @@ enum class LocalMotif {
             group(GRILL, "bbq|barbecue|barbeque|grill|steak|steakhouse|steak house|chicken|wings|smokehouse"),
             group(SANDWICH, "sandwich|sandwiches|subs|deli|panini|bagel|bagels"),
             group(SALAD, "salad|salads|vegan|vegetarian|plant based"),
-            group(BREAKFAST, "breakfast|brunch|waffles|pancakes"),
+            group(BREAKFAST, "breakfast|brunch|waffles|pancake|pancakes"),
             group(DOUGHNUT, "donut|donuts|doughnut|doughnuts"),
             group(ICE_CREAM, "ice cream|gelato|icecream|frozen yogurt|gelateria"),
             group(BREAD, "baking oven|bakery|bread|pastry|boulangerie|bakeries"),
@@ -160,7 +161,7 @@ enum class LocalMotif {
             group(HIKE, "hike|hikes|hiking|trail|trails|nature walk|nature walks|walking tour|wildlife|nature reserve|ranger station|guided walk"),
             group(FLOWERS, "florist|flowers|flower|floral|bouquet|flower arranging"),
             group(PETS, "pet|pets|veterinary|veterinarian|animal|animals|dog|cat|dogs|cats|zoo|puppy|kittens|adoption day|horse riding"),
-            group(PHOTO, "photo|photos|camera|photography|photowalk|photographer|photographic laboratory"),
+            group(PHOTO, "photo|photos|pictures|portraits|photo booth|selfies|camera|photography|photowalk|photographer|photographic laboratory"),
             group(SCIENCE, "research|science|scientists|chemistry|biology|physics|stem|steam lab|laboratory|science fair|research institute"),
             group(MAKER, "maker|makerspace|hackerspace|maker faire|robotics|coding|programming|hackathon|3d printing|lego club|lego lab|lego challenge|code club|tech workshop"),
             group(FILM, "cinema|movie|movies|film|film screening|drive in movie|screening event|outdoor screening"),
@@ -224,14 +225,14 @@ enum class LocalMotif {
         }
 
         private val festival = Rules(
-            group(HALLOWEEN, "halloween|trick or treat|trunk or treat|haunted house|spooky|jack o lantern|pumpkin carving"),
-            group(YULE, "christmas|xmas|x mas|yuletide|yule|santa claus|with santa|santa photos|noel|tree lighting|holiday lights|holiday market|holiday parade|holiday concert|caroling|christmas carols"),
-            group(FIREWORKS, "fireworks|firework|new year s eve|new year s day|new years eve|new years day|new year celebration|lunar new year|nye|fourth of july|4th of july|july 4th|independence day"),
+            group(HALLOWEEN, "halloween|hallowe en|trick or treat|trick or treating|trunk or treat|haunted house|haunted trail|fright night|spooky|jack o lantern|pumpkin carving|costume parade"),
+            group(YULE, "christmas|xmas|x mas|yuletide|yule|santa|santas|santacon|santa claus|santa paws|santa fest|santa photos|photos with santa|secret santa|st nick|saint nick|kris kringle|mrs claus|father christmas|noel|tree lighting|holiday lights|holiday market|holiday bazaar|holiday parade|holiday concert|holiday craft fair|holiday party|festival of lights|winter wonderland|caroling|carolling|christmas carols|carols by candlelight"),
+            group(FIREWORKS, "fireworks|firework|new year s eve|new year s day|new years eve|new years day|new year celebration|new year countdown|lunar new year|chinese new year|nye|fourth of july|4th of july|july fourth|july 4|july 4th|independence day|firework show|fireworks show"),
             group(HEART, "valentine|valentines|galentine|galentines"),
-            group(CLOVER, "st patrick s day|saint patrick s day|st patricks day|st paddy s day|shamrock run"),
-            group(EASTER, "easter|egg hunt"),
-            group(HARVEST, "thanksgiving|harvest festival|pumpkin patch|fall festival|autumn festival"),
-            group(WINTER, "winter|snow|snowman|ice skating|ice rink|ski resort|snowflake")
+            group(CLOVER, "st patrick s day|saint patrick s day|st patricks day|st paddy s day|st paddys day|shamrock run|shamrock shuffle"),
+            group(EASTER, "easter|egg hunt|egg hunts|eggstravaganza|bunny hop|easter bunny"),
+            group(HARVEST, "thanksgiving|friendsgiving|turkey trot|harvest festival|pumpkin patch|fall festival|fall fest|autumn festival|corn maze"),
+            group(WINTER, "winter|snow|snowy|snowman|snow day|ice skating|ice rink|ski resort|snowflake|snowflakes")
         )
         private val occasion = Rules(
             group(VOLUNTEER, "volunteer|volunteers|volunteering|clean up|cleanup|service day|food drive|blood drive|toy drive|fundraiser|fundraising|benefit gala|charity|donation drive"),
@@ -252,10 +253,44 @@ enum class LocalMotif {
 
         // Recognize the actual subject ahead of generic words ("night", "class")
         // or hosts ("trivia at the brewery"). Never use the current date or area.
-        private fun seasonal(s:String):LocalMotif? = when (s) {
-            " santa " -> YULE
+        // Unpack joined hashtags using only whole phrases we already recognize.
+        // This keeps #TrickOrTreat and #trickortreat2028 on the same path without
+        // substring matches inside people's names. Build the index on first use.
+        private val tagWords by lazy {
+            buildMap {
+                for (rules in listOf(festival, activity, dish, occasion, catering, premises)) {
+                    for ((_, labels) in rules.groups) for (padded in labels) {
+                        val label = padded.trim()
+                        putIfAbsent(label.replace(" ", ""), label)
+                    }
+                }
+            }
+        }
+        private val tagPattern = Regex("""#([A-Za-z0-9]+)""")
+        private val yearSuffix = Regex("20[0-9]{2}$")
+        private val tagEndings = setOf("day","night","week","weekend","tour","show","fair","time","meetup")
+        private fun unpack(tag: String): String {
+            val key = tag.lowercase()
+            tagWords[key]?.let { return it }
+            // Allow just one split. Both halves must be known, e.g. boardgame + night.
+            if (key.length in 5..40) for (cut in key.length-2 downTo 3) {
+                val first = tagWords[key.substring(0,cut)] ?: continue
+                val rest = key.substring(cut)
+                val last = tagWords[rest] ?: rest.takeIf(tagEndings::contains) ?: continue
+                return "$first $last"
+            }
+            return tag
+        }
+        private fun splitTags(text: String) = tagPattern.replace(text) { match ->
+            " " + unpack(match.groupValues[1].replace(yearSuffix, "")) + " "
+        }
+
+        // Santa can be the subject or part of a place name. Mask only the
+        // geographic phrase so a second, genuine Santa mention still counts.
+        private val santaPlaces = Regex("""\bsanta (?:cruz|fe|ana|rosa|clara|monica|barbara|maria|paula|catalina|clarita|ynez|margarita|lucia|teresa|isabel|susana|elena)\b""")
+        private fun seasonal(s: String): LocalMotif? = when (s) {
             " new year ", " new years " -> FIREWORKS
-            else -> festival(s)
+            else -> festival(if (" santa " in s) s.replace(santaPlaces, " ") else s)
         }
 
         private fun subject(s: String): LocalMotif? {
@@ -282,46 +317,75 @@ enum class LocalMotif {
             return subject(text)
         }
 
-        fun event(title: String): LocalMotif {
-            val s = words(title)
-            (seasonal(s) ?: LocalSymbols.holiday(title))?.let { return it }
-            activityTitle(s)?.let { return it }
-            var fallback = PLAIN
-            LocalSymbols.scan(title.take(256)) {
-                if (it != FESTIVAL) return it
-                fallback = it
+        fun event(title: String): LocalMotif = eventLook(title, "", emptyList()).occasion
+
+        // The result tile and open pass make the same primary choice. Only
+        // the open pass needs to find and position the extra stickers.
+        fun stamp(event: LocalEvent): LocalMotif =
+            eventLook(event.title, event.description, event.evidence).occasion
+
+        fun look(event: LocalEvent): LocalLook =
+            decorate(eventLook(event.title, event.description, event.evidence),
+                event.title, event.description, details = true, isPlace = false)
+
+        private fun holiday(raw: String, text: String): LocalMotif? {
+            val declared = seasonal(text)
+            if (declared != null && declared != WINTER) return declared
+            return LocalSymbols.holiday(raw) ?: declared
+        }
+
+        private fun symbol(raw: String): LocalMotif? {
+            var fallback: LocalMotif? = null
+            LocalSymbols.scan(raw) {
+                if (it == FESTIVAL) fallback = it
+                else if (it < HALLOWEEN) return it
             }
             return fallback
         }
 
-        fun look(event: LocalEvent): LocalLook =
-            decorate(eventLook(event), event.title, event.description, details = true, isPlace = false)
-
-        private fun eventLook(event: LocalEvent): LocalLook {
-            val text = words(event.title)
-            val holiday = seasonal(text) ?: LocalSymbols.holiday(event.title)
-            val theme = activityTitle(text)
-            if (holiday != null) {
-                // A holiday concert can carry a note under string lights. Keep the
-                // familiar holiday picture for a plain parade or celebration.
-                return when (theme) {
-                    MUSIC, STAGE, FILM, RUN, BIKE, BOOKS, ART, TRIVIA, GAMES, COMEDY, YOGA ->
-                        LocalLook(requireNotNull(theme), occasion = holiday)
-                    else -> LocalLook(holiday)
+        private fun eventLook(title: String, description: String, evidence: List<LocalFieldEvidence>): LocalLook {
+            val headline = snippet(title, 400)
+            val text = words(headline, 400)
+            var season = holiday(headline, text)
+            var topic = activityTitle(text)
+            // Activity and occasion are independent. A MusicEvent can still
+            // be a Christmas concert, even if only the description says so.
+            fun genericTopic() = topic == null || topic == KIDS || topic == SCHOOL || topic == FESTIVAL
+            fun consider(raw: String, category: Boolean = false) {
+                if (raw.isBlank()) return
+                val normalized = words(raw, 512)
+                if (season == null || season == WINTER) holiday(raw, normalized)?.let { season = it }
+                if (topic == null || (category && genericTopic())) {
+                    val candidate = activityTitle(normalized) ?: symbol(raw)
+                    if (candidate != null) topic = candidate
                 }
             }
-            if (theme != null) return LocalLook(theme)
-            // An explicit category beats incidental details in the announcement.
-            for (item in event.evidence.asSequence().take(96)) {
-                if (item.field == "event category" || item.field == "event type") {
-                    val fallback = LocalMotif.event(item.value)
-                    if (fallback != PLAIN) return LocalLook(fallback)
-                }
+            var labels = 0
+            for (index in 0 until minOf(96, evidence.size)) {
+                if (!genericTopic() && season != null && season != WINTER) break
+                val field = evidence[index]
+                if (field.field != "event category" && field.field != "event type") continue
+                consider(snippet(field.value, 256), category = true)
+                if (++labels == 4) break
             }
-            return LocalLook(PLAIN)
+            val icon = if (topic == null) symbol(headline) else null
+            if (icon != FESTIVAL && topic == null) topic = icon
+            if (topic == null || season == null || season == WINTER) consider(snippet(description, 512))
+            val theme = topic ?: icon
+            val festive = season ?: return LocalLook(theme ?: PLAIN)
+            // A specific activity stays on the tray. Generic words like
+            // "party" and "workshop" leave the holiday prop in place.
+            return when (theme) {
+                null, PLAIN, FESTIVAL, SCHOOL, KIDS, COMMUNITY, DINING, MARKET, WORK, PLANT -> LocalLook(festive)
+                else -> LocalLook(theme, hat = null, occasion = festive)
+            }
         }
 
         private val links = Regex("""(?i)(?:https?://|www\.)\S+""")
+        private fun snippet(text: String, limit: Int): String {
+            val sample = text.take(limit)
+            return if ("//" in sample || sample.contains("www.", ignoreCase = true)) sample.replace(links, " ") else sample
+        }
         private val nearby = terms("next door|nearby|across from|around the corner|next to")
 
         // Additional clues only dress the card. They never become tags, search
@@ -331,10 +395,8 @@ enum class LocalMotif {
         ): LocalLook {
             val generic = base.motif == PLAIN || base.motif == SHOP || base.motif == DINING
             if (!details && !generic) return base
-            val title = headline.take(256)
-            val body = description.take(512).let {
-                if ("//" in it || "www." in it) it.replace(links, " ") else it
-            }
+            val title = snippet(headline, if (isPlace) 256 else 400)
+            val body = snippet(description, 512)
             var look = base
             var confetti = false
             var first: LocalMotif? = null
@@ -360,10 +422,8 @@ enum class LocalMotif {
                 if (second != null || (!details && look.motif != base.motif)) return
                 val s = words(raw, limit = 512)
                 if (!isTitle && s.matchesAny(nearby)) return
-                if (!isTitle && generic) {
-                    val hint = if (isPlace) dish(s) ?: activity(s) ?: premises(s) else seasonal(s) ?: activityTitle(s)
-                    hint?.let(::note)
-                }
+                if (isPlace && !isTitle && generic) (dish(s) ?: activity(s) ?: premises(s))?.let(::note)
+                if (isPlace && details && !isTitle) seasonal(s)?.let(::note)
                 // Avoid generic hosts and amenities as extra props. A single
                 // recognizable word is enough, even when it follows a hashtag.
                 if (!details && look.motif != DINING) return

@@ -382,6 +382,51 @@ class LocalDiscoveryTest {
         }
     }
 
+    @Test fun seasonalEventsShowTheirDateAndThemeAsDetailsArrive() {
+        fun entry(day: Int, title: String) = LocalEvent("fixture-theme-$day",title,
+            LocalEventTime("2032-12-$day",allDay=true),venue="Studio Nine")
+        val show = mutableStateOf(entry(20,"Jazz on the plaza"))
+        val open = mutableStateOf(false)
+        ui.runOnIdle {
+            ui.activity.setContent {
+                ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    if (open.value) {
+                        EventDetails(show.value,null,saved=false,onDismiss={open.value=false},onSave={},onRead={},onImage={_,_->})
+                    } else {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                            Column(Modifier.systemBarsPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                EventCard(show.value,null,false,onOpen={open.value=true},onSave={})
+                                EventCard(entry(21,"Santa’s story hour"),null,false,onOpen={},onSave={})
+                                EventCard(entry(22,"Brunch w/ Santa"),null,false,onOpen={},onSave={})
+                                EventCard(entry(23,"Santa Cruz jazz festival"),null,false,onOpen={},onSave={})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val card = ui.onNodeWithTag("Event fixture-theme-20")
+        val title = ui.onNodeWithText("Jazz on the plaza",useUnmergedTree=true)
+        title.assertIsDisplayed()
+        val position = title.getUnclippedBoundsInRoot()
+        val original = card.captureToImage().asAndroidBitmap()
+        ui.runOnIdle {
+            show.value = show.value.copy(evidence=listOf(LocalFieldEvidence("event category","Santa",
+                "https://fixture.invalid/calendar",1L,LocalEvidenceKind.CALENDAR)))
+        }
+        val updated = card.captureToImage().asAndroidBitmap()
+        assertEquals(position,title.getUnclippedBoundsInRoot())
+        assertEquals(original.width,updated.width)
+        assertEquals(original.height,updated.height)
+        assertFalse("A late category should update the illustrated date",original.sameAs(updated))
+        evidence("seasonal-deck")
+        card.performClick()
+        ui.onNodeWithText("Jazz on the plaza").assertIsDisplayed()
+        ui.waitForIdle()
+        android.os.SystemClock.sleep(450)
+        evidence("seasonal-pass")
+    }
+
     @Test fun outingScenesSettleAfterOneBowAndKeepEventDates() = lineup(false)
     @Test fun mixedOutingsKeepTheirDateAndSettleWithTheRobot() = lineup(true)
 
