@@ -212,7 +212,10 @@ class FeedMemoryTest {
         ui.runOnUiThread {ui.activity.setContent {ReaderTheme(false) {
             ChronologicalFeed(vm,rows,listOf(account),emptySet(),personFeed,"Following","All platforms",grouped=true,onAdd={},hasOlder=true)
         }}}
-        ui.waitUntil(10_000){ui.onAllNodesWithTag("Feed window limit").fetchSemanticsNodes().isNotEmpty()}
+        // The remembered row is below the boundary when everything was
+        // already read. Let restoration finish, then visit the actual card.
+        waitForRestoredAnchor(personFeed,rows.single())
+        ui.onNodeWithTag("Combined feed").performScrollToNode(hasTestTag("Feed window limit"))
         ui.onNodeWithTag("Feed window limit").assertIsDisplayed()
         ui.onNodeWithText("Caught up").assertDoesNotExist()
         evidence("bounded-batch")
