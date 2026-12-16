@@ -68,7 +68,14 @@ data class PlaceSearch(val original:String,val terms:List<PlaceTerm>) {
                     contains(category,SearchText.words(cuisine))||(term.words!=SearchText.words(cuisine)&&contains(full,term.words))||aliases.any {it.contains(" ")&&(" $full ").contains(" $it ")}||
                         (contains(category,listOf("restaurant"))&&contains(details,SearchText.words(cuisine)))
                 }else aliases.any {(" $category ").contains(" $it ")||(" $full ").contains(" $it ")}
-            }
+            } || (contains(category,term.words) && (
+                // Spelling correction is an additional way to find a venue. A
+                // literal published category must survive it ("lounge" vs
+                // "lounger"). Never use an arbitrary keyword or a street here.
+                contains(SearchText.normalized(business.category),term.words) ||
+                business.evidence.any {e->e.field=="also listed as" &&
+                    e.value.split(" · ").any {contains(SearchText.normalized(it),term.words)}}
+            ))
         }
         fun match(term:PlaceTerm):Boolean {
             if(inRecord(term))return true

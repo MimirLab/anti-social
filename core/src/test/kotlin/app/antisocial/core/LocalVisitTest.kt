@@ -98,6 +98,18 @@ class LocalVisitTest {
             "https://www.opentable.com/search","https://booking.test/%7Bdate%7D","https://x.com/example",
             "https://booking.test/table?action=delete","https://booking.test/table?reservationId=17"))assertNull(LocalVisit.booking(t,site),t)
     }
+    @Test fun fuzzyConceptsCannotEraseALiteralCategoryOrItsExclusion() {
+        val data="""{"features":[{"geometry":{"coordinates":[20,10]},"properties":{"id":"sample","names":{"primary":"Harbour Hall"},"categories":{"primary":"cocktail_bar","alternate":["lounge","shared_office_space","print_media"]},"confidence":0.9}}]}"""
+        val place=LocalStructuredData.overture(data,"https://example.org/places",101).businesses.single()
+        for (label in listOf("lounge","shared office space","print media")) {
+            assertTrue(LocalBusinessRouting.matches(label,place),label)
+            assertFalse(LocalBusinessRouting.matches("bar -"+label.substringBefore(' '),place),label)
+        }
+        assertTrue(LocalBusinessRouting.matches("lounge",venue.copy(category="lounge")))
+        assertFalse(LocalBusinessRouting.matches("lounge",venue.copy(address="21 Lounge Lane")))
+        assertFalse(LocalBusinessRouting.matches("\"lounger\"",place))
+    }
+
     @Test fun secondaryCategoriesReachTheSearchFilterOnASocialOnlyPlace() {
         val data="""{"features":[{"geometry":{"coordinates":[20,10]},"properties":{"id":"sample","names":{"primary":"Spruce Kitchen"},"categories":{"primary":"restaurant","alternate":["bakery","bakery","cafe"]},"websites":[],"socials":["https://www.instagram.com/spruce_sample/"],"confidence":0.9}}]}"""
         val place=LocalStructuredData.overture(data,"https://example.org/places",101).businesses.single()
