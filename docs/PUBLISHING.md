@@ -19,6 +19,10 @@ current published APK; Android performs the installation after user approval.
 The fixed asset name must be present on every release. Drafts and prereleases
 are excluded from GitHub's Latest mechanism.
 
+For [Obtainium setup](READER_GUIDE.md#updates-with-obtainium), use the repository
+as the GitHub source. Its [GitHub adapter](https://github.com/ImranR98/Obtainium/blob/main/lib/app_sources/github.dart)
+can read the releases list independently of the Latest redirect. Check both.
+
 ## Release procedure
 
 Personal reproduction details stay private. Release notes, documentation, test
@@ -32,14 +36,31 @@ location when used as their reproduction example.
 
 1. Build, test and package the app using the existing external build root. Keep
    the application ID and signing key compatible with previous installed builds.
-2. Commit and tag the matching source. Upload the versioned APK and full
-   corresponding source ZIP to its GitHub release. Use a draft until ready.
+2. Commit and push the matching version tag. Have the previous stable tag
+   available locally for the version code comparison. Upload the versioned
+   APK and full corresponding source ZIP to a draft targeting that commit.
+   A source push alone cannot update installed copies.
 3. Run `python3 scripts/publish_release.py vVERSION` with GitHub CLI authenticated
-   and available on PATH (or set `GH_CLI`). The helper verifies local APK bytes
-   against the versioned release asset, requires matching corresponding source,
-   uploads the fixed-name alias, verifies its digest, updates `SHA256SUMS`, then
-   publishes and marks the release Latest. `--dry-run` only inspects the plan.
-4. Verify the permanent URL anonymously before reporting publication complete.
+   and available on PATH (or set `GH_CLI`). Run `--dry-run` first. The helper
+   verifies both uploaded files against the local archives, the signer, package,
+   tag revision and increasing Android version code. It adds the fixed APK and
+   checksums, promotes the release, then checks delivery. Use Python 3.11 or
+   later, Git, curl and Android Build Tools. Set `ANDROID_HOME` for a custom SDK.
+4. Check that the helper completed the **public verification**. A nonzero
+   exit after promotion can mean that the release is already public. Inspect
+   the error and rerun `python3 scripts/verify_release.py --tag vVERSION` from
+   the matching checkout. This read-only command also checks the first stable
+   APK in the GitHub releases list, the public checksums and the permanent
+   redirect. It downloads the APK twice, once through the browser link and
+   once through the asset API used by Obtainium. Both downloads must match
+   the signed build byte for byte. Only metadata can fall back to authenticated
+   access on an anonymous API quota error. All downloads are anonymous.
+5. Push the corresponding changes to main and inspect the
+   [Android update check](https://github.com/MimirLab/anti-social/actions/workflows/android-update.yml).
+   It runs on stable publication and pushes affecting the app, core, native
+   sources or release tooling. On main it also compares shipping sources with
+   the tag. If main went first, rerun the check on main after publishing.
+   The check is read-only and never signs a build or publishes a release.
 
 Before packaging, inspect `META-INF/version-control-info.textproto` inside the
 release APK and require its revision to match the clean source commit being
@@ -210,7 +231,7 @@ API 28. No user-facing feature requires these engineering tools or arguments.
 
 
 The helper defaults to `MimirLab/anti-social` and the existing external artifact
-directory. `--apk` can select another locally packaged APK. `GH_CONFIG_DIR` is
+directory. `--apk` and `--source` can select local archives. `GH_CONFIG_DIR` is
 inherited; credentials are never embedded in the source or release assets.
 The ordinary package script retains its versioned artifact names for recovery
 and source correspondence. Published versioned assets and source tags stay intact.

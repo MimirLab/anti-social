@@ -78,6 +78,7 @@ anti social uses Darwin’s rebuilt and expanded routing system. The project pre
 
 <p align="center">
   <a href="https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk"><strong>Download the Android APK</strong></a><br>
+  <a href="docs/READER_GUIDE.md#updates-with-obtainium">Get updates with Obtainium</a> ·
   <a href="https://github.com/MimirLab/anti-social/releases">All releases, source and checksums</a><br>
   <sub>Install updates over your existing copy to keep your local data.</sub>
 </p>

@@ -1,5 +1,20 @@
 # Reading with anti social
 
+## Updates with Obtainium
+
+In [Obtainium](https://github.com/ImranR98/Obtainium), choose **Add App** and paste
+`https://github.com/MimirLab/anti-social` as the GitHub source. If you already
+track anti social, check the source in the existing entry and refresh it.
+
+Use the APK filename filter `^anti-social\.apk$` to select one download automatically.
+The fixed and versioned APKs contain the same signed build. The filter keeps the
+filename consistent as version numbers change. Leave prereleases off for stable updates.
+
+Obtainium follows published releases. A change on the main branch can appear
+before the Android update. For a browser bookmark, use the
+[permanent Android download](https://github.com/MimirLab/anti-social/releases/latest/download/anti-social.apk).
+Install over your current copy to keep local settings, subscriptions and saves.
+
 ## Start reading
 
 Choose the social sites you want in Settings, then add public accounts or ordinary

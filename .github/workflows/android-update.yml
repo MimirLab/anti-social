@@ -1,0 +1,58 @@
+name: Android update
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/src/main/**'
+      - 'core/src/main/**'
+      - 'native/**'
+      - 'app/build.gradle.kts'
+      - 'core/build.gradle.kts'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'scripts/prepare_*.py'
+      - 'scripts/compile_filters.py'
+      - 'scripts/fetch_c2pa.py'
+      - 'scripts/build_public_read.py'
+      - 'scripts/sign_ai_catalog.py'
+      - 'scripts/*release*.py'
+      - '.github/workflows/android-update.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  obtainium:
+    if: github.repository == 'MimirLab/anti-social' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            app/build.gradle.kts
+          sparse-checkout-cone-mode: false
+      - name: Exercise publication checks
+        run: python3 scripts/test_verify_release.py
+      - name: Verify Obtainium listing and download the signed APK anonymously
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python3 scripts/verify_release.py --tag "$RELEASE_TAG"
+      - name: Check that the published tag contains the app on main
+        if: github.event_name != 'release'
+        run: |
+          tag=$(PYTHONPATH=scripts python3 -c "import verify_release as v; print(v.version(v.Path(v.CONFIG).read_text())[0])")
+          git fetch --no-tags --depth=1 --filter=blob:none origin "refs/tags/$tag"
+          git diff --quiet FETCH_HEAD HEAD -- app/src/main core/src/main native \
+            app/build.gradle.kts core/build.gradle.kts '*.gradle.kts' gradle.properties \
+            'scripts/prepare_*.py' scripts/compile_filters.py scripts/fetch_c2pa.py \
+            scripts/build_public_read.py scripts/sign_ai_catalog.py || {
+            echo "::error::Android sources differ from $tag. Publish a new tested release."
+            exit 1
+          }
