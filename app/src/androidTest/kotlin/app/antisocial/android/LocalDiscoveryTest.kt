@@ -856,8 +856,9 @@ class LocalDiscoveryTest {
         ui.onNodeWithContentDescription("Try X account").performScrollTo().performClick()
         ui.waitUntil(5000){model.screen.value.target==target}
         // On a short landscape display the profile fills the initial viewport.
-        // Scroll the reader to the actual post before checking its text.
-        val updates = hasScrollAction() and hasAnyDescendant(hasText("Social updates"))
+        // Find the list by its own actions. Its heading leaves the composition as we scroll.
+        val updates = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
         ui.onNode(updates).performScrollToNode(hasText(notice.body,substring=true))
         ui.onNodeWithText(notice.body,substring=true).performScrollTo().assertIsDisplayed()
         assertEquals(active,repo.prefs.activePlatform);assertEquals(selected,repo.prefs.selected)
