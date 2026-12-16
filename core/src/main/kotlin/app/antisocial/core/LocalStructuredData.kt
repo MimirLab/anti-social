@@ -246,11 +246,14 @@ object LocalStructuredData {
             val firstParty=LocalBusinessOwnership.firstParty(ownerBusiness.name,url,siteNames)
             val emails=page.select("a[href^=mailto:]").take(16).mapNotNull {LocalBusinessContact.email(it.attr("href"))}.distinct().take(8)
             val declared=offered
-            if(declared.isNotEmpty()||emails.isNotEmpty()) {
+            val pictures=LocalBusinessPhotos.collect(page,url,ownerBusiness,places,firstParty,
+                records.filter {it.has("image")&&types(it).any(businesses::contains)&&types(it).none(eventTypes::contains)})
+            if(declared.isNotEmpty()||emails.isNotEmpty()||pictures!=null) {
                 places.removeAll {it.id==ownerBusiness.id}
                 val publisher=site?.get("publisher")?.let(::resolve)?.let {text(it["name"],300)}.orEmpty().ifBlank {siteNames.firstOrNull().orEmpty()}.ifBlank {url.toHttpUrlOrNull()?.host.orEmpty()}
                 val related=if(firstParty||declared.isEmpty())emptyList()else listOf(LocalRelatedEntity(publisher,"source publisher",declared,url))
-                places+=ownerBusiness.copy(socials=(ownerBusiness.socials+if(firstParty)declared else emptyList()).distinct().take(24),emails=(ownerBusiness.emails.orEmpty()+if(firstParty)emails else emptyList()).distinct().take(8).takeIf {it.isNotEmpty()},checkedAt=at,
+                places+=ownerBusiness.copy(websitePhotos=LocalBusinessPhotos.merge(ownerBusiness.websitePhotos,pictures),
+                    socials=(ownerBusiness.socials+if(firstParty)declared else emptyList()).distinct().take(24),emails=(ownerBusiness.emails.orEmpty()+if(firstParty)emails else emptyList()).distinct().take(8).takeIf {it.isNotEmpty()},checkedAt=at,
                     related=(ownerBusiness.related.orEmpty()+related).distinct().take(16).takeIf {it.isNotEmpty()},
                     evidence=LocalDiscoveryMerge.business(ownerBusiness,ownerBusiness.copy(evidence=listOfNotNull(declared.takeIf {it.isNotEmpty()}?.let {LocalDiscoveryIdentity.evidence(if(firstParty)"business accounts"else "source publisher accounts",it.joinToString(" · "),url,at,if(firstParty)LocalEvidenceKind.PUBLISHER else LocalEvidenceKind.DIRECTORY)},emails.takeIf {firstParty&&it.isNotEmpty()}?.let {LocalDiscoveryIdentity.evidence("emails",it.joinToString(" · "),url,at,LocalEvidenceKind.PUBLISHER)}))).evidence)
             }

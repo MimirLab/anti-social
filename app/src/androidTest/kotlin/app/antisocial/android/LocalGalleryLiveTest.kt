@@ -41,14 +41,19 @@ class LocalGalleryLiveTest {
             File(dir,"$name.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
             bitmap.recycle()
         }
+        val siteOnly=args.getString("antisocialGalleryWebsiteOnly")=="true"
+        if(siteOnly)trace("Yelp detail reader disabled for website fallback test")
         val watched=object:LocalDiscoveryBackend by backend {
+            override val yelpAvailable get()=!siteOnly&&backend.yelpAvailable
             override suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness):List<LocalWebHit> {
                 trace("index "+owner.name)
                 return try {backend.yelpLinks(area,owner).also {trace("leads "+it.map {hit->hit.url.substringBefore('?')}.distinct().take(5))}}
                 catch(e:Exception){trace("index "+e.javaClass.simpleName+" "+e.message);throw e}
             }
             override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
-                if(!LocalYelpRoutes.handles(source.url))return backend.read(source,query,business)
+                if(!LocalYelpRoutes.handles(source.url))return backend.read(source,query,business).also {data->
+                    if(data.businesses.any {!it.websitePhotos.isNullOrEmpty()})trace("website photos "+data.businesses.sumOf {it.websitePhotos.orEmpty().size})
+                }
                 trace("read "+source.url)
                 return try {backend.read(source,query,business).also {trace("photos "+it.businesses.sumOf {b->b.yelp?.photos.orEmpty().size})}}
                 catch(e:Exception){trace(e.javaClass.simpleName+" "+(e as? SourceFailure)?.httpStatus+" "+e.message);throw e}
@@ -77,25 +82,31 @@ class LocalGalleryLiveTest {
             try {
                 ui.waitUntil(34000){exists("Business photos")}
             } finally {
-                trace("published "+controller.state.value.businesses.firstOrNull {it.id==owner.id}?.yelp?.photos?.size)
+                val row=controller.state.value.businesses.firstOrNull {it.id==owner.id}
+                trace("published "+row?.yelp?.photos.orEmpty().size+" directory, "+row?.websitePhotos.orEmpty().size+" website")
                 ui.waitForIdle()
                 android.os.SystemClock.sleep(300)
                 screen("details")
             }
             ui.onNodeWithTag("Business photos").assertTextContains("Photos").performScrollTo().performClick()
             try {
-                ui.waitUntil(6000){exists("Yelp photo 0")}
-                ui.onNodeWithTag("Yelp photo 0").assertExists()
+                ui.waitUntil(6000){exists("Business photo 0")}
+                ui.onNodeWithTag("Business photo 0").assertExists()
                 trace("grid")
-                val picture=hasAnyAncestor(hasTestTag("Yelp photo 0")) and hasContentDescription("",substring=true) and
+                val picture=hasAnyAncestor(hasTestTag("Business photo 0")) and hasContentDescription("",substring=true) and
                     !hasContentDescription("Retry image")
                 ui.waitUntil(22000){ui.onAllNodes(picture,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
             } finally {screen("lookup")}
             android.os.SystemClock.sleep(450)
             screen("grid")
-            ui.onNodeWithTag("Yelp photo 0").performClick()
-            ui.waitUntil(25000){ui.onAllNodes(hasContentDescription("Yelp",substring=true),useUnmergedTree=true)
-                .fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("Business photo 0").performClick()
+            ui.waitUntil(25000){
+                val row=controller.state.value.businesses.firstOrNull {it.id==owner.id} ?: return@waitUntil false
+                LocalBusinessPhotos.visible(row,repo.prefs.originalFallback).map(LocalBusinessPhotos::attribution).distinct().any {
+                    it.isNotBlank()&&ui.onAllNodes(hasContentDescription(it,substring=true),useUnmergedTree=true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
             android.os.SystemClock.sleep(450)
             screen("image")
             trace("decoded")

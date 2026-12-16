@@ -50,12 +50,14 @@ internal class LocalMenuReader(private val repo:Repository) {
         // Require actual location-scoped menu records before accepting it;
         // article login heuristics must not discard already public dishes.
         val typed=LocalStructuredData.html(payload.text,payload.finalUrl,at,query.area,b)
-        val catalogue=LocalMenuRouting.discover(payload.text,payload.finalUrl,b,typed.businesses,at,linked=true,branchProof=source.menuBranch==true,area=query.area)
+        val publisher=typed.businesses.firstOrNull {it.id==b.id}?.websitePhotos
+        val candidate=if(publisher==null)b else b.copy(websitePhotos=publisher)
+        val catalogue=LocalMenuRouting.discover(payload.text,payload.finalUrl,candidate,typed.businesses,at,linked=true,branchProof=source.menuBranch==true,area=query.area)
         if(catalogue.businesses.any {owner->owner.menus.orEmpty().any {it.checkedAt==at&&it.items.isNotEmpty()}})return catalogue
         val data=LocalDocumentWashing.extract(payload,at,query.area,b,menuSource=true,menuBranch=source.menuBranch==true)
         val ours=data.businesses.filter {LocalDiscoveryMerge.sameBusiness(b,it)}.map {it.copy(menus=it.menus.orEmpty().filter {m->m.checkedAt==at&&m.sourceUrl==payload.finalUrl}.takeIf {m->m.isNotEmpty()})}
         val onward=data.sources.filter {it.kind==LocalSourceKind.MENU&&it.url!=source.url&&it.url!=payload.finalUrl}
-        if(ours.none {it.menus.orEmpty().isNotEmpty()}&&onward.isEmpty())throw SourceFailure(HealthStatus.EMPTY,"No readable menu for this location was supplied")
+        if(ours.none {it.menus.orEmpty().isNotEmpty()||it.websitePhotos.orEmpty().isNotEmpty()&&it.websitePhotos!=b.websitePhotos}&&onward.isEmpty())throw SourceFailure(HealthStatus.EMPTY,"No readable menu for this location was supplied")
         return data.copy(businesses=ours,sources=onward)
     }
     private suspend fun pdf(source:LocalPublisherSource,b:LocalBusiness,url:String):LocalExtraction {

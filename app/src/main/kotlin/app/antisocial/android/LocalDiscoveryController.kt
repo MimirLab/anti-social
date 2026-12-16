@@ -355,7 +355,8 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     val routes=(known+if(known.isEmpty())owner.websites.filterNot {LocalBusinessOwnership.directoryLink(owner,it)}.take(1).map {LocalPublisherSource(it,businessId=owner.id,label=owner.name)}else emptyList())
                     val source=routes.filter {it.url !in visited}.sortedBy {LocalMenuRouting.priority(it,owner)}.firstOrNull {candidate->
                         val history=store.cache(LocalBusinessEnrichment.key(candidate))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
-                        force||history==null||history.nextAt<=System.currentTimeMillis()
+                        force||history==null||history.nextAt<=System.currentTimeMillis()||
+                            (history.needsPhotoCheck()&&owner.websitePhotos.isNullOrEmpty()&&candidate.url in owner.websites)
                     } ?: return@withContext
                     visited+=source.url
                     val old=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
@@ -512,25 +513,36 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
 
     fun stopAccounts(){accountRequest?.cancel();accountRequest=null}
 
-    // For a shop outside the first-pass website budget, use its listed site
-    // once the current search settles. Restaurant menu discovery already reads
-    // that page when there is no dedicated menu. Never probe a guessed URL.
+    // Give first-pass work a head start, then prioritize one listed website
+    // for the open card. Reuse a queued site or a restaurant's home-page
+    // menu read. A known social account alone cannot supply the site's pictures.
     private suspend fun selectedWebsite(id:String,area:LocalArea,current:()->Boolean) {
-        state.first {!it.loading&&!it.enriching}
+        withTimeoutOrNull(1200){state.first {!it.loading&&!it.enriching}}
+        if(!current())return
+        if(store.business(id)?.websites.isNullOrEmpty()&&(state.value.loading||state.value.enriching)) {
+            withTimeoutOrNull(8000) {store.revision.first {!store.business(id)?.websites.isNullOrEmpty()}}
+        }
         if(!current())return
         val owner=store.business(id)?.let(LocalBusinessOwnership::repairLegacy) ?: return
-        if(owner.socials.any(::readableProfile)||LocalMenuRouting.restaurant(owner))return
+        val needsPhotos=owner.websitePhotos.isNullOrEmpty()&&owner.yelp?.photos.isNullOrEmpty()
+        if(!needsPhotos&&(owner.socials.any(::readableProfile)||LocalMenuRouting.restaurant(owner)))return
         val url=owner.websites.sortedBy {LocalBusinessDetails.websitePriority(owner,it)}.firstOrNull {
             !LocalBusinessDetails.directorySite(owner,it)&&!LocalBusinessOwnership.directoryLink(owner,it)&&
                 SocialLinkHosts.platform(it)==null&&LocalDiscoveryIdentity.url(it)==it
         } ?: return
+        val keys=localSourceWorkKeys(url)
+        if(repo.cardWork.active.value.any {task->keys.any {it in task.keys}})return
+        if(state.value.menuLoading==id&&LocalMenuRouting.restaurant(owner)) {
+            val menus=LocalMenuRouting.known(owner)
+            if(menus.any {it.url==url}||menus.isEmpty()&&owner.websites.firstOrNull { !LocalBusinessOwnership.directoryLink(owner,it) }==url)return
+        }
         val query=LocalDiscoveryQuery(area)
         val source=LocalPublisherSource(url,businessId=owner.id,label=owner.name)
         if(!LocalOpportunityRouting.allowed(source,query))return
         val old=store.cache(LocalBusinessEnrichment.key(source))?.let {runCatching {gson.fromJson(it,LocalRouteYield::class.java)}.getOrNull()}
-        if((old?.nextAt ?: 0L)>System.currentTimeMillis())return
-        repo.cardWork.track(listOf(businessWorkKey(id)),"Website") {
-            repo.gateway.deferredRead {readAdmission.read({false}) {
+        if(old!=null&&old.nextAt>System.currentTimeMillis()&&!(needsPhotos&&old.needsPhotoCheck()))return
+        repo.cardWork.track(listOf(businessWorkKey(id))+keys,"Website") {
+            repo.gateway.discoveryRead {readAdmission.read({false}) {
                 if(!current())return@read
                 val start=System.currentTimeMillis()
                 val observed=try {
@@ -722,6 +734,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                             source to score
                         }.sortedBy {it.second}.take(limit).map {it.first}
                         coroutineScope {candidates.map {source->launch {repo.cardWork.track(listOfNotNull(source.businessId?.let(::businessWorkKey))+localSourceWorkKeys(source.url),"Public details") {readAdmission.read({!deep&&!deckReady.isCompleted}) sourceRead@{
+                            if(source.kind==LocalSourceKind.WEB&&repo.cardWork.active.value.any {task->
+                                task.label=="Website"&&localSourceWorkKeys(source.url).any {it in task.keys}
+                            })return@sourceRead
                             if(!visited.add(source.url))return@sourceRead
                             val phase=if(deep)deepAttempts else initialAttempts
                             val phaseLimit=if(deep)10 else if(!deckReady.isCompleted)sourceBudget else 8

@@ -9,8 +9,7 @@ import org.jsoup.parser.Parser
 import java.time.*
 import java.util.Locale
 
-data class LocalYelpPhoto(val url:String, val thumbnail:String, val category:String,
-    val caption:String, val date:String, val source:String, val credit:String="")
+typealias LocalYelpPhoto = LocalBusinessPhoto
 
 data class LocalYelpListing(val alias:String, val source:String, val checkedAt:Long,
     val rating:Double?, val reviews:Int?, val photos:List<LocalYelpPhoto> = emptyList(),

@@ -215,11 +215,12 @@ import java.time.format.DateTimeFormatter
     var menuOpen by remember(value.id) { mutableStateOf(false) }
     var gallery by remember(value.id) { mutableStateOf<String?>(null) }
     val listing=value.yelp
-    val hasPhotos=repo!=null&&repo.prefs.originalFallback&&!listing?.photos.isNullOrEmpty()
-    val menuPhotos=hasPhotos&&listing?.photos?.any {it.category=="menu"}==true
-    if(gallery!=null&&listing!=null&&hasPhotos&&repo!=null) {
-        YelpGallery(value.name,listing,gallery!!,repo,onDismiss={gallery=null})
-        return
+    val originals=repo?.prefs?.originalFallback==true
+    val pictures=remember(value.yelp,value.websitePhotos,originals){LocalBusinessPhotos.visible(value,originals)}
+    val hasPhotos=repo!=null&&pictures.isNotEmpty()
+    val menuPhotos=hasPhotos&&pictures.any {it.category=="menu"}
+    if(gallery!=null&&hasPhotos&&repo!=null) {
+        BusinessGallery(value.name,pictures,gallery!!,repo,onDismiss={gallery=null})
     }
     val scroll = key(value.id) { rememberScrollState() }
     var channel by remember(value.id) {mutableStateOf<app.antisocial.core.Target?>(null)}

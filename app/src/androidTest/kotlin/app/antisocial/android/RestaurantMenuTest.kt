@@ -53,6 +53,46 @@ class RestaurantMenuTest {
             listOf(photo("outside","Painted storefront"),photo("menu","Chalkboard")))
     }
 
+    @Test fun sitePicturesWorkWithoutAnyYelpListing() {
+        val data=LocalStructuredData.html("<address>12 Main Street, Sampleton</address><img src='/entrance.jpg' alt='Entrance'>",
+            place.websites.single(),at,area,place)
+        val value=data.businesses.single {it.id==place.id}
+        val photo=value.websitePhotos!!.single()
+        val key=Repository.hash(photo.url)
+        val file=File(ui.activity.cacheDir,"fixture-website-entrance.png")
+        try {
+            runBlocking(Dispatchers.IO) {
+                val image=android.graphics.Bitmap.createBitmap(400,400,android.graphics.Bitmap.Config.ARGB_8888)
+                image.eraseColor(0xff339966.toInt())
+                file.outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+                image.recycle()
+                repo.dao.putMedia(MediaRow(key,file.path,file.length(),at))
+                val store=repo.localDiscovery
+                store.ingest(data,area)
+                store.save(value)
+                val restored=LocalDiscoveryPortability.decode(LocalDiscoveryPortability.encode(store)).businesses.single()
+                assertEquals(value.websitePhotos,restored.websitePhotos)
+            }
+            ui.runOnIdle {
+                repo.prefs.originalFallback=false
+                ui.activity.setContent {ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    BusinessDetails(value,area,LocalDistanceUnit.MILES,false,false,null,{},{},{},{},repo=repo)
+                }}
+            }
+            ui.onNodeWithTag("Business photos").assertTextContains("Photos").performScrollTo().performClick()
+            ui.onNodeWithText("Photos from examplecoffee.fixture.invalid").assertIsDisplayed()
+            ui.onNodeWithText("Photos from Yelp").assertDoesNotExist()
+            ui.waitUntil(8000){ui.onAllNodesWithContentDescription("Entrance",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("Business photo 0").performClick()
+            ui.waitUntil(9000){ui.onAllNodes(hasContentDescription("examplecoffee.fixture.invalid",substring=true),
+                useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        } finally {
+            ui.runOnIdle {ui.activity.setContent {}}
+            runBlocking(Dispatchers.IO){repo.dao.removeMedia(listOf(key))}
+            file.delete()
+        }
+    }
+
     @Test fun yelpPhotosOpenOnlyOnRequestAndMenuCanGoStraightToPhotos() {
         val listing=galleryListing()
         val value=place.copy(websites=emptyList(),yelp=listing)
@@ -101,20 +141,20 @@ class RestaurantMenuTest {
                     BusinessDetails(value,area,LocalDistanceUnit.MILES,false,false,null,{},{},{},{},repo=repo)
                 }}
             }
-            ui.onNodeWithTag("Yelp gallery").assertDoesNotExist()
+            ui.onNodeWithTag("Business gallery").assertDoesNotExist()
             ui.onNodeWithTag("Business photos").performScrollTo().assertIsDisplayed()
             screenshot("yelp-card")
             ui.onNodeWithTag("Business photos").performClick()
-            ui.onNodeWithTag("Yelp gallery").assertIsDisplayed()
+            ui.onNodeWithTag("Business gallery").assertIsDisplayed()
             ui.onNodeWithText("Outside").performClick()
-            ui.onNodeWithTag("Yelp photo 1").assertDoesNotExist()
+            ui.onNodeWithTag("Business photo 1").assertDoesNotExist()
             ui.onNodeWithText("All").performClick()
             ui.waitUntil(8000) {listing.photos.all {
                 ui.onAllNodesWithContentDescription(it.caption,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
             }}
             android.os.SystemClock.sleep(300)
             screenshot("yelp-gallery")
-            ui.onNodeWithTag("Yelp photo 0").performClick()
+            ui.onNodeWithTag("Business photo 0").performClick()
             ui.onNodeWithText("Pinch to zoom").assertIsDisplayed()
             ui.waitUntil(9000){ui.onAllNodes(hasContentDescription("Yelp",substring=true),useUnmergedTree=true)
                 .fetchSemanticsNodes().isNotEmpty()}
@@ -125,8 +165,8 @@ class RestaurantMenuTest {
             ui.onNodeWithTag("Read restaurant menu").performScrollTo().performClick()
             ui.onNodeWithTag("Restaurant menu").performScrollToNode(hasTestTag("Menu photos"))
             ui.onNodeWithTag("Menu photos").performClick()
-            ui.onNodeWithTag("Yelp photo 0").assertIsDisplayed()
-            ui.onNodeWithTag("Yelp photo 1").assertDoesNotExist()
+            ui.onNodeWithTag("Business photo 0").assertIsDisplayed()
+            ui.onNodeWithTag("Business photo 1").assertDoesNotExist()
             ui.onNodeWithContentDescription("Back to menu").performClick()
             ui.onNodeWithTag("Restaurant menu").assertIsDisplayed()
         } finally {

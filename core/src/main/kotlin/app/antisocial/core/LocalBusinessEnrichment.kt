@@ -8,7 +8,11 @@ enum class LocalBusinessField(val key:String,val weight:Int) {
     EMAIL("email",2), VISIT("visit",3), ABOUT("about",1), MENU("menu",4)
 }
 data class LocalRouteYield(val fields:List<String> = emptyList(),val fingerprint:String="",val stable:Int=0,
-    val failures:Int=0,val elapsedMs:Long=0,val checkedAt:Long=0,val nextAt:Long=0)
+    val failures:Int=0,val elapsedMs:Long=0,val checkedAt:Long=0,val nextAt:Long=0,val checkedPhotos:Boolean=false) {
+    /** One recheck of a successful website read made before site photos were collected.
+     * An unavailable source keeps its normal retry deadline across an upgrade. */
+    fun needsPhotoCheck()=!checkedPhotos&&failures==0&&checkedAt>0
+}
 
 object LocalBusinessEnrichment {
     fun snapshot(b:LocalBusiness):Map<LocalBusinessField,String> = linkedMapOf(
@@ -63,7 +67,7 @@ object LocalBusinessEnrichment {
         val menu=data.businesses.any {it.menus.orEmpty().isNotEmpty()}
         val base=if(calendar)30L*60000 else 6L*3600000
         val delay=(base*(1L shl stable.coerceIn(0,5))).coerceAtMost(if(calendar)6L*3600000 else if(menu)86400000 else 7L*86400000)
-        return LocalRouteYield(fields,fingerprint,stable.coerceAtMost(12),0,elapsed.coerceIn(0,120000),at,at+delay)
+        return LocalRouteYield(fields,fingerprint,stable.coerceAtMost(12),0,elapsed.coerceIn(0,120000),at,at+delay,checkedPhotos=true)
     }
     fun failed(old:LocalRouteYield?,at:Long):LocalRouteYield {
         val failures=((old?.failures ?: 0)+1).coerceAtMost(12)

@@ -776,12 +776,26 @@ It can end sooner, yield to visible traffic or exhaust its request budget. Missi
 information stays missing. A specific public service may contribute nothing while
 other lanes continue to produce useful cards.
 
-## Yelp photos and branch details (0.38.138)
+## Business photos and Yelp details (0.38.139)
 
-On an addressed US business with original fallback enabled, **Photos** appears
-as soon as there are pictures for that location. Pending and unsuccessful
-lookups leave the action hidden. Saved snapshots show only previously
-identified pictures and never start a new directory search. The
+**Photos** appears when a business has at least one eligible image reference.
+A missing action can mean the publisher was unavailable or the location match
+was ambiguous. The gallery identifies the publisher of each picture. Image
+requests begin when the reader opens the grid, so an individual file can still
+fail to load. Saved snapshots use the references captured at save time.
+
+The website and menu readers collect up to eight distinct pictures from a
+business's own page. They use matching structured business images, ordinary
+image tags and declared page images. They skip conflicting branch addresses,
+template graphics and unknown image hosts. Entrance and menu labels require
+location evidence. General pictures may describe the brand. Opening a business
+can request one known site through the existing queue if the card lacks photos.
+A successful site read from before this change is eligible for a fresh look.
+A failed read keeps its retry deadline. No separate photo search runs for
+each result in the deck.
+
+Yelp galleries are available for matched US branches when original fallback
+is enabled. The website reader works independently of this setting. The
 gallery can filter to Outside and Menu when those views have photos. A restaurant's
 **Menu** also links straight to its menu pictures, including when no dish list
 was readable. Thumbnail requests start in the open grid. Tapping a photo uses
@@ -817,7 +831,7 @@ returned refusals, verification redirects or empty application shells. Those
 do not qualify. An explicit Yelp verification redirect pauses directory reads
 on the affected connection mode for five minutes. Partner reads and pictures
 already matched to a branch remain available.
-The gallery keeps up to six photos per view, deduplicated by photo ID across
+The Yelp reader keeps up to six photos per view, deduplicated by photo ID across
 views. Large albums can contain more photos than this selection.
 The opt-in LocalGalleryLiveTest uses privately supplied searches on an isolated
 fixture device to check the first business through grid and full image display.

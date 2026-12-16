@@ -33,7 +33,8 @@ data class LocalRelatedEntity(val name:String,val role:String,val accounts:List<
 data class LocalBusiness(val id:String,val name:String,val category:String="",val description:String="",val address:String="",
     val locality:String="",val point:LocalPoint?=null,val websites:List<String> = emptyList(),val socials:List<String> = emptyList(),
     val phones:List<String> = emptyList(),val hours:String="",val status:String="",val sourceIds:List<String> = emptyList(),
-    val evidence:List<LocalFieldEvidence> = emptyList(),val checkedAt:Long=0,val keywords:List<String> = emptyList(),val emails:List<String>?=null,val related:List<LocalRelatedEntity>?=null,val menus:List<LocalMenu>?=null,val yelp:LocalYelpListing?=null)
+    val evidence:List<LocalFieldEvidence> = emptyList(),val checkedAt:Long=0,val keywords:List<String> = emptyList(),val emails:List<String>?=null,val related:List<LocalRelatedEntity>?=null,val menus:List<LocalMenu>?=null,val yelp:LocalYelpListing?=null,
+    val websitePhotos:List<LocalBusinessPhoto>?=null)
 
 /** Source-local date/time is retained even when an offset is unavailable. Publication time is never an event start. */
 data class LocalEventTime(val value:String,val zoneId:String?=null,val allDay:Boolean=false) {
@@ -213,7 +214,8 @@ object LocalDiscoveryMerge {
         val point=if(a.point==null||b.point!=null&&(pointRank(b)<pointRank(a)||pointRank(b)==pointRank(a)&&b.checkedAt>a.checkedAt))b.point else a.point
         val generic=setOf("","LocalBusiness","Organization","Place")
         val category=when {a.category !in generic&&b.category in generic->a.category;b.category !in generic&&a.category in generic->b.category;else->value("category",a.category,b.category)}
-        return a.copy(name=name,category=category,yelp=LocalYelp.merge(a.yelp,b.yelp),description=value("description",a.description,b.description),
+        return a.copy(name=name,category=category,yelp=LocalYelp.merge(a.yelp,b.yelp),
+            websitePhotos=LocalBusinessPhotos.merge(a.websitePhotos,b.websitePhotos),description=value("description",a.description,b.description),
             address=value("address",a.address,b.address),locality=value("locality",a.locality,b.locality),point=point,
             websites=(a.websites+b.websites).distinct().take(12),socials=(a.socials+b.socials).distinct().take(24),phones=(a.phones+b.phones).distinct().take(8),
             hours=value("hours",a.hours,b.hours),status=value("status",a.status,b.status),sourceIds=(a.sourceIds+b.sourceIds).distinct().take(32),
