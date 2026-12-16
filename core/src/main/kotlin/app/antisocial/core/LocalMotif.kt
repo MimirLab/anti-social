@@ -178,7 +178,7 @@ enum class LocalHat {
             LocalMotif.SUSHI, LocalMotif.NOODLES -> CONICAL
             LocalMotif.PIZZA -> BOATER
             LocalMotif.CURRY -> SAFA
-            LocalMotif.GRILL -> WESTERN
+            LocalMotif.BURGER, LocalMotif.GRILL -> WESTERN
             else -> null
         }
     }

@@ -26,6 +26,9 @@ class LocalMotifTest {
 
     @Test fun regionalStylesAndDishesAreIndependent() {
         fun kitchen(label: String) = LocalMotif.look(place("restaurant").copy(evidence=listOf(cuisine(label))))
+        assertEquals(LocalLook(BURGER,LocalHat.WESTERN), kitchen("burger"))
+        assertEquals(LocalLook(BURGER,LocalHat.WESTERN), kitchen("american;burger"))
+        assertEquals(LocalLook(BURGER,LocalHat.WESTERN), LocalMotif.look(place("Burger Restaurant")))
         assertEquals(LocalLook(BURGER,LocalHat.SOMBRERO), kitchen("mexican;burger"))
         assertEquals(LocalLook(CURRY,LocalHat.CONICAL), kitchen("Thai curry"))
         assertEquals(LocalLook(CURRY,LocalHat.SAFA), kitchen("Indian curry"))

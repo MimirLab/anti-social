@@ -209,15 +209,21 @@ private fun DrawScope.executive(progress: Float, props: LocalProps? = null) {
     drawPath(Path().apply {
         moveTo(-13f, 14f); lineTo(13f, 14f); lineTo(0f, 33f); close()
     }, Cream)
-    drawPath(Path().apply {
-        moveTo(-4f, 17f); lineTo(4f, 17f); lineTo(2f, 21f); lineTo(4f, 28f)
-        lineTo(0f, 34f); lineTo(-4f, 28f); lineTo(-2f, 21f); close()
-    }, Coral)
+    if (props?.western == true) {
+        for (side in -1..1 step 2) drawLine(BrandInk, Offset(0f,19f), Offset(side*3f,29f), 1.6f)
+        drawCircle(BrandInk, 5f, Offset(0f,19f))
+        spark(0f,19f,4.5f,Butter)
+    } else {
+        drawPath(Path().apply {
+            moveTo(-4f, 17f); lineTo(4f, 17f); lineTo(2f, 21f); lineTo(4f, 28f)
+            lineTo(0f, 34f); lineTo(-4f, 28f); lineTo(-2f, 21f); close()
+        }, Coral)
+    }
     val bow = sin(progress * PI).toFloat()
     translate(0f, bow * 3f) {
         rotate(-5f + bow * 12f, Offset.Zero) {
             face(progress)
-            props?.head(this)
+            props?.head(this, bow)
         }
     }
 }

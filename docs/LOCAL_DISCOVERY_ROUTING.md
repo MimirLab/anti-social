@@ -150,7 +150,9 @@ so a December class can keep its own theme.
 
 `LocalMotif` uses the listing's category, cuisine and eligible name or the event
 title. A regional hat and the item on the tray can vary independently. A
-bakery can keep its loaf as a cuisine tag changes the hat. Artwork is decorative. It establishes no dish availability, event date
+bakery can keep its loaf as a cuisine tag changes the hat. Burgers default to
+a cowboy hat and bolo tie. A more specific cuisine takes precedence.
+Artwork is decorative. It establishes no dish availability, event date
 or service and has no effect on search, ranking, saved records or routing.
 `LocalProps` draws the miniature from built-in paths. The small cache holds
 only drawings keyed by theme. Result icons stay still. The header uses the

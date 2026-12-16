@@ -3,6 +3,7 @@ package app.antisocial.android
 
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.geometry.Offset
 import app.antisocial.core.LocalLook
 import app.antisocial.core.LocalHat
 import app.antisocial.core.LocalMotif
@@ -22,6 +23,7 @@ private val Red = Color(0xFFFF6059)
 // font, bitmap, file access or parsing in the animation callback.
 internal class LocalProps private constructor(look: LocalLook) {
     private val motif = look.motif
+    val western = look.hat == LocalHat.WESTERN
     companion object {
         // Rows often share a category. Reuse the finished, read-only paths,
         // never retaining a business, user query or Android context.
@@ -53,7 +55,11 @@ internal class LocalProps private constructor(look: LocalLook) {
             if (part.border) drawPath(part.path, BrandInk, style = outline)
         }
     }
-    fun head(scope: DrawScope) = paint(scope, hat)
+    // Tip the brim towards the tray once, in time with the executive's bow.
+    fun head(scope: DrawScope, bow: Float) {
+        if (western && bow > 0f) scope.rotate(-16f * bow, Offset(-19f,-14f)) { paint(this, hat) }
+        else paint(scope, hat)
+    }
     fun item(scope: DrawScope) = paint(scope, prop)
 
     init {
@@ -407,7 +413,26 @@ internal class LocalProps private constructor(look: LocalLook) {
                 piece(Cream,"M-12 -15C-29 -35 -9 -36 -5 -15ZM12 -15C29 -35 9 -36 5 -15Z")
                 piece(Pink,"M-11 -17L-16 -26L-8 -17ZM11 -17L16 -26L8 -17Z",false)
             }
-            PLAIN, STAY, FILM, HEART, HEALTH -> Unit
+            STAY -> {
+                // Bellhop pillbox with a braided gold band.
+                piece(Red,"M-14 -13V-24Q0 -30 14 -24V-13Z")
+                piece(Gold,"M-14 -19H14V-14H-14Z")
+                piece(BrandInk,"M-4 -13L0 -21L4 -13Z")
+            }
+            FILM -> {
+                // Anaglyph glasses pushed up above the eyes.
+                piece(Cream,"M-22 -25H22L19 -13H4L0 -18L-4 -13H-19Z")
+                piece(Red,"M-18 -22H-3L-6 -16H-16Z",false)
+                piece(Sky,"M3 -22H18L16 -16H6Z",false)
+                ink("M-21 -22L-25 -17M21 -22L25 -17")
+            }
+            HEART -> piece(Red,"M0 -15C-20 -26 -5 -34 0 -26C5 -34 20 -26 0 -15Z")
+            HEALTH -> {
+                piece(Cream,"M-19 -19H19V-14H-19Z")
+                piece(Sky,"M-8 -21C-8 -32 8 -32 8 -21C8 -10 -8 -10 -8 -21Z")
+                piece(Cream,"M-2 -21C-2 -24 2 -24 2 -21C2 -18 -2 -18 -2 -21Z")
+            }
+            PLAIN -> Unit
         }
     }
 }
