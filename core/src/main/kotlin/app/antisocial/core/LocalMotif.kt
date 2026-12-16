@@ -489,15 +489,19 @@ enum class LocalMotif {
                 // nor an address, account, shop link or search query is a cue.
                 if (isPlace) clues(snippet(category,256),true)
                 var used=0
+                var outdoor=false
                 for (i in 0 until minOf(96,evidence.size)) {
                     if (second != null && light != null) break
                     val field=evidence[i]
-                    val subject = if (isPlace) field.field == "cuisine"
+                    if (isPlace && field.field == "visit notes" && field.value.substringBefore(" · ") == "Outdoor seating") outdoor=true
+                    val subject = if (isPlace) field.field == "cuisine" || field.field == "also listed as"
                         else field.field == "event category" || field.field == "event type"
                     if (!subject) continue
                     clues(snippet(field.value,256),true)
                     if (++used == 4) break
                 }
+                // A scenery cue only. Keep the actual food and the regional hat.
+                if (outdoor && look.motif.food) note(PICNIC)
                 // Some older saved places only have a tagged cuisine pair.
                 if (isPlace && used == 0 && second == null) {
                     val key = keywords.indexOf("cuisine")

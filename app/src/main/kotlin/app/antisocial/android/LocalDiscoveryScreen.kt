@@ -184,6 +184,7 @@ import java.time.format.DateTimeFormatter
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
         BusinessDetails(value,state.area,state.unit,value.id in state.saved,repo=vm.repo,published=state.publishedLinks[value.id].orEmpty(),menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
             onSocial={vm.openBusinessLink(it,value)},onRead={business=null;vm.articles.open(it)},locations=locations,onLocation={business=it},clean=vm.repo.cleaner::clean,
+            checkHygiene=if(state.savedOnly)null else controller.backend::hygiene,
             activity={CardActivity(vm.repo.cardWork,businessWorkKeys(value),value.id,local=true,discoveryPending=state.loading||state.enriching)})
     }
     event?.let {selected->
@@ -210,7 +211,8 @@ import java.time.format.DateTimeFormatter
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun BusinessDetails(value:LocalBusiness,area:LocalArea?,unit:LocalDistanceUnit,saved:Boolean,menuLoading:Boolean,onMenuRefresh:(()->Unit)?,onDismiss:()->Unit,onSave:()->Unit,onSocial:(String)->Unit,onRead:(String)->Unit,
-    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),activity:(@Composable ()->Unit)?=null) {
+    locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),checkHygiene:(suspend (LocalBusiness,String)->LocalHygiene?)?=null,
+    activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
     var menuOpen by remember(value.id) { mutableStateOf(false) }
     var gallery by remember(value.id) { mutableStateOf<String?>(null) }
@@ -244,6 +246,8 @@ import java.time.format.DateTimeFormatter
         catch(_:android.content.ActivityNotFoundException){android.widget.Toast.makeText(context,"No app is available for this contact action",android.widget.Toast.LENGTH_SHORT).show()}
     }
     val facts = remember(value) { LocalBusinessDetails.facts(value) }
+    val visit = remember(value.id,value.evidence) { LocalVisit.forPlace(value) }
+    var showBookings by remember(value.id) { mutableStateOf(false) }
     val category = LocalBusinessContact.category(value.category)
         .takeUnless { it in setOf("Local Business", "Organization", "Place") }
     val subtitle = listOfNotNull(category, placeDistance(value, area, unit)).filter(String::isNotBlank).joinToString(" · ")
@@ -256,6 +260,7 @@ import java.time.format.DateTimeFormatter
                 if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
                 else if (value.locality.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Area", value.locality)
                 PlaceHours(value, facts.firstOrNull { it.field == "special hours" }?.value)
+                visit.policy?.let { DetailRow(Icons.Rounded.People,"Booking policy",it) }
                 if(listing!=null) {
                     if(value.hours.isBlank()&&listing.weekHours.isNotBlank()&&listing.weekEnd>System.currentTimeMillis()) {
                         var expanded by remember(value.id){mutableStateOf(false)}
@@ -276,9 +281,9 @@ import java.time.format.DateTimeFormatter
                     .distinctBy {LocalMenuEditions.linkKey(it.value)} }
                 val hasMenu = menuPhotos || !value.menus.isNullOrEmpty() || menuLoading || menuLinks.isNotEmpty() || orders.size>1
                 val links = facts.filter { it.field in LocalBusinessDetails.links && LocalDiscoveryIdentity.url(it.value)!=null }
-                    .filterNot { it.field=="menu" || it.field=="branch menu" || it.field=="ordering"&&it!=orders.firstOrNull() }
+                    .filterNot { it.field=="booking" || it.field=="menu" || it.field=="branch menu" || it.field=="ordering"&&it!=orders.firstOrNull() }
                     .distinctBy { it.value }.take(8)
-                if (hasMenu || hasPhotos || links.isNotEmpty()) {
+                if (hasMenu || hasPhotos || visit.bookings.isNotEmpty() || links.isNotEmpty()) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=6.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         if (hasMenu) Button(onClick={ menuOpen=true }, modifier=Modifier.testTag("Read restaurant menu"),
@@ -293,12 +298,29 @@ import java.time.format.DateTimeFormatter
                             Spacer(Modifier.width(6.dp))
                             Text("Photos")
                         }
+                        if(visit.bookings.isNotEmpty()) FilledTonalButton(onClick={
+                            val single=visit.bookings.singleOrNull()
+                            if(single!=null)onRead(single) else showBookings=!showBookings
+                        },shape=RoundedCornerShape(14.dp),modifier=Modifier.testTag("Business reservations")) {
+                            Text("Reservations")
+                            if(visit.bookings.size>1) Icon(if(showBookings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                null,Modifier.size(18.dp))
+                        }
                         links.forEach { link ->
                             FilledTonalButton(onClick={ onRead(link.value) }, shape=RoundedCornerShape(14.dp)) {
                                 Text(LocalBusinessDetails.links.getValue(link.field))
                             }
                         }
                     }
+                }
+            }
+            if(showBookings&&visit.bookings.size>1) DetailGroup("Reservation options") {
+                visit.bookings.forEach { target ->
+                    val domain=IdentityDisplay.domain(target).removePrefix("www.")
+                    val sameHost=visit.bookings.count {IdentityDisplay.domain(it).removePrefix("www.")==domain}>1
+                    DetailRow(Icons.Rounded.People,if(sameHost)domain else "Booking page",
+                        if(sameHost)LocalDiscoveryPresentation.url(target,clean) ?: domain else domain,
+                        onClick={onRead(target)})
                 }
             }
             val phones = value.phones.distinctBy { LocalBusinessContact.phoneKey(it) ?: it }.take(3)
@@ -334,7 +356,10 @@ import java.time.format.DateTimeFormatter
                 DetailGroup("Social updates") {SocialAccounts(value.socials,onSocial)}
             }
             val details = facts.filter { it.field in LocalBusinessDetails.text && it.field != "special hours" }
-            if (details.isNotEmpty()) DetailGroup("Visit details") {
+            if (details.isNotEmpty()||visit.hygieneRecord!=null) DetailGroup("Visit details") {
+                visit.hygieneRecord?.let { record ->
+                    HygieneDetails(value,record,checkHygiene,onRead)
+                }
                 details.forEach { field ->
                     Column(Modifier.padding(horizontal=16.dp, vertical=6.dp), verticalArrangement=Arrangement.spacedBy(3.dp)) {
                         Text(LocalBusinessDetails.text.getValue(field.field),style=MaterialTheme.typography.labelMedium,
@@ -585,6 +610,54 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
                 available=repo?.localLinks?.let { links->{url->links.check(url,value,checks.orEmpty())} },
                 onExpand=repo?.let { { scope.launch { it.localLinks.inspect(value,includeSources=true) } } })
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+/** A deliberate, card-scoped check. Dismissal and a branch change cancel the
+ * request, while unrelated photo/menu updates preserve the open inspection. */
+@Composable private fun HygieneDetails(
+    business:LocalBusiness, record:String,
+    check:(suspend (LocalBusiness,String)->LocalHygiene?)?, onRead:(String)->Unit
+) = key(record,business.id,business.name,business.address,business.point) {
+    var requested by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<LocalHygiene?>(null) }
+    val label="Food Standards Agency"
+    when {
+        !requested || check==null -> DetailRow(Icons.Rounded.Info,label,"Food hygiene record",onClick={
+            if(check==null)onRead(record) else requested=true
+        })
+        !finished -> {
+            LaunchedEffect(Unit) {
+                try {
+                    result=withTimeoutOrNull(20_000) {withContext(Dispatchers.IO) {check(business,record)}}
+                } catch(cancel:CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                } catch(_:Exception) {
+                    // A missing or incompatible response says nothing about the business.
+                } finally {finished=true}
+            }
+            Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                ReaderActivityMark(true,Modifier.size(20.dp))
+                Text("Checking the food hygiene record…",style=MaterialTheme.typography.bodyMedium)
+            }
+        }
+        else -> {
+            val inspection=result
+            val detail=if(inspection==null)"Couldn’t verify a result for this location." else buildString {
+                append(inspection.result)
+                append(" · Inspected ")
+                append(inspection.inspected.format(DateTimeFormatter.ofPattern("d MMM yyyy")))
+                if(inspection.authority.isNotBlank())append("\n").append(inspection.authority)
+                if(inspection.pending)append("\nNew rating pending")
+                if(inspection.hasReply)append("\nBusiness response available")
+            }
+            DetailRow(Icons.Rounded.Info,"Food hygiene · "+label,detail)
+            TextButton(onClick={onRead(record)},modifier=Modifier.padding(horizontal=10.dp)) {
+                Text("Open agency record")
+            }
         }
     }
 }

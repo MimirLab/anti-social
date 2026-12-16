@@ -159,7 +159,7 @@ object LocalStructuredData {
             return LocalBusiness("place:"+LocalDiscoveryIdentity.hash(sourceId),name,types(o).firstOrNull {it!="Organization"&&it!="Place"}.orEmpty().take(400),text(o["description"]),address,locality,geo,
                 urls.filter {SocialLinkHosts.platform(it)==null}.take(12),urls.filter(::accountLink).take(24),phones,hours.take(8000),
                 sourceIds=listOf("web:$sourceId"),evidence=fields.filterValues(String::isNotBlank).map {(field,value)->LocalDiscoveryIdentity.evidence(field,value,url,at,evidenceKind)}+
-                    listOfNotNull(geo?.let {LocalDiscoveryIdentity.evidence("location","${it.latitude},${it.longitude}",url,at,evidenceKind)})+LocalBusinessFacts.schema(o,url,at,evidenceKind),checkedAt=at,
+                    listOfNotNull(geo?.let {LocalDiscoveryIdentity.evidence("location","${it.latitude},${it.longitude}",url,at,evidenceKind)})+LocalBusinessFacts.schema(o,url,at,evidenceKind,::resolve),checkedAt=at,
                 keywords=(listOf(if(firstParty)siteName else "",originalName)+arr(o["alternateName"]).map {text(it,200)}+arr(o["servesCuisine"]).map {text(it,200)}+arr(o["keywords"]).map {text(it,400)}).filter(String::isNotBlank).take(32),emails=emails.takeIf {it.isNotEmpty()},related=related.takeIf {it.isNotEmpty()})
         }
         records.filter {types(it).any(businesses::contains)&&types(it).none(eventTypes::contains)}.take(128).mapNotNullTo(places,::place)
@@ -311,16 +311,24 @@ object LocalStructuredData {
             if(point==null)return@mapNotNull null
             val address=arr(p["addresses"]).firstOrNull()?.takeIf(JsonElement::isJsonObject)?.asJsonObject
             val street=listOf("freeform","locality","region","postcode","country").map {str(address?.get(it)).take(300)}.filter(String::isNotBlank).joinToString(", ")
-            val category=str(p["basic_category"]).ifBlank {str(p["taxonomy"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("primary"))}.ifBlank {str(p["categories"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("primary"))}
+            // A secondary activity can make a place findable without changing its
+            // primary category, its brand or the evidence used to group branches.
+            val taxonomy=p["taxonomy"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject
+            val categories=p["categories"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject
+            val labels=(listOfNotNull(p["basic_category"],taxonomy?.get("primary"),categories?.get("primary"))+
+                arr(taxonomy?.get("alternates"))+arr(categories?.get("alternate")))
+                .map {str(it).trim().take(100)}.filter(String::isNotBlank).distinct().take(9)
+            val category=labels.firstOrNull().orEmpty()
+            val secondary=labels.drop(1).map {it.replace('_',' ')}
             val brand=p["brand"]?.takeIf(JsonElement::isJsonObject)?.asJsonObject
             val brandName=str(brand?.get("names")?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("primary")).take(300)
             val brandId=str(brand?.get("wikidata")).takeIf(brandWikidata::matches).orEmpty()
             val licenses=arr(p["sources"]).filter(JsonElement::isJsonObject).map {it.asJsonObject}.map {str(it["dataset"])+" · "+str(it["license"])}.distinct().joinToString("; ").take(1000)
-            val fields=mapOf("name" to name,"category" to category,"address" to street,"locality" to str(address?.get("locality")),"location" to "${point.latitude},${point.longitude}",
+            val fields=mapOf("name" to name,"category" to category,"also listed as" to secondary.joinToString(" · "),"address" to street,"locality" to str(address?.get("locality")),"location" to "${point.latitude},${point.longitude}",
                 "socials" to arr(p["socials"]).joinToString(" · "){str(it)},"websites" to arr(p["websites"]).joinToString(" · "){str(it)},"phones" to arr(p["phones"]).joinToString(" · "){str(it)},"brand" to brandName,"brand id" to brandId)
             LocalBusinessSocial.normalize(LocalBusiness("overture:$id",name.take(300),category.replace('_',' ').take(400),address=street,locality=str(address?.get("locality")).take(200),point=point,
                 websites=arr(p["websites"]).flatMap {LocalDiscoveryIdentity.urls(str(it))}.distinct().take(12),socials=arr(p["socials"]).mapNotNull {LocalDiscoveryIdentity.url(str(it))}.take(24),
-                phones=arr(p["phones"]).map {str(it).take(100)}.take(8),sourceIds=listOf("overture:$id"),checkedAt=at,keywords=listOf(brandName,brandId).filter(String::isNotBlank),
+                phones=arr(p["phones"]).map {str(it).take(100)}.take(8),sourceIds=listOf("overture:$id"),checkedAt=at,keywords=listOf(brandName,brandId).filter(String::isNotBlank)+secondary,
                 evidence=fields.filterValues(String::isNotBlank).map {(field,value)->LocalDiscoveryIdentity.evidence(field,value,url,at,LocalEvidenceKind.DIRECTORY,"Overture Maps · $licenses")} ))
         }
         return LocalExtraction(businesses=places)

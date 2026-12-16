@@ -567,6 +567,80 @@ class LocalDiscoveryTest {
         }
     }
 
+    @Test fun visitActionsStayWithTheSelectedBranchAsOptionsArrive() {
+        val source="https://www.openstreetmap.org/node/41777"
+        fun fact(key:String,value:String)=LocalDiscoveryIdentity.evidence(key,value,source,1,LocalEvidenceKind.DIRECTORY)
+        val first="https://booking.example.org/table/one"
+        val other="https://reservation.example.org/rooms/one"
+        val business=place.copy(id="one",name="Spruce Kitchen",category="restaurant",socials=emptyList(),
+            evidence=listOf(fact("booking",first),fact("booking",first+"?utm_source=site"),fact("food hygiene ID","777777"),
+                fact("reservation policy","Reservations recommended")))
+        val current=androidx.compose.runtime.mutableStateOf(business)
+        var destination=""
+        ui.runOnIdle {ui.activity.setContent {
+            ReaderTheme(false) {
+                BusinessDetails(current.value,area,LocalDistanceUnit.KILOMETRES,false,false,null,{},{},{},{destination=it})
+            }
+        }}
+        ui.onAllNodesWithText("Reservations").assertCountEquals(1)
+        ui.onNodeWithText("Reservations").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(first,destination)
+            destination=""
+            current.value=business.copy(evidence=business.evidence+fact("booking",other))
+        }
+        ui.onNodeWithText("Reservations recommended").assertExists()
+        ui.onNodeWithText("Reservations").performScrollTo().performClick()
+        ui.runOnIdle {assertEquals("",destination)}
+        ui.onNodeWithText("reservation.example.org").performScrollTo().assertIsDisplayed()
+        evidence("reservation-options")
+        ui.onNodeWithText("reservation.example.org").performClick()
+        ui.runOnIdle {assertEquals(other,destination)}
+        ui.onNodeWithText("Food hygiene record").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals("https://ratings.food.gov.uk/business/777777",destination)
+            current.value=business.copy(id="two",evidence=listOf(fact("reservation policy","No reservations")))
+        }
+        ui.onNodeWithText("No reservations").assertExists()
+        ui.onNodeWithText("Food hygiene record").assertDoesNotExist()
+        ui.onNodeWithText("Reservations").assertDoesNotExist()
+        ui.onNodeWithText("Reservation options").assertDoesNotExist()
+    }
+
+    @Test fun aHygieneCheckWaitsForATapAndNeverLeaksAcrossBranches() {
+        val source="https://www.openstreetmap.org/node/41777"
+        fun fact(key:String,value:String)=LocalDiscoveryIdentity.evidence(key,value,source,1,LocalEvidenceKind.DIRECTORY)
+        val business=place.copy(id="one",name="Spruce Kitchen",category="restaurant",socials=emptyList(),description="",
+            evidence=listOf(fact("food hygiene ID","777777"),fact("cuisine","pizza"),fact("visit notes","Outdoor seating · Takeaway available")))
+        val current=mutableStateOf(business)
+        val reply=CompletableDeferred<LocalHygiene?>()
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        assertEquals(LocalScenery.PATIO,LocalScenery.forLook(LocalMotif.look(business)))
+        ui.runOnIdle {ui.activity.setContent {
+            ReaderTheme(false) {
+                BusinessDetails(current.value,area,LocalDistanceUnit.KILOMETRES,false,false,null,{},{},{},{},
+                    checkHygiene={_,_->calls.incrementAndGet();reply.await()})
+            }
+        }}
+        ui.waitForIdle()
+        evidence("patio")
+        assertEquals(0,calls.get())
+        ui.onNodeWithText("Food hygiene record").performScrollTo().performClick()
+        ui.waitUntil(3000){calls.get()==1}
+        ui.runOnIdle {current.value=business.copy(description="Lunch and dinner")}
+        ui.onNodeWithText("Checking the food hygiene record…").assertExists()
+        reply.complete(LocalHygiene("4 out of 5",java.time.LocalDate.of(2025,2,11),"Example Council",true,true))
+        ui.waitUntil(3000){ui.onAllNodesWithText("Open agency record").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Open agency record").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("4 out of 5",substring=true).assertExists()
+        ui.onNodeWithText("New rating pending",substring=true).assertExists()
+        evidence("food-hygiene")
+        ui.runOnIdle {current.value=business.copy(id="two")}
+        ui.onNodeWithText("4 out of 5",substring=true).assertDoesNotExist()
+        ui.onNodeWithText("Food hygiene record").assertExists()
+        assertEquals(1,calls.get())
+    }
+
     @Test fun passesPrioritizeTheScheduleAndKeepActionsReachable() {
         val now = System.currentTimeMillis()
         val site = "https://coppercup.fixture.invalid"

@@ -44,7 +44,9 @@ class LocalBusinessEnrichmentTest {
         assertEquals("Wheelchair entrance: No",facts.single {it.field=="accessibility"}.value)
         assertTrue(facts.single {it.field=="special hours"}.value.contains("2026-12-25"))
         assertTrue(facts.all {it.sourceUrl=="https://examplecoffee.test/"})
-        assertTrue(LocalBusinessFacts.schema(JsonParser.parseString("""{"acceptsReservations":"yes"}""").asJsonObject,"https://examplecoffee.test/",at,LocalEvidenceKind.PUBLISHER).isEmpty())
+        val flag=LocalBusinessFacts.schema(JsonParser.parseString("""{"acceptsReservations":"yes"}""").asJsonObject,"https://examplecoffee.test/",at,LocalEvidenceKind.PUBLISHER)
+        assertEquals("reservation policy",flag.single().field)
+        assertEquals("Reservations accepted",flag.single().value)
     }
     @Test fun contactExtractionCannotAttachSiblingBranchDataOrDirectoryFooterData() {
         val html="""<meta property='og:site_name' content='Example Coffee'><a href='tel:2025550101'>Call</a><a href='mailto:hello@examplecoffee.test'>Email</a><a href='/menu'>Menu</a>"""

@@ -13,12 +13,13 @@ import app.antisocial.core.LocalMotif.*
  * near the right edge and tile only the horizon on wider screens. */
 internal enum class LocalScenery {
     TOWN, HILLS, COAST, REEF, ORBIT, SHOW, STANDS, FETE, ARCADE, CLOUDS, PARLOUR,
-    DINER, CAFE, STACKS, STUDIO, GROOVE, HOTHOUSE, JURASSIC, LANTERNS;
+    DINER, CAFE, STACKS, STUDIO, GROOVE, HOTHOUSE, JURASSIC, LANTERNS, PATIO;
 
     companion object {
         // Let an explicit setting travel with an activity. Keep a seasonal
         // scene intact and never turn a location hint into the main prop.
         fun forLook(look: LocalLook): LocalScenery {
+            if (look.occasion.food && PICNIC in look.extras) return PATIO
             when (look.occasion) {
                 YOGA, RUN, MUSIC, FILM, FITNESS, PHOTO, PICNIC -> when {
                     BEACH in look.extras -> return COAST
@@ -80,6 +81,8 @@ private val beam = shape("M-3 0H3L32 93H-32Z")
 private val cloud = shape("M0 0Q-2 -9 8 -9C10 -24 32 -24 34 -11Q46 -13 46 0Z")
 private val sparkle = shape("M0 -5L1 -1L5 0L1 1L0 5L-1 1L-5 0L-1 -1Z")
 private val pixelHill = shape("M0 32V24H8V16H16V8H24V0H40V8H48V16H56V24H64V32Z")
+private val parasol = shape("M-28 0Q-22 -14 0 -17Q22 -14 28 0Q21 8 14 0Q7 8 0 0Q-7 8 -14 0Q-21 8 -28 0Z")
+private val stripe = shape("M0 -17Q-11 -11 -14 0Q-7 8 0 0Q7 8 14 0Q11 -11 0 -17Z")
 private val streamer = shape("M0 0Q45 15 90 0")
 
 private fun DrawScope.sticker(path: Path, color: Color) {
@@ -335,6 +338,24 @@ internal fun DrawScope.scenery(scene: LocalScenery, motif: LocalMotif, width:Flo
                     panel(-12f,y-14,24f,28f,10f,if(i%2==0) Coral else lemon,BrandInk)
                     for (j in -1..1) drawLine(BrandInk,Offset(-11f,y+j*6),Offset(11f,y+j*6),1.4f)
                     drawLine(Cream,Offset(-6f,y-8),Offset(-6f,y+3),2f,StrokeCap.Round)
+                }
+            }
+        }
+        LocalScenery.PATIO -> {
+            sky(horizon)
+            sun(set,width*.31f,17f,11f)
+            // Café terrace. The two umbrellas slide out toward opposite edges.
+            for(i in 0..(width/18).toInt())
+                drawCircle(if(set.dark)set.shadow else grass,16f,Offset(i*18f,53f+i%3*3))
+            ground(57f,if(set.dark) set.shadow else Cream)
+            drawLine(BrandInk,Offset(0f,57f),Offset(width,57f),1.8f)
+            repeat(2) { side ->
+                translate(if(side==0) 21f-4f*pop else width-18f+4f*pop,if(side==0) 25f else 31f) {
+                    drawLine(BrandInk,Offset(0f,-19f),Offset(0f,46f),3f,StrokeCap.Round)
+                    sticker(parasol,if(side==0) lemon else Coral)
+                    sticker(stripe,Cream)
+                    panel(-21f,26f,42f,6f,3f,BrandMint,BrandInk)
+                    drawLine(BrandInk,Offset(-9f,46f),Offset(9f,46f),3f,StrokeCap.Round)
                 }
             }
         }

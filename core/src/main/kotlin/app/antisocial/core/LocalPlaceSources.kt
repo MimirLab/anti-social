@@ -149,7 +149,8 @@ object LocalPlaceSources {
             LocalBusiness(identity,name.take(300),category,s(tags,"description").take(4000),address,s(tags,"addr:city").take(200),geo,websites.filterNot(LocalStructuredData::accountLink),socials,
                 listOf(s(tags,"phone").take(100),s(tags,"contact:phone").take(100)).filter(String::isNotBlank).distinct(),hours,status,listOf(identity),
                 fields.filterValues(String::isNotBlank).map {(field,value)->LocalDiscoveryIdentity.evidence(field,value,url,at,LocalEvidenceKind.DIRECTORY,"© OpenStreetMap contributors · ODbL")}+
-                    listOf("website:menu","contact:menu").flatMap {LocalDiscoveryIdentity.urls(s(tags,it))}.distinct().take(3).map {LocalDiscoveryIdentity.evidence("menu",it,url,at,LocalEvidenceKind.DIRECTORY,"© OpenStreetMap contributors · ODbL")},at,
+                    listOf("website:menu","contact:menu").flatMap {LocalDiscoveryIdentity.urls(s(tags,it))}.distinct().take(3).map {LocalDiscoveryIdentity.evidence("menu",it,url,at,LocalEvidenceKind.DIRECTORY,"© OpenStreetMap contributors · ODbL")}+
+                    LocalVisit.mapFacts(tags,url,at,geo),at,
                 tags.entrySet().filter {it.key in setOf("cuisine","organic","diet:vegan","diet:vegetarian","wheelchair","brand","operator")}.flatMap {listOf(it.key,it.value.asString)}.take(32))
         }
         return LocalExtraction(businesses=places,notice=if(entries.size()>=350)"This regional batch is limited. Search publishers or narrow the area for more coverage."else null)

@@ -13,6 +13,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.Instant
 
 internal interface LocalDiscoveryBackend {
+    suspend fun hygiene(b:LocalBusiness,record:String):LocalHygiene?=null
     val yelpAvailable:Boolean get()=false
     suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness):List<LocalWebHit> = emptyList()
     suspend fun areas(text:String):List<LocalArea>
@@ -37,6 +38,17 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
         repo.awaitReady();repo.localSearchConnection(true)
         try {withTimeout(60_000){repo.tor.state.first {it.enabled&&it.ready}}}
         catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();throw SourceFailure(HealthStatus.UNAVAILABLE,"Waiting for a private search connection. No direct fallback was used.")}
+    }
+    // One deliberate check from an open card. It owns no discovery lane,
+    // never sends a name or coordinates and never writes into a saved record.
+    override suspend fun hygiene(b:LocalBusiness,record:String):LocalHygiene? {
+        if(LocalVisit.forPlace(b).hygieneRecord!=record)return null
+        val endpoint=LocalHygiene.endpoint(record) ?: return null
+        protected()
+        val p=repo.gateway.text(endpoint,maxBytes=65536,route=NetworkRoute.TOR,allowedOrigins=setOf(endpoint),
+            headers=mapOf("x-api-version" to "2","Accept" to "application/json"))
+        if(p.status!=200||p.finalUrl!=endpoint)return null
+        return LocalHygiene.read(b,record,p.text,java.time.LocalDate.now(java.time.ZoneId.of("Europe/London")))
     }
     override suspend fun areas(text:String):List<LocalArea> {protected();val p=repo.gateway.text(LocalPlaceSources.geocodeUrl(text),maxBytes=256*1024,route=NetworkRoute.TOR);return LocalPlaceSources.areas(p.text)}
     override suspend fun directory(query:LocalDiscoveryQuery):LocalExtraction = repo.localPlaces.directory(query,::protected)

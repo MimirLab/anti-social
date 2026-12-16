@@ -9,6 +9,39 @@ The [local opportunities extension](LOCAL_OPPORTUNITIES.md) adds geographically
 gated publishers, LiveWhale/SpaceAPI/Linked Events readers, offered calendar exports
 and bounded address resolution while keeping this staged delivery model.
 
+## Planning a visit (0.38.141)
+
+The directory pass keeps secondary Overture categories as searchable terms with
+their source. The primary category still labels the business. For OpenStreetMap
+places we also read [reservation tags](https://wiki.openstreetmap.org/wiki/Key:reservation),
+wheelchair access, outdoor seating and takeaway. A positive outdoor seating cue
+can give the opened food card a patio. Artwork adds no facts to the record.
+
+A reservation policy and a way to book are independent. Publisher pages can
+offer both through [structured data](https://schema.org/acceptsReservations),
+linked action targets or labelled links. We resolve references in the existing
+document, preserve both menu fields, and reject incomplete templates, account
+actions and ambiguous sets of venue links on a shared site. The selected location
+shows one Reservations button with a chooser for multiple destinations. It opens
+a published page through the reader. No availability is inferred, no booking is
+submitted and no reservation service is contacted during discovery for this feature.
+Some destinations require an interactive website to finish booking.
+
+A single [UK food establishment identifier](https://wiki.openstreetmap.org/wiki/Key:fhrs:id)
+on a map record can offer an agency link. On a live business card, tapping the
+record requests that ID through NetworkGateway over Tor, with a 64 KiB limit
+and a 20 second card deadline. An inline result needs matching ID, normalized
+name, precise location, supported rating scheme and inspection date. A conflict
+or failed request leaves the agency link available. The reader preserves the
+agency's scale and flags pending ratings and available replies. Changing branch
+or dismissing the sheet ends the check. The result never changes saved records.
+Saved-only cards use the deliberate link directly.
+
+Data from the [Food Standards Agency](https://ratings.food.gov.uk/open-data)
+via its [ratings API](https://api.ratings.food.gov.uk/help). Contains public
+sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+No agency badges or logos are reproduced.
+
 ## Offered publisher content and first-card handoff (0.38.101)
 
 SpaceAPI's current [schema](https://spaceapi.io/docs/) puts a space's areas under
