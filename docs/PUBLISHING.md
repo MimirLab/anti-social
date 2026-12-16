@@ -53,8 +53,10 @@ location when used as their reproduction example.
    APK in the GitHub releases list, the public checksums and the permanent
    redirect. It downloads the APK twice, once through the browser link and
    once through the asset API used by Obtainium. Both downloads must match
-   the signed build byte for byte. Only metadata can fall back to authenticated
-   access on an anonymous API quota error. All downloads are anonymous.
+   the signed build byte for byte. The permanent link and checksums always use
+   anonymous downloads. When the anonymous API quota runs out, the CLI can read
+   release metadata and the Actions runner can use its read-only token for the
+   asset API. Local publication still requires the anonymous asset download.
 5. Push the corresponding changes to main and inspect the
    [Android update check](https://github.com/MimirLab/anti-social/actions/workflows/android-update.yml).
    It runs on stable publication and pushes affecting the app, core, native

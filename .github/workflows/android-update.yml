@@ -39,7 +39,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Exercise publication checks
         run: python3 scripts/test_verify_release.py
-      - name: Verify Obtainium listing and download the signed APK anonymously
+      - name: Check Obtainium, the anonymous browser download and the signed APK
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}

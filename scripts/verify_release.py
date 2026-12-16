@@ -103,13 +103,28 @@ def release_assets(repo, tag, latest, feed, expected_hash=None):
 
 
 def download(url, path, limit, redirect=None):
-    # Ignore user curl configuration. Never use a token for an asset or redirect.
+    # Ignore user curl configuration. Browser links must always work anonymously.
     headers = path.with_suffix('.headers')
     accept = ['-H', 'Accept: application/octet-stream'] if url.startswith('https://api.github.com/') else []
-    status = subprocess.check_output(['curl', '-q', '--proto', '=https', '--proto-redir', '=https',
-                    '-fsSL', '--retry', '2', '--connect-timeout', '15', '--max-time', '240',
-                    '--max-filesize', str(limit), *accept, '-D', headers, '-o', path,
-                    '-w', '%{http_code}', url])
+    args = ['curl', '-q', '--proto', '=https', '--proto-redir', '=https',
+            '-fsSL', '--retry', '2', '--connect-timeout', '15', '--max-time', '240',
+            '--max-filesize', str(limit), *accept, '-D', headers, '-o', path,
+            '-w', '%{http_code}', url]
+    try:
+        status = subprocess.check_output(args)
+    except subprocess.CalledProcessError as error:
+        # Shared Actions runners can exhaust the anonymous API allowance.
+        # Only retry this repository's asset API on a confirmed quota response.
+        token = os.environ.get('GH_TOKEN')
+        if not (os.environ.get('GITHUB_ACTIONS') == 'true' and token
+                and re.fullmatch(r'https://api\.github\.com/repos/' + re.escape(REPO)
+                                 + r'/releases/assets/[0-9]+', url)
+                and error.output in (b'403', b'429') and headers.is_file()
+                and re.search(rb'^x-ratelimit-remaining:[ \t]*0[ \t]*\r?$', headers.read_bytes(), re.I | re.M)):
+            raise
+        print('Anonymous API quota reached. Verifying the asset API with Actions read access.', flush=True)
+        # Keep the token out of argv. Curl strips Authorization on cross-origin redirects.
+        status = subprocess.check_output([*args, '-H', '@-'], input=f'Authorization: Bearer {token}\n'.encode())
     require(status == b'200', 'Incomplete public download')
     if redirect:
         match = re.search(r'^location:[ \t]*(.+)$', headers.read_text(encoding='latin1'), re.I | re.M)
@@ -118,14 +133,13 @@ def download(url, path, limit, redirect=None):
 
 def metadata(repo, suffix):
     endpoint = f'repos/{repo}/{suffix}'
-    # A shared runner can exhaust the anonymous API quota. In that case only
-    # metadata may use the same read access as the publishing CLI.
+    # A shared runner can exhaust the anonymous API quota.
     raw = subprocess.run(['curl', '-q', '--proto', '=https', '-sS', '--connect-timeout', '10',
                           '--max-time', '40', '--max-filesize', '16777216', '-w', '\n%{http_code}',
                           'https://api.github.com/' + endpoint], capture_output=True, check=True)
     body, _, status = raw.stdout.rpartition(b'\n')
     if status in (b'403', b'429') and b'rate limit' in body.lower():
-        print('Anonymous API quota reached. Using GitHub CLI for release metadata only.', flush=True)
+        print('Anonymous API quota reached. Using GitHub CLI for release metadata.', flush=True)
         body = subprocess.check_output([os.environ.get('GH_CLI', 'gh'), 'api', endpoint], timeout=45)
     else:
         require(status == b'200', f'GitHub metadata returned HTTP {status.decode()}')

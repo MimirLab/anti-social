@@ -97,6 +97,33 @@ class ReleaseTests(unittest.TestCase):
                 check.download(API + '1', Path(folder)/check.ALIAS, 100)
             self.assertIn('Accept: application/octet-stream', curl.call_args.args[0])
 
+    def test_only_exhausted_actions_api_quota_can_use_read_access(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+                check.os.environ, {'GH_TOKEN': 'test-only', 'GITHUB_ACTIONS': 'true'}):
+            path = Path(folder)/check.ALIAS
+            for url, status, remaining, actions, fallback in [
+                    (API + '1', b'403', 0, 'true', True),
+                    (API + '1', b'429', 0, 'true', True),
+                    (API + '1', b'403', 1, 'true', False),
+                    (API + '1', b'404', 0, 'true', False),
+                    (API + '1', b'403', 0, 'false', False),
+                    (URL + check.ALIAS, b'403', 0, 'true', False),
+                    (API.replace(check.REPO, 'other/repo') + '1', b'403', 0, 'true', False)]:
+                check.os.environ['GITHUB_ACTIONS'] = actions
+                path.with_suffix('.headers').write_bytes(f'X-RateLimit-Remaining: {remaining}\r\n'.encode())
+                error = check.subprocess.CalledProcessError(22, 'curl', output=status)
+                with patch.object(check.subprocess, 'check_output', side_effect=[error, b'200']) as curl, \
+                        patch('builtins.print'):
+                    if fallback:
+                        check.download(url, path, 100)
+                        self.assertNotIn('test-only', str(curl.call_args.args))
+                        self.assertIn(b'Bearer test-only', curl.call_args.kwargs['input'])
+                        self.assertNotIn('--location-trusted', curl.call_args.args[0])
+                    else:
+                        with self.assertRaises(check.subprocess.CalledProcessError):
+                            check.download(url, path, 100)
+                        self.assertEqual(curl.call_count, 1)
+
     def test_downloaded_body_is_verified_even_when_github_reports_success(self):
         def api(repo, suffix):
             if suffix.startswith('commits/'):
