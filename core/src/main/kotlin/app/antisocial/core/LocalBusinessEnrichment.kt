@@ -23,7 +23,7 @@ object LocalBusinessEnrichment {
         LocalBusinessField.EMAIL to b.emails.orEmpty().sorted().joinToString("|"),
         LocalBusinessField.VISIT to LocalBusinessDetails.facts(b).joinToString("|"){it.field+":"+it.value},
         LocalBusinessField.ABOUT to b.description,
-        LocalBusinessField.MENU to b.menus.orEmpty().filterNot {it.title=="Menu highlights"&&it.partial}.joinToString("|"){it.fingerprint}
+        LocalBusinessField.MENU to b.menus.orEmpty().filterNot {it.title=="Menu highlights"&&it.partial}.joinToString("|"){it.fingerprint.ifBlank {LocalMenus.fingerprint(it)}}
     )
     fun missing(b:LocalBusiness)=snapshot(b).filterValues(String::isBlank).keys.filterNot {it==LocalBusinessField.MENU&&!LocalMenuRouting.restaurant(b)}.toSet()
     fun purpose(source:LocalPublisherSource):Set<LocalBusinessField> {
@@ -56,15 +56,38 @@ object LocalBusinessEnrichment {
         }
         return ("\""+business.name.replace('"',' ').take(160)+"\" "+area.label+" "+terms).take(512)
     }
-    fun observe(old:LocalRouteYield?,data:LocalExtraction,elapsed:Long,at:Long,calendar:Boolean=false,photoOwner:String?=null):LocalRouteYield {
-        val fields=data.businesses.flatMap {snapshot(it).filterValues(String::isNotBlank).keys}.map {it.key}.distinct().sorted()
-        val content=data.businesses.sortedBy {it.id}.joinToString("\n") {it.id+snapshot(it).values.joinToString("|")}+
+    // Readers often return a copy of the supplied branch. Attribute only
+    // the new observations, including a fresh confirmation of an old value.
+    private fun contribution(b:LocalBusiness,owner:LocalBusiness?):Map<LocalBusinessField,String> {
+        if(owner==null||b.id!=owner.id)return snapshot(b)
+        val prior=owner.evidence.toHashSet()
+        val fields=b.evidence.filterNot {it in prior}
+        fun reported(vararg names:String)=fields.asSequence().filter {it.field in names}
+            .flatMap {it.value.split(" · ").asSequence()}.toSet()
+        val sites=reported("websites","website")
+        val accounts=reported("socials","business accounts")
+        val phones=reported("phones","phone").mapNotNull(LocalBusinessContact::phoneKey).toSet()
+        val emails=reported("emails","email")
+        return snapshot(b.copy(
+            websites=b.websites.filter {it !in owner.websites||it in sites},
+            socials=b.socials.filter {it !in owner.socials||it in accounts},
+            phones=b.phones.filter {it !in owner.phones||LocalBusinessContact.phoneKey(it) in phones},
+            emails=b.emails?.filter {it !in owner.emails.orEmpty()||it in emails},
+            hours=b.hours.takeIf {it!=owner.hours||it in reported("hours")}.orEmpty(),
+            description=b.description.takeIf {it!=owner.description||it in reported("description")}.orEmpty(),
+            evidence=fields,menus=b.menus?.filterNot {it in owner.menus.orEmpty()}))
+    }
+    fun observe(old:LocalRouteYield?,data:LocalExtraction,elapsed:Long,at:Long,calendar:Boolean=false,
+        photoOwner:String?=null,owner:LocalBusiness?=null):LocalRouteYield {
+        val rows=data.businesses.sortedBy {it.id}.map {it.id to contribution(it,owner)}
+        val fields=rows.flatMap {it.second.filterValues(String::isNotBlank).keys}.map {it.key}.distinct().sorted()
+        val content=rows.joinToString("\n") {(id,values)->id+values.values.joinToString("|")}+
             data.events.sortedBy {it.id}.joinToString("\n"){listOf(it.id,it.title,it.start.identity,it.end?.identity,it.status,it.description,it.venue,it.address,it.locality,it.point,it.price,it.age,it.registrationUrl,it.organizer,it.organizerUrl).joinToString("|")}+
             data.sources.map {it.url}.sorted().joinToString("|")
         val fingerprint=LocalDiscoveryIdentity.hash(content)
         val stable=if(old?.fingerprint==fingerprint)old.stable+(if(at-old.checkedAt>=15*60000)1 else 0)else 0
         // Prices/specials can change faster than a stable identity/contact page.
-        val menu=data.businesses.any {it.menus.orEmpty().isNotEmpty()}
+        val menu=LocalBusinessField.MENU.key in fields
         val base=if(calendar)30L*60000 else 6L*3600000
         val delay=(base*(1L shl stable.coerceIn(0,5))).coerceAtMost(if(calendar)6L*3600000 else if(menu)86400000 else 7L*86400000)
         return LocalRouteYield(fields,fingerprint,stable.coerceAtMost(12),0,elapsed.coerceIn(0,120000),at,at+delay,photoOwners=

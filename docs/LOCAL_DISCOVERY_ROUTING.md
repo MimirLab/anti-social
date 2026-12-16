@@ -1095,3 +1095,33 @@ cache and failure-isolation rules.
 - [Localist API](https://developer.localist.com/doc/api).
 - [Trumba published feeds](https://www.trumba.com/help/api/customfeedurls), [25Live Publisher](https://25livepub.collegenet.com/help/api/customfeedurls).
 - [Events Manager iCalendar feeds](https://wp-events-plugin.com/documentation/event-ical-feeds/).
+
+## Observation order and visit lifetime (0.38.142)
+
+The row clock controls cache retention. A competing business value uses the
+authority and observation time of evidence for that exact field and value.
+Coordinates keep their existing directory preference. Where neither value has
+field evidence, the old row-time fallback remains. The bounded evidence list
+reserves space for selected facts and conflicting visit declarations. A late
+menu can add dishes without changing the date on previously observed hours.
+The three enrichment paths pass the captured owner to the route history so a
+copied contact field does not become a capability of the menu source.
+
+A combined Yelp listing carries the rating and count together. It records the
+origin and observation time separately when the score or weekly schedule came
+from another response. Older saved listings retain only the timestamps that
+were recorded at the time. No network lookup is needed to open a saved copy.
+
+A branch owns the optional inspection result through a menu or channel detour.
+Changing branch or agency ID starts a new visit. Automatic menu and profile
+work ends on stop or dismissal. Concurrent viewers of one announcement can
+share one bounded check. The final viewer releases it, and clearing the cache
+revokes pending checks and search receipts before removing their rows.
+
+The opt-in gallery test distinguishes its ordinary first-card journey from
+a specific target supplied privately in `antisocialGalleryTarget`. Supply a
+business with name and full address, optionally a point. The test compares the
+result to the target without giving that data to search. A sibling location
+without that address cannot satisfy this check. The opt-in shop visit records
+the number of selected accounts with readable posts and requires at least one.
+Neither test estimates coverage across the wider population.

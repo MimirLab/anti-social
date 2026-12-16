@@ -1134,8 +1134,15 @@ class Repository(val context: Context) {
         mediaInfo.cleanup(clearAll)
         videos.cleanup(clearAll)
         if(clearAll)galleries.clear()
-        if(localDiscoveryStore.isInitialized())localDiscovery.cleanup(clearAll)
-        if(localLinkStore.isInitialized())localLinks.cleanup(clearAll)
+        // Invalidate old checks before clearing their rows. No new observer
+        // can read a pre-clear receipt between those two operations.
+        if(clearAll&&localLinkStore.isInitialized())synchronized(localDiscovery) {
+            localLinks.cleanup(true)
+            localDiscovery.cleanup(true)
+        } else {
+            if(localDiscoveryStore.isInitialized())localDiscovery.cleanup(clearAll)
+            if(localLinkStore.isInitialized())localLinks.cleanup(clearAll)
+        }
         PlaceSearchVocabulary.cleanup(clearAll)
         contextReader.cleanup(clearAll)
         if(clearAll)mentionNames.clear()else mentionNames.cleanup()

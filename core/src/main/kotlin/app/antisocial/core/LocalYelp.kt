@@ -13,7 +13,13 @@ typealias LocalYelpPhoto = LocalBusinessPhoto
 
 data class LocalYelpListing(val alias:String, val source:String, val checkedAt:Long,
     val rating:Double?, val reviews:Int?, val photos:List<LocalYelpPhoto> = emptyList(),
-    val weekHours:String="", val weekEnd:Long=0, val businessKey:String="") {
+    val weekHours:String="", val weekEnd:Long=0, val businessKey:String="",
+    // Only store overrides when a projection carries facts from another observation.
+    val ratingAt:Long?=null,val ratingSource:String?=null,val hoursAt:Long?=null,val hoursSource:String?=null) {
+    val scoreTime get()=ratingAt ?: checkedAt
+    val scoreOrigin get()=ratingSource ?: source
+    val scheduleTime get()=hoursAt ?: checkedAt
+    val scheduleOrigin get()=hoursSource ?: source
     val url get()=LocalYelp.listing(alias)
 }
 
@@ -66,6 +72,9 @@ object LocalYelp {
     fun valid(r:LocalYelpListing):Boolean =
         aliasPattern.matches(r.alias)&&(r.businessKey.isEmpty()||aliasPattern.matches(r.businessKey))&&
         (yahoo(r.source)||validPage(r,r.source))&&r.checkedAt>=0&&
+        (r.ratingAt==null||r.rating!=null&&r.ratingAt>=0)&&(r.hoursAt==null||r.weekHours.isNotBlank()&&r.hoursAt>=0)&&
+        (r.ratingSource==null||r.rating!=null&&(yahoo(r.ratingSource)||validPage(r,r.ratingSource)))&&
+        (r.hoursSource==null||r.weekHours.isNotBlank()&&(yahoo(r.hoursSource)||validPage(r,r.hoursSource)))&&
         (r.rating==null||r.rating in 1.0..5.0)&&(r.reviews==null||r.reviews in 1..100000000)&&
         r.weekHours.length<=700&&r.weekEnd>=0&&r.photos.size<=18&&
         r.photos.distinctBy {photoId(it.url)}.size==r.photos.size&&r.photos.all {p->
@@ -89,9 +98,17 @@ object LocalYelp {
         val old=if(latest===a)b else a
         if(a.alias!=b.alias||a.businessKey.isNotEmpty()&&b.businessKey.isNotEmpty()&&a.businessKey!=b.businessKey)
             return if(yahoo(latest.source)&&!yahoo(old.source))old else latest
-        val score=if(latest.rating!=null)latest else old
-        val hours=if(latest.weekHours.isNotBlank())latest else old
+        fun preferOld(origin:String,time:Long,prior:String,priorTime:Long)=
+            if(yahoo(origin)!=yahoo(prior))yahoo(origin) else priorTime>time
+        val score=if(old.rating!=null&&(latest.rating==null||
+            preferOld(latest.scoreOrigin,latest.scoreTime,old.scoreOrigin,old.scoreTime)))old else latest
+        val hours=if(old.weekHours.isNotBlank()&&(latest.weekHours.isBlank()||
+            preferOld(latest.scheduleOrigin,latest.scheduleTime,old.scheduleOrigin,old.scheduleTime)))old else latest
         return latest.copy(rating=score.rating,reviews=score.reviews,photos=photos(latest.photos+old.photos),
+            ratingAt=score.scoreTime.takeUnless {it==latest.checkedAt},
+            ratingSource=score.scoreOrigin.takeUnless {it==latest.source},
+            hoursAt=hours.scheduleTime.takeUnless {it==latest.checkedAt},
+            hoursSource=hours.scheduleOrigin.takeUnless {it==latest.source},
             businessKey=latest.businessKey.ifEmpty {old.businessKey},weekHours=hours.weekHours,weekEnd=hours.weekEnd)
     }
 
@@ -140,7 +157,7 @@ object LocalYelp {
         LocalDiscoveryIdentity.evidence(field,value,url,at,LocalEvidenceKind.DIRECTORY)
     private fun record(listing:LocalYelpListing):List<LocalFieldEvidence> = with(listing) {
         listOfNotNull(evidence("Yelp listing",url,source,checkedAt),
-            rating?.let {evidence("Yelp rating",it.toString(),source,checkedAt)},
+            rating?.let {evidence("Yelp rating",it.toString(),scoreOrigin,scoreTime)},
             if(photos.isEmpty())null else evidence("Yelp photos",photos.size.toString(),source,checkedAt))
     }
 

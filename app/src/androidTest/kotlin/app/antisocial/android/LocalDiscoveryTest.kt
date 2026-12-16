@@ -607,6 +607,84 @@ class LocalDiscoveryTest {
         ui.onNodeWithText("Reservation options").assertDoesNotExist()
     }
 
+    @Test fun completedCheckSurvivesMenuButNotANewVisit() {
+        val map = "https://www.openstreetmap.org/node/41777"
+        val site = "https://sample.fixture.invalid/"
+        val a = place.copy(id="fixture-a", name="Sample Kitchen", category="restaurant",
+            menus=listOf(LocalMenu(site+"lunch.pdf","Lunch",checkedAt=2,items=listOf(LocalMenuItem("Soup")))),
+            websites=listOf(site), socials=emptyList(), description="", evidence=listOf(
+                LocalDiscoveryIdentity.evidence("food hygiene ID","777777",map,1,LocalEvidenceKind.DIRECTORY),
+                LocalDiscoveryIdentity.evidence("menu",site+"lunch.pdf",site,2,LocalEvidenceKind.PUBLISHER)))
+        val now = mutableStateOf(a)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        ui.runOnIdle { ui.activity.setContent {
+            ReaderTheme(false) {
+                BusinessDetails(now.value,area,LocalDistanceUnit.KILOMETRES,false,false,null,
+                    {},{},{},{},checkHygiene={ _,_ ->
+                        calls.incrementAndGet()
+                        LocalHygiene("4 out of 5",java.time.LocalDate.of(2025,2,11),"Example Council",false,false)
+                    })
+            }
+        }}
+        ui.waitForIdle()
+        assertEquals(0,calls.get())
+        ui.onNodeWithText("Food hygiene record").performScrollTo().performClick()
+        ui.waitUntil(5000) {ui.onAllNodesWithText("Open agency record").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("4 out of 5",substring=true).assertExists()
+        ui.onNodeWithTag("Read restaurant menu").performScrollTo().performClick()
+        ui.waitUntil(5000) {ui.onAllNodesWithTag("Restaurant menu").fetchSemanticsNodes().isNotEmpty()}
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        ui.waitUntil(5000) {ui.onAllNodesWithTag("Business details").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("4 out of 5",substring=true).performScrollTo().assertIsDisplayed()
+        evidence("inspection-after-menu")
+        ui.runOnIdle { now.value=a.copy(id="fixture-b") }
+        ui.onNodeWithText("4 out of 5",substring=true).assertDoesNotExist()
+        ui.runOnIdle { now.value=a }
+        ui.onNodeWithText("4 out of 5",substring=true).assertDoesNotExist()
+        ui.onNodeWithText("Food hygiene record").assertExists()
+        assertEquals(1,calls.get())
+    }
+
+    @Test fun aLateMenuCannotRestoreOldHoursOrChangeASavedCopy() = runBlocking(Dispatchers.IO) {
+        val store=repo.localDiscovery
+        val at=System.currentTimeMillis()-5000
+        fun row(hours:String,time:Long)=place.copy(id="fixture-menu-delay",hours=hours,checkedAt=time,
+            evidence=listOf(LocalFieldEvidence("hours",hours,place.websites.first(),time,LocalEvidenceKind.PUBLISHER)))
+        fun put(b:LocalBusiness){store.ingest(LocalExtraction(businesses=listOf(b)),area)}
+        val first=row("09-17",at)
+        put(first)
+        store.save(first)
+        try {
+            put(row("09-15",at+1000))
+            put(first.copy(checkedAt=at+2000,menus=listOf(LocalMenu("https://venue.fixture.invalid/lunch","Lunch",checkedAt=at+2000,items=listOf(LocalMenuItem("Soup"))))))
+            val merged=requireNotNull(store.business(first.id))
+            assertEquals("Soup",merged.menus!!.single().items.single().name)
+            assertEquals(first,store.businesses(area,true).first {it.id==first.id})
+            assertEquals("09-15",merged.hours)
+        } finally {store.removeSaved(first.id)}
+    }
+
+    @Test fun leavingARestaurantStopsAnIneligibleMenu() {
+        val entered=CompletableDeferred<Unit>()
+        val stopped=CompletableDeferred<Unit>()
+        val controller=ui.runOnIdle {model.localSearch}
+        val restaurant=place.copy(category="restaurant",websites=listOf("https://restaurant.fixture.invalid/"))
+        ui.runOnIdle {
+            controller.backend=object:LocalDiscoveryBackend by fixture(LocalExtraction()) {
+                override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                    entered.complete(Unit)
+                    try {awaitCancellation()} finally {stopped.complete(Unit)}
+                }
+            }
+            controller.menu(restaurant,true)
+        }
+        ui.waitUntil(5000){entered.isCompleted}
+        ui.runOnIdle {controller.menu(place.copy(id="fixture-other"))}
+        ui.waitUntil(3000){stopped.isCompleted}
+        assertNull(controller.state.value.menuLoading)
+    }
+
     @Test fun aHygieneCheckWaitsForATapAndNeverLeaksAcrossBranches() {
         val source="https://www.openstreetmap.org/node/41777"
         fun fact(key:String,value:String)=LocalDiscoveryIdentity.evidence(key,value,source,1,LocalEvidenceKind.DIRECTORY)
@@ -1787,6 +1865,94 @@ class LocalDiscoveryTest {
         assertEquals(anchors.first().id,groups.single().primary.id)
         ui.onNodeWithText("14 nearby locations").assertIsDisplayed()
         evidence("sparse-chain-one-card")
+    }
+
+    @Test fun sharedAnnouncementReadFollowsTheRemainingViewerAndStopsWithTheLast():Unit=runBlocking {
+        val links=repo.localLinks
+        val url="https://news.fixture.invalid/learn"
+        val event=LocalEvent("fixture-shared","Repair night",LocalEventTime("2027-02-10",allDay=true),urls=listOf(url))
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val stopped=CompletableDeferred<Unit>()
+        val saved=links.probe
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        try {
+            links.probe={_,_->
+                calls.incrementAndGet()
+                entered.complete(Unit)
+                release.await()
+                LocalLinkCheck(url,LocalLinkState.AVAILABLE,checkedAt=System.currentTimeMillis())
+            }
+            withTimeout(8_000) {
+                val one=launch {links.inspect(event)}
+                entered.await()
+                val two=launch {links.inspect(event)}
+                while(links.viewers()!=2)delay(10)
+                one.cancelAndJoin()
+                assertEquals(1,links.viewers())
+                release.complete(Unit)
+                two.join()
+                assertEquals(1,calls.get())
+                assertEquals(LocalLinkState.AVAILABLE,links.check(url,event)?.state)
+                links.inspect(event)
+                assertEquals(1,calls.get())
+                val next=event.copy(title="Book drive",id="fixture-book",urls=listOf(url+"2"))
+                val started=CompletableDeferred<Unit>()
+                links.probe={_,_->try {started.complete(Unit);awaitCancellation()}finally {stopped.complete(Unit)}}
+                val last=launch {links.inspect(next)}
+                started.await()
+                last.cancelAndJoin()
+                stopped.await()
+                assertEquals(0,links.viewers())
+                assertNull(links.check(url+"2",next))
+            }
+        } finally {release.complete(Unit);links.probe=saved;links.cleanup(true)}
+    }
+
+    @Test fun clearCannotBeUndoneByALateAnnouncementOrAQueuedReceipt():Unit=runBlocking {
+        val links=repo.localLinks
+        val url="https://news.fixture.invalid/makers"
+        val event=LocalEvent("fixture-clear","Maker night",LocalEventTime("2027-02-10",allDay=true),urls=listOf(url))
+        val old=links.probe
+        val started=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val finished=CompletableDeferred<Unit>()
+        val admitted=links.admission()
+        try {
+            links.probe={_,_->
+                try {withContext(NonCancellable) {
+                    started.complete(Unit)
+                    release.await()
+                    LocalLinkCheck(url,LocalLinkState.AVAILABLE,checkedAt=System.currentTimeMillis())
+                }} finally {finished.complete(Unit)}
+            }
+            withTimeout(8000) {
+                val inspection=launch {links.inspect(event)}
+                started.await()
+                val blocked=java.util.concurrent.CountDownLatch(1)
+                val receipt=synchronized(repo.localDiscovery) {
+                    val writer=launch(Dispatchers.IO) {
+                        blocked.countDown()
+                        links.rememberReadable(url,"Old result",event,admitted)
+                    }
+                    assertTrue(blocked.await(3,java.util.concurrent.TimeUnit.SECONDS))
+                    links.cleanup(true)
+                    repo.localDiscovery.cleanup(true)
+                    writer
+                }
+                release.complete(Unit)
+                finished.await()
+                inspection.join()
+                receipt.join()
+                assertNull(links.check(url,event))
+                assertEquals(0,links.viewers())
+                var checked=false
+                links.probe={_,_->checked=true;LocalLinkCheck(url,LocalLinkState.UNAVAILABLE,checkedAt=System.currentTimeMillis())}
+                links.inspect(event)
+                assertTrue(checked)
+                assertEquals(LocalLinkState.UNAVAILABLE,links.check(url,event)?.state)
+            }
+        } finally {release.complete(Unit);links.probe=old;links.cleanup(true)}
     }
 
     @Test fun announcementActionsAndEvidenceDeduplicateAndDeadLinksStayOutOfTheButtons() {

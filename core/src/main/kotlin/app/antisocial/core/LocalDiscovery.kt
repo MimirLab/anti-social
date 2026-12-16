@@ -189,37 +189,58 @@ object LocalDiscoveryMerge {
     }
     fun sameBusiness(a:LocalBusiness,b:LocalBusiness)=LocalBusinessIdentity.same(a,b)
     private fun rank(evidence:List<LocalFieldEvidence>,field:String,value:String?=null)=evidence.filter {it.field==field&&(value==null||it.value==value)}.minOfOrNull {it.kind.ordinal} ?: 99
-    private fun pointRank(business:LocalBusiness):Int {
-        val p=business.point ?: return Int.MAX_VALUE
-        return business.evidence.filter {it.field=="location"&&it.value=="${p.latitude},${p.longitude}"}.minOfOrNull {field->
-            field.kind.ordinal*100+if(field.kind!=LocalEvidenceKind.DIRECTORY)0 else when {
-                field.sourceUrl.toHttpUrlOrNull()?.host?.let {it=="openstreetmap.org"||it.endsWith(".openstreetmap.org")}==true->0
-                field.license?.contains("Overture Maps")==true->10
-                else->40
-            }
-        } ?: 9900
+    // Row time controls retention. Only a matching observation can date a fact.
+    private fun authority(e:LocalFieldEvidence):Int = e.kind.ordinal*100+when {
+        e.field!="location"||e.kind!=LocalEvidenceKind.DIRECTORY->0
+        e.sourceUrl.toHttpUrlOrNull()?.host?.let {it=="openstreetmap.org"||it.endsWith(".openstreetmap.org")}==true->0
+        e.license?.contains("Overture Maps")==true->10
+        else->40
     }
+    private val strongest=compareBy<LocalFieldEvidence>(::authority).thenByDescending {it.checkedAt}
+    private fun observation(b:LocalBusiness,field:String,value:String)=b.evidence.asSequence()
+        .filter {it.field==field&&it.value==value}.minWithOrNull(strongest)
+
     fun business(a:LocalBusiness,b:LocalBusiness):LocalBusiness {
-        fun value(field:String,x:String,y:String)=if(x.isBlank()||y.isNotBlank()&&(rank(b.evidence,field,y)<rank(a.evidence,field,x)||rank(b.evidence,field,y)==rank(a.evidence,field,x)&&b.checkedAt>a.checkedAt))y else x
+        val selected=ArrayList<LocalFieldEvidence>(8)
+        fun value(field:String,x:String,y:String,prefer:Int=0):String {
+            val left=if(x.isBlank())null else observation(a,field,x)
+            val right=if(y.isBlank())null else observation(b,field,y)
+            val useRight=when {
+                y.isBlank()->false
+                x.isBlank()->true
+                prefer!=0->prefer>0
+                right==null->left==null&&b.checkedAt>a.checkedAt
+                left==null->true
+                else->strongest.compare(right,left)<0
+            }
+            (if(useRight)right else left)?.let(selected::add)
+            return if(useRight)y else x
+        }
         // A directory's SEO headline is not a business rename. Between
         // equally authoritative observations, prefer the undecorated name;
         // keep both observations and their source text in the evidence.
         fun headline(value:String)=Regex("^(?:highly|top|best) rated\\b|\\s[–—|]\\s.*\\b(?:in|near)\\b",RegexOption.IGNORE_CASE).containsMatchIn(value)
-        val name=when {
-            rank(a.evidence,"name",a.name)!=rank(b.evidence,"name",b.name)->value("name",a.name,b.name)
-            headline(a.name)&&!headline(b.name)&&b.name.isNotBlank()->b.name
-            headline(b.name)&&!headline(a.name)&&a.name.isNotBlank()->a.name
-            else->value("name",a.name,b.name)
-        }
-        val point=if(a.point==null||b.point!=null&&(pointRank(b)<pointRank(a)||pointRank(b)==pointRank(a)&&b.checkedAt>a.checkedAt))b.point else a.point
+        val name=value("name",a.name,b.name,when {
+            rank(a.evidence,"name",a.name)!=rank(b.evidence,"name",b.name)->0
+            headline(a.name)&&!headline(b.name)->1
+            headline(b.name)&&!headline(a.name)->-1
+            else->0
+        })
+        fun coordinates(p:LocalPoint?)=p?.let {"${it.latitude},${it.longitude}"}.orEmpty()
+        val chosen=value("location",coordinates(a.point),coordinates(b.point))
+        val point=if(chosen==coordinates(b.point))b.point else a.point
         val generic=setOf("","LocalBusiness","Organization","Place")
-        val category=when {a.category !in generic&&b.category in generic->a.category;b.category !in generic&&a.category in generic->b.category;else->value("category",a.category,b.category)}
+        val category=value("category",a.category,b.category,when {
+            a.category !in generic&&b.category in generic->-1
+            b.category !in generic&&a.category in generic->1
+            else->0
+        })
         return a.copy(name=name,category=category,yelp=LocalYelp.merge(a.yelp,b.yelp),
             websitePhotos=LocalBusinessPhotos.merge(a.websitePhotos,b.websitePhotos),description=value("description",a.description,b.description),
             address=value("address",a.address,b.address),locality=value("locality",a.locality,b.locality),point=point,
             websites=(a.websites+b.websites).distinct().take(12),socials=(a.socials+b.socials).distinct().take(24),phones=(a.phones+b.phones).distinct().take(8),
             hours=value("hours",a.hours,b.hours),status=value("status",a.status,b.status),sourceIds=(a.sourceIds+b.sourceIds).distinct().take(32),
-            evidence=evidence(a.evidence+b.evidence),checkedAt=maxOf(a.checkedAt,b.checkedAt),keywords=(a.keywords+b.keywords).distinct().take(64),emails=(a.emails.orEmpty()+b.emails.orEmpty()).distinct().take(8).takeIf {it.isNotEmpty()},related=(a.related.orEmpty()+b.related.orEmpty()).distinct().take(16).takeIf {it.isNotEmpty()},menus=LocalMenus.merge(a.menus.orEmpty()+b.menus.orEmpty()).takeIf {it.isNotEmpty()})
+            evidence=evidence(a.evidence+b.evidence,selected),checkedAt=maxOf(a.checkedAt,b.checkedAt),keywords=(a.keywords+b.keywords).distinct().take(64),emails=(a.emails.orEmpty()+b.emails.orEmpty()).distinct().take(8).takeIf {it.isNotEmpty()},related=(a.related.orEmpty()+b.related.orEmpty()).distinct().take(16).takeIf {it.isNotEmpty()},menus=LocalMenus.merge(a.menus.orEmpty()+b.menus.orEmpty()).takeIf {it.isNotEmpty()})
     }
     fun businesses(values:List<LocalBusiness>):List<LocalBusiness> {
         val records=linkedMapOf<String,LocalBusiness>()
@@ -257,16 +278,31 @@ object LocalDiscoveryMerge {
         val current=LocalDocumentWashing.text(first.description);val previous=LocalDocumentWashing.text(other.description)
         val prefix=current.replace(Regex("(?:\\.{3}|…)\\s*$"),"").trim()
         val description=if(current.isBlank()||prefix.length>=60&&previous.startsWith(prefix)&&previous.length>current.length)previous else current
-        return first.copy(id=a.id,description=description,venue=first.venue.ifBlank {other.venue},address=first.address.ifBlank {other.address},
-            locality=first.locality.ifBlank {other.locality},point=first.point ?: other.point,organizer=first.organizer.ifBlank {other.organizer},organizerUrl=first.organizerUrl ?: other.organizerUrl,
-            urls=(first.urls+other.urls).distinct().take(24),registrationUrl=first.registrationUrl ?: other.registrationUrl,price=first.price.ifBlank {other.price},age=first.age.ifBlank {other.age},
+        // A revision can move an occurrence or withdraw ticketing. Keep its
+        // source history, but do not project old logistics as current actions.
+        val moved=first.online!=other.online||
+            first.address.isNotBlank()&&other.address.isNotBlank()&&
+                (street(first.address) ?: LocalDiscoveryIdentity.name(first.address))!=(street(other.address) ?: LocalDiscoveryIdentity.name(other.address))||
+            first.point!=null&&other.point!=null&&first.point.distanceKm(other.point)>0.5||
+            shared&&first.venue.isNotBlank()&&other.venue.isNotBlank()&&
+                LocalDiscoveryIdentity.name(first.venue)!=LocalDiscoveryIdentity.name(other.venue)
+        val revised=moved||shared&&first.start.identity!=other.start.identity||
+            first.status.lowercase() in setOf("cancelled","canceled","postponed","rescheduled")
+        val location=if(moved)first else other
+        val terms=if(revised)first else other
+        return first.copy(id=a.id,description=if(revised)current else description,venue=first.venue.ifBlank {location.venue},address=first.address.ifBlank {location.address},
+            locality=first.locality.ifBlank {location.locality},point=first.point ?: location.point,organizer=first.organizer.ifBlank {other.organizer},organizerUrl=first.organizerUrl ?: other.organizerUrl,
+            urls=(first.urls+other.urls).distinct().take(24),registrationUrl=first.registrationUrl ?: terms.registrationUrl,price=first.price.ifBlank {terms.price},age=first.age.ifBlank {terms.age},
             sourceIds=(first.sourceIds+other.sourceIds).distinct().take(32),evidence=evidence(first.evidence+other.evidence),checkedAt=first.checkedAt,image=first.image ?: other.image)
     }
-    private fun evidence(values:List<LocalFieldEvidence>):List<LocalFieldEvidence> {
+    private fun evidence(values:List<LocalFieldEvidence>,selected:List<LocalFieldEvidence> = emptyList()):List<LocalFieldEvidence> {
         var size=0
         val recent=values.sortedByDescending {it.checkedAt}.distinctBy {listOf(it.field,it.value,it.sourceUrl)}
         val representatives=recent.sortedWith(compareBy<LocalFieldEvidence>{it.kind.ordinal}.thenByDescending {it.checkedAt}).distinctBy {it.field}
-        return (representatives+recent).distinctBy {listOf(it.field,it.value,it.sourceUrl)}.take(96).filter {field->
+        // Reserve room for winning observations and both sides of a visit
+        // conflict before filling the bounded history with incidental details.
+        val visit=if(selected.isEmpty())emptyList() else LocalVisit.decisions(values)
+        return (selected+visit+representatives+recent).distinctBy {listOf(it.field,it.value,it.sourceUrl)}.take(96).filter {field->
             val cost=field.field.length+field.value.length+field.sourceUrl.length+field.excerpt.length+(field.license?.length ?: 0)
             if(size+cost<=32*1024){size+=cost;true}else false
         }

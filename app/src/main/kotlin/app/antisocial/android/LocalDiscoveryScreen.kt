@@ -2,6 +2,7 @@
 package app.antisocial.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -174,12 +175,18 @@ import java.time.format.DateTimeFormatter
         TextButton(onClick={showPanel(null);controller.search(force=true)}){Text("Refresh public sources")}
         Spacer(Modifier.height(24.dp))
     }}
-    LaunchedEffect(business?.id){business?.let {controller.menu(it)} ?: controller.stopMenu()}
     business?.let {selected->
         val value=state.businesses.firstOrNull {it.id==selected.id} ?: state.businesses.firstOrNull {LocalDiscoveryMerge.sameBusiness(selected,it)} ?: selected
-        DisposableEffect(value.id,state.savedOnly,value.address.isNotBlank()) {
+        // Follow the resolved branch across alias reconciliation. Stopping the
+        // Activity can leave the entire detail sheet in composition.
+        val eligible=remember(value){LocalMenuRouting.restaurant(value)}
+        LifecycleStartEffect(value.id,state.area,state.savedOnly,eligible) {
+            controller.menu(value)
+            onStopOrDispose {controller.stopMenu()}
+        }
+        LifecycleStartEffect(value.id,state.savedOnly,value.address.isNotBlank()) {
             controller.inspectAccounts(value.id)
-            onDispose {controller.stopAccounts()}
+            onStopOrDispose {controller.stopAccounts()}
         }
         val locations=state.groups.firstOrNull {group->group.locations.any {it.id==value.id}}?.locations.orEmpty()
         BusinessDetails(value,state.area,state.unit,value.id in state.saved,repo=vm.repo,published=state.publishedLinks[value.id].orEmpty(),menuLoading=state.menuLoading==value.id,onMenuRefresh=if(state.savedOnly)null else ({controller.menu(value,true)}),onDismiss={business=null},onSave={controller.save(value)},
@@ -214,6 +221,10 @@ import java.time.format.DateTimeFormatter
     locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),checkHygiene:(suspend (LocalBusiness,String)->LocalHygiene?)?=null,
     activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
+    val visit=remember(value.id,value.evidence){LocalVisit.forPlace(value)}
+    // Keep the reader's requested inspection alive while a child sheet replaces
+    // the details. A different branch or record always starts without a result.
+    val inspection=visit.hygieneRecord?.let {record->rememberInspection(value,record,checkHygiene)}
     var menuOpen by remember(value.id) { mutableStateOf(false) }
     var gallery by remember(value.id) { mutableStateOf<String?>(null) }
     val listing=value.yelp
@@ -246,7 +257,6 @@ import java.time.format.DateTimeFormatter
         catch(_:android.content.ActivityNotFoundException){android.widget.Toast.makeText(context,"No app is available for this contact action",android.widget.Toast.LENGTH_SHORT).show()}
     }
     val facts = remember(value) { LocalBusinessDetails.facts(value) }
-    val visit = remember(value.id,value.evidence) { LocalVisit.forPlace(value) }
     var showBookings by remember(value.id) { mutableStateOf(false) }
     val category = LocalBusinessContact.category(value.category)
         .takeUnless { it in setOf("Local Business", "Organization", "Place") }
@@ -357,9 +367,7 @@ import java.time.format.DateTimeFormatter
             }
             val details = facts.filter { it.field in LocalBusinessDetails.text && it.field != "special hours" }
             if (details.isNotEmpty()||visit.hygieneRecord!=null) DetailGroup("Visit details") {
-                visit.hygieneRecord?.let { record ->
-                    HygieneDetails(value,record,checkHygiene,onRead)
-                }
+                inspection?.let {HygieneDetails(it,onRead)}
                 details.forEach { field ->
                     Column(Modifier.padding(horizontal=16.dp, vertical=6.dp), verticalArrangement=Arrangement.spacedBy(3.dp)) {
                         Text(LocalBusinessDetails.text.getValue(field.field),style=MaterialTheme.typography.labelMedium,
@@ -616,28 +624,37 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
 
 /** A deliberate, card-scoped check. Dismissal and a branch change cancel the
  * request, while unrelated photo/menu updates preserve the open inspection. */
-@Composable private fun HygieneDetails(
-    business:LocalBusiness, record:String,
-    check:(suspend (LocalBusiness,String)->LocalHygiene?)?, onRead:(String)->Unit
-) = key(record,business.id,business.name,business.address,business.point) {
-    var requested by remember { mutableStateOf(false) }
-    var finished by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<LocalHygiene?>(null) }
+private class Inspection(val record:String,val available:Boolean) {
+    var requested by mutableStateOf(false)
+    var finished by mutableStateOf(false)
+    var result by mutableStateOf<LocalHygiene?>(null)
+}
+
+@Composable private fun rememberInspection(
+    business:LocalBusiness,record:String,check:(suspend (LocalBusiness,String)->LocalHygiene?)?
+):Inspection {
+    val state=remember(record,business.id,business.name,business.address,business.point,check!=null) {
+        Inspection(record,check!=null)
+    }
+    if(state.requested&&!state.finished&&check!=null)LaunchedEffect(state) {
+        try {
+            state.result=withTimeoutOrNull(20_000) {withContext(Dispatchers.IO) {check(business,record)}}
+        } catch(cancel:CancellationException) {
+            currentCoroutineContext().ensureActive()
+        } catch(_:Exception) {
+            // A missing or incompatible response says nothing about the business.
+        } finally {state.finished=true}
+    }
+    return state
+}
+
+@Composable private fun HygieneDetails(state:Inspection,onRead:(String)->Unit) {
     val label="Food Standards Agency"
     when {
-        !requested || check==null -> DetailRow(Icons.Rounded.Info,label,"Food hygiene record",onClick={
-            if(check==null)onRead(record) else requested=true
+        !state.requested -> DetailRow(Icons.Rounded.Info,label,"Food hygiene record",onClick={
+            if(!state.available)onRead(state.record) else state.requested=true
         })
-        !finished -> {
-            LaunchedEffect(Unit) {
-                try {
-                    result=withTimeoutOrNull(20_000) {withContext(Dispatchers.IO) {check(business,record)}}
-                } catch(cancel:CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                } catch(_:Exception) {
-                    // A missing or incompatible response says nothing about the business.
-                } finally {finished=true}
-            }
+        !state.finished -> {
             Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 ReaderActivityMark(true,Modifier.size(20.dp))
@@ -645,7 +662,7 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
             }
         }
         else -> {
-            val inspection=result
+            val inspection=state.result
             val detail=if(inspection==null)"Couldn’t verify a result for this location." else buildString {
                 append(inspection.result)
                 append(" · Inspected ")
@@ -655,7 +672,7 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
                 if(inspection.hasReply)append("\nBusiness response available")
             }
             DetailRow(Icons.Rounded.Info,"Food hygiene · "+label,detail)
-            TextButton(onClick={onRead(record)},modifier=Modifier.padding(horizontal=10.dp)) {
+            TextButton(onClick={onRead(state.record)},modifier=Modifier.padding(horizontal=10.dp)) {
                 Text("Open agency record")
             }
         }

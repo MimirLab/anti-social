@@ -24,6 +24,14 @@ class LocalGalleryLiveTest {
             args.getString("antisocialIsolatedFixtureDevice")=="true")
         val area=LocalLiveInput.area()
         val query=LocalLiveInput.text("antisocialGalleryQuery",160)
+        // A requested branch is a measurement target only. Never seed search
+        // with its data or silently fall back to a nearby result.
+        val target=if(args.containsKey("antisocialGalleryTarget"))LocalLiveInput.business("antisocialGalleryTarget") else null
+        if(target!=null)require(target.address.isNotBlank())
+        fun matches(row:LocalBusiness)=target==null||(
+            LocalDiscoveryIdentity.name(row.address)==LocalDiscoveryIdentity.name(target.address)&&
+                LocalDiscoveryMerge.businessName(row.name)==LocalDiscoveryMerge.businessName(target.name)&&
+                (target.point==null||row.point?.let {it.distanceKm(requireNotNull(target.point))<=0.2}==true))
         val repo=(ui.activity.application as AntiSocialApplication).repo
         runBlocking {repo.awaitReady()}
         runBlocking(Dispatchers.IO){repo.localDiscovery.cleanup(true)}
@@ -41,6 +49,7 @@ class LocalGalleryLiveTest {
             File(dir,"$name.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
             bitmap.recycle()
         }
+        trace(if(target==null)"goal first visible business" else "goal requested branch")
         val siteOnly=args.getString("antisocialGalleryWebsiteOnly")=="true"
         if(siteOnly)trace("Yelp detail reader disabled for website fallback test")
         val watched=object:LocalDiscoveryBackend by backend {
@@ -71,15 +80,30 @@ class LocalGalleryLiveTest {
                 controller.text(query)
                 controller.search(force=true)
             }
-            ui.waitUntil(110000){controller.state.value.businesses.isNotEmpty()||controller.state.value.phase==LocalSearchPhase.COMPLETE}
+            ui.waitUntil(110000){
+                val current=controller.state.value
+                current.groups.any {it.locations.any(::matches)}||current.phase==LocalSearchPhase.COMPLETE
+            }
             val state=controller.state.value
             trace("deck "+state.businesses.size+" ready="+repo.tor.state.value.ready+" originals="+repo.prefs.originalFallback+" "+state.coverage)
             screen("deck")
-            val owner=state.groups.firstOrNull()?.locations?.firstOrNull() ?: error("No business delivered")
+            val group=state.groups.firstOrNull {it.locations.any(::matches)} ?: error("No matching business delivered")
+            val owner=if(target==null)group.primary else group.locations.single(::matches)
             trace("open "+owner.name+" / "+owner.address+" / "+owner.locality+" / "+owner.category)
-            ui.waitUntil(8000){exists("Business "+owner.id)}
-            ui.onNodeWithTag("Business "+owner.id).performClick()
+            val card="Business "+group.primary.id
+            if(!exists(card))ui.onNodeWithTag("Local discovery results").performScrollToNode(hasTestTag(card))
+            ui.onNodeWithTag(card).performClick()
             ui.waitUntil(6000){exists("Business details")}
+            if(owner.id!=group.primary.id) {
+                ui.onNodeWithTag("Choose business location").performScrollTo().performClick()
+                val branch="Business location "+owner.id
+                repeat(group.locations.size/12) {
+                    if(!exists(branch))ui.onNodeWithText("Show more locations").performScrollTo().performClick()
+                }
+                ui.onNodeWithTag(branch).performScrollTo().performClick()
+                ui.waitUntil(6000){!exists(branch)}
+                ui.onNodeWithText(owner.address).assertExists()
+            }
             try {
                 ui.waitUntil(34000){exists("Business photos")}
             } finally {

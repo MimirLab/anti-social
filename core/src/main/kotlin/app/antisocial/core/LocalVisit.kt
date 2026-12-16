@@ -84,20 +84,32 @@ data class LocalVisit(val policy:String?,val bookings:List<String>,val hygieneRe
             return facts
         }
 
-        fun forPlace(b:LocalBusiness):LocalVisit {
-            val records=b.evidence.filter {it.field=="food hygiene ID"&&it.kind==LocalEvidenceKind.DIRECTORY&&
-                osmRecord.matches(it.sourceUrl)&&it.value.matches(fhrsId)}.map {it.value}.distinct()
-            val hygiene=records.singleOrNull()?.let {"https://ratings.food.gov.uk/business/$it"}
-            val declarations=b.evidence.filter {it.field=="reservation policy"&&it.value in policies.values||it.field=="booking"}
-                .sortedWith(compareBy<LocalFieldEvidence>{it.kind.ordinal}.thenByDescending {it.checkedAt})
-            val rules=declarations.filter {it.field=="reservation policy"}.groupBy {it.sourceUrl}.values.flatMap {observations->
+        private fun identifiers(rows:List<LocalFieldEvidence>)=rows.filter {
+            it.field=="food hygiene ID"&&it.kind==LocalEvidenceKind.DIRECTORY&&
+                osmRecord.matches(it.sourceUrl)&&it.value.matches(fhrsId)
+        }.distinctBy {it.value}.take(2)
+        private fun declarations(rows:List<LocalFieldEvidence>)=rows.filter {
+            it.field=="reservation policy"&&it.value in policies.values||it.field=="booking"
+        }.sortedWith(compareBy<LocalFieldEvidence>{it.kind.ordinal}.thenByDescending {it.checkedAt})
+        private fun currentRules(rows:List<LocalFieldEvidence>)=rows.filter {it.field=="reservation policy"}
+            .groupBy {it.sourceUrl}.values.flatMap {observations->
                 val latest=observations.first()
                 observations.filter {it.kind==latest.kind&&it.checkedAt==latest.checkedAt}
             }
+        internal fun decisions(rows:List<LocalFieldEvidence>):List<LocalFieldEvidence> {
+            val declarations=declarations(rows)
+            return identifiers(rows.sortedByDescending {it.checkedAt})+
+                currentRules(declarations).distinctBy {it.value}.take(2)+
+                declarations.filter {it.field=="reservation policy"&&it.value==policies["no"]}.distinctBy {it.sourceUrl}.take(6)
+        }
+        fun forPlace(b:LocalBusiness):LocalVisit {
+            val hygiene=identifiers(b.evidence).singleOrNull()?.let {"https://ratings.food.gov.uk/business/${it.value}"}
+            val declarations=declarations(b.evidence)
+            val rules=currentRules(declarations)
             val strongest=rules.firstOrNull()?.kind
             val policy=rules.filter {it.kind==strongest}.map {it.value}.distinct().singleOrNull()
             val links=declarations.filter {it.field=="booking"}.mapNotNull {row->
-                if(rules.any {it.sourceUrl==row.sourceUrl&&it.value==policies["no"]&&it.checkedAt>row.checkedAt})return@mapNotNull null
+                if(declarations.any {it.field=="reservation policy"&&it.sourceUrl==row.sourceUrl&&it.value==policies["no"]&&it.checkedAt>row.checkedAt})return@mapNotNull null
                 booking(row.value)?.let {row.copy(value=it)}
             }.distinctBy {LocalMenuEditions.linkKey(it.value)}
             val negative=policy==policies["no"]

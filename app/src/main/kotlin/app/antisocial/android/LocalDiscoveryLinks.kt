@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.ConcurrentHashMap
 
 internal enum class LocalLinkState { UNCHECKED, CHECKING, AVAILABLE, UNAVAILABLE }
 internal data class LocalLinkCheck(val url:String,val state:LocalLinkState,val destination:String=url,val title:String="",val checkedAt:Long=0,val recovered:Boolean=false,val archivedAt:Long?=null)
@@ -18,7 +17,9 @@ internal data class LocalLinkCheck(val url:String,val state:LocalLinkState,val d
 internal class LocalDiscoveryLinks(private val repo:Repository) {
     val state=MutableStateFlow<Map<String,LocalLinkCheck>>(emptyMap())
     private val permits=Semaphore(2)
-    private val pending=ConcurrentHashMap<String,CompletableDeferred<LocalLinkCheck>>()
+    private class Read(val current:()->Boolean,val job:Deferred<Unit>,var viewers:Int=1)
+    private val pending=mutableMapOf<String,Read>()
+    @Synchronized internal fun viewers()=pending.values.sumOf {it.viewers}
     @Volatile private var generation=0L
     internal var probe:suspend (String,LocalEvent)->LocalLinkCheck={url,event->
         val target=repo.routes.recognize(url)?.takeIf {it.platform!=Platform.RSS}
@@ -48,56 +49,101 @@ internal class LocalDiscoveryLinks(private val repo:Repository) {
         when(value.state){LocalLinkState.AVAILABLE->System.currentTimeMillis()-value.checkedAt in 0..30L*60000;LocalLinkState.UNAVAILABLE->System.currentTimeMillis()-value.checkedAt in 0..5L*60000;else->true}
     fun check(url:String,event:LocalEvent,values:Map<String,LocalLinkCheck> = state.value):LocalLinkCheck?=values[key(url,event)]?.takeIf(::fresh)
     @Synchronized fun cleanup(clear:Boolean) {
-        if(clear){generation++;state.update {old->old.filterValues {it.state==LocalLinkState.CHECKING}}}
-        else state.update {old->old.filterValues(::fresh)}
+        if(!clear){state.update {old->old.filterValues(::fresh)};return}
+        generation++
+        val jobs=pending.values.toList()
+        pending.clear()
+        state.value=emptyMap()
+        jobs.forEach {it.job.cancel()}
     }
-    private fun show(key:String,value:LocalLinkCheck) {state.update {old->LinkedHashMap(old).apply {remove(key);put(key,value);while(size>128)remove(keys.first())}}}
-    private fun cached(key:String)=repo.localDiscovery.cache(key)?.let {runCatching {repo.gson.fromJson(it,LocalLinkCheck::class.java).takeIf(::fresh)}.getOrNull()}
-    internal fun rememberReadable(url:String,title:String,event:LocalEvent) {
-        val canonical=LocalDiscoveryPresentation.url(url,repo.cleaner::clean) ?: return
-        val value=LocalLinkCheck(canonical,LocalLinkState.AVAILABLE,canonical,title.take(120),System.currentTimeMillis());val key=key(canonical,event)
-        repo.localDiscovery.cache(key,repo.gson.toJson(value),30*60000);show(key,value)
-    }
-    suspend fun inspect(event:LocalEvent,force:Boolean=false,includeSources:Boolean=false)=withContext(Dispatchers.IO) {
-        val all=LocalDiscoveryPresentation.eventLinks(if(includeSources)event.copy(urls=(event.urls+event.evidence.map {it.sourceUrl}).distinct())else event,repo.cleaner::clean)
-        val links=all.filter {link->
-            val key=key(link.url,event);val existing=cached(key)
-            if(existing!=null&&(!force||existing.state==LocalLinkState.AVAILABLE)){show(key,existing);false}else true
-        }.take(6)
-        val mode=repo.gateway.currentPolicy()
+    /** Capture before queueing a check, including reads made by search. */
+    fun admission():()->Boolean {
         val bound=generation
-        repo.cardWork.track(listOf(eventWorkKey(event.id)),"Announcement links") {
-            withTimeoutOrNull(20_000) {coroutineScope {links.map {link->launch {
-                val key=key(link.url,event)
-                val existing=if(force)null else cached(key)
-                if(existing!=null){show(key,existing);return@launch}
-                if(!AutomaticLinks.mayRead(link.url)) {show(key,LocalLinkCheck(link.url,LocalLinkState.UNCHECKED));return@launch}
-                val deferred=CompletableDeferred<LocalLinkCheck>();val owner=pending.putIfAbsent(key,deferred)
-                if(owner!=null){show(key,owner.await());return@launch}
-                try {
-                    show(key,LocalLinkCheck(link.url,LocalLinkState.CHECKING))
-                    val value=permits.withPermit {
-                        try {withTimeout(10_000){repo.gateway.boundedHealthRead(maxBytes=1024L*1024,maxRequests=4){probe(link.url,event)}}}
-                        catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();LocalLinkCheck(link.url,LocalLinkState.UNCHECKED)}
-                        catch(e:CancellationException){throw e}
-                        catch(e:Exception){
-                            // Transport failure, a rate limit or an exhausted allowance
-                            // says nothing about whether the announcement still exists.
-                            val failures=generateSequence<Throwable>(e){it.cause}.take(8).filterIsInstance<SourceFailure>().toList()
-                            val absent=failures.any {it.status in setOf(HealthStatus.EMPTY,HealthStatus.LOGIN_REQUIRED)||it.httpStatus in setOf(404,410)}
-                            LocalLinkCheck(link.url,if(absent)LocalLinkState.UNAVAILABLE else LocalLinkState.UNCHECKED,checkedAt=System.currentTimeMillis())
-                        }
-                    }
-                    ensureActive()
-                    if(repo.gateway.currentPolicy()!=mode||generation!=bound)throw CancellationException("Announcement read was superseded")
-                    val safe=value.copy(url=link.url,destination=LocalDiscoveryPresentation.url(value.destination,repo.cleaner::clean) ?: link.url,title=value.title.take(120))
-                    repo.localDiscovery.cache(key,repo.gson.toJson(safe),when(safe.state){LocalLinkState.AVAILABLE->30*60000;LocalLinkState.UNAVAILABLE->5*60000;else->60000})
-                    show(key,safe);deferred.complete(safe)
-                }finally {
-                    pending.remove(key,deferred)
-                    if(!deferred.isCompleted){val retry=LocalLinkCheck(link.url,LocalLinkState.UNCHECKED);show(key,retry);deferred.complete(retry)}
+        val selected=repo.gateway.selectionGuard()
+        val mode=repo.gateway.currentPolicy()
+        val originals=repo.prefs.originalFallback
+        val archives=repo.prefs.archiveRecovery
+        return {bound==generation&&selected()&&repo.gateway.currentPolicy()==mode&&
+            repo.prefs.originalFallback==originals&&repo.prefs.archiveRecovery==archives}
+    }
+    @Synchronized private fun show(key:String,value:LocalLinkCheck,admit:()->Boolean) {
+        if(admit())state.update {old->LinkedHashMap(old).apply {remove(key);put(key,value);while(size>128)remove(keys.first())}}
+    }
+    private fun cached(key:String)=repo.localDiscovery.cache(key)?.let {runCatching {repo.gson.fromJson(it,LocalLinkCheck::class.java).takeIf(::fresh)}.getOrNull()}
+    private fun publish(key:String,value:LocalLinkCheck,admit:()->Boolean) {
+        if(!admit())return
+        val ttl=when(value.state){LocalLinkState.AVAILABLE->30*60000L;LocalLinkState.UNAVAILABLE->5*60000L;else->60000L}
+        repo.localDiscovery.cache(key,repo.gson.toJson(value),ttl,admit)
+        show(key,value,admit)
+    }
+    internal fun rememberReadable(url:String,title:String,event:LocalEvent,admit:()->Boolean=admission()) {
+        val canonical=LocalDiscoveryPresentation.url(url,repo.cleaner::clean) ?: return
+        val value=LocalLinkCheck(canonical,LocalLinkState.AVAILABLE,canonical,title.take(120),System.currentTimeMillis())
+        publish(key(canonical,event),value,admit)
+    }
+    private suspend fun read(key:String,url:String,event:LocalEvent,force:Boolean,current:()->Boolean) {
+        val task=currentCoroutineContext().job
+        fun active()=task.isActive&&current()
+        if(!active())return
+        if(!force)cached(key)?.let {show(key,it,::active);return}
+        show(key,LocalLinkCheck(url,LocalLinkState.CHECKING),::active)
+        val value=permits.withPermit {
+            if(!active())return
+            try {withTimeout(10_000){repo.gateway.boundedHealthRead(maxBytes=1024L*1024,maxRequests=4){probe(url,event)}}}
+            catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();LocalLinkCheck(url,LocalLinkState.UNCHECKED)}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                // Inconclusive transport failures are not evidence of a dead link.
+                val failures=generateSequence<Throwable>(e){it.cause}.take(8).filterIsInstance<SourceFailure>().toList()
+                val absent=failures.any {it.status in setOf(HealthStatus.EMPTY,HealthStatus.LOGIN_REQUIRED)||it.httpStatus in setOf(404,410)}
+                LocalLinkCheck(url,if(absent)LocalLinkState.UNAVAILABLE else LocalLinkState.UNCHECKED,checkedAt=System.currentTimeMillis())
+            }
+        }
+        if(!active())return
+        val safe=value.copy(url=url,destination=LocalDiscoveryPresentation.url(value.destination,repo.cleaner::clean) ?: url,title=value.title.take(120))
+        publish(key,safe,::active)
+    }
+    // Each observer owns one lease. Only the shared worker publishes a result.
+    private suspend fun observe(key:String,url:String,event:LocalEvent,force:Boolean,current:()->Boolean) {
+        val read=synchronized(this) {
+            if(!current())return
+            val other=pending[key]
+            if(other!=null&&other.current()) {other.viewers++;other}
+            else {
+                other?.job?.cancel()
+                val job=repo.scope.async(start=CoroutineStart.LAZY){read(key,url,event,force,current)}
+                Read(current,job).also {pending[key]=it}
+            }
+        }
+        try {read.job.await()}
+        catch(cancel:CancellationException){currentCoroutineContext().ensureActive()}
+        finally {
+            synchronized(this) {
+                if(--read.viewers==0&&pending[key]===read) {
+                    pending.remove(key)
+                    read.job.cancel()
+                    if(state.value[key]?.state==LocalLinkState.CHECKING)state.update {it-key}
                 }
-            }}.joinAll()}}
+            }
+        }
+    }
+    suspend fun inspect(event:LocalEvent,force:Boolean=false,includeSources:Boolean=false) {
+        val current=admission()
+        withContext(Dispatchers.IO) {
+            val all=LocalDiscoveryPresentation.eventLinks(if(includeSources)event.copy(urls=(event.urls+event.evidence.map {it.sourceUrl}).distinct())else event,repo.cleaner::clean)
+            val links=all.filter {link->
+                ensureActive()
+                if(!current())return@withContext
+                val key=key(link.url,event);val existing=cached(key)
+                if(existing!=null&&(!force||existing.state==LocalLinkState.AVAILABLE)){ensureActive();show(key,existing,current);false}else true
+            }.take(6)
+            repo.cardWork.track(listOf(eventWorkKey(event.id)),"Announcement links") {
+                withTimeoutOrNull(20_000) {coroutineScope {links.forEach {link->launch {
+                    val key=key(link.url,event)
+                    if(!AutomaticLinks.mayRead(link.url))show(key,LocalLinkCheck(link.url,LocalLinkState.UNCHECKED),current)
+                    else observe(key,link.url,event,force,current)
+                }}}}
+            }
         }
     }
 }

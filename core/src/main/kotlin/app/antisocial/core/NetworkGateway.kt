@@ -79,7 +79,9 @@ private class TextReadBudget(private val remaining: java.util.concurrent.atomic.
 }
 private val bookmarkPattern=Regex("[A-Za-z0-9_~.%+/=:-]{1,8192}")
 data class ProtectionStats(val checked: Long,val blocked: Long)
-data class NetworkEvent(val host: String,val stage: String,val elapsedMs: Long)
+/** Transport diagnostics only. A response body can be partial, and one call
+ * can receive multiple responses. This is not a count of usable documents. */
+data class NetworkEvent(val host: String,val stage: String,val elapsedMs: Long,val responseBytes:Long?=null)
 
 /** Shared enforcement path for extraction, feeds, artwork, media and updates.
  * DEFAULT follows the user's app-wide "Tor for all traffic" preference; TOR
@@ -315,7 +317,7 @@ class NetworkGateway(private val cleaner: UrlCleaner, initialFilter: RequestFilt
                         private val owner=call.request().tag(DeferredTraffic::class.java)?.owner
                         private val foreground=owner==null&&call.request().tag(DiscoveryTraffic::class.java)==null
                         private val finished=java.util.concurrent.atomic.AtomicBoolean()
-                        private fun event(stage: String){onNetworkEvent?.let {runCatching {it(NetworkEvent(call.request().url.host,stage,(System.nanoTime()-started)/1_000_000))}}}
+                        private fun event(stage: String,bytes:Long?=null){onNetworkEvent?.let {runCatching {it(NetworkEvent(call.request().url.host,stage,(System.nanoTime()-started)/1_000_000,bytes))}}}
                         private fun finish(){if(finished.compareAndSet(false,true)){if(foreground)foregroundRequests.decrementAndGet()else if(owner!=null)deferredCalls.remove(call)}}
                         override fun callStart(call: Call){
                             if(foreground){foregroundRequests.incrementAndGet();deferredCalls.values.toSet().forEach {it.cancel(kotlinx.coroutines.CancellationException("Content requests take priority"))}}
@@ -329,7 +331,7 @@ class NetworkGateway(private val cleaner: UrlCleaner, initialFilter: RequestFilt
                         override fun secureConnectStart(call: Call){event("tls")}
                         override fun secureConnectEnd(call: Call,handshake: Handshake?){event("tls ready")}
                         override fun responseHeadersStart(call: Call){event("response")}
-                        override fun responseBodyEnd(call: Call,byteCount: Long){event("body ready")}
+                        override fun responseBodyEnd(call: Call,byteCount: Long){event("body ready",byteCount)}
                         override fun callFailed(call: Call,ioe: IOException){finish();event("failed: ${ioe.javaClass.simpleName}")}
                     }
                 }

@@ -62,10 +62,33 @@ class ContextAcquisitionTest {
             val a=reader.articleConditional(url,url,ContextArticleValidators(),announcement=first) as ContextArticleFetch.Ready
             val b=reader.articleConditional(url,url,ContextArticleValidators(),announcement=second) as ContextArticleFetch.Ready
             assertEquals(first.title,a.document.title);assertEquals(second.title,b.document.title);assertEquals(2,server.requestCount)
+            assertNull(reader.publicArticle(url,first.copy(modifiedAt=a.document.fetchedAt+1)))
             assertEquals(a.document,reader.publicArticle(url,first));assertEquals(b.document,reader.publicArticle(url,second));assertNull(reader.publicArticle(url))
             gateway.configure(NetworkPolicy(tor=true,ready=false));assertNull(reader.publicArticle(url,first))
             gateway.configure(NetworkPolicy());assertNull(reader.publicArticle(url,first))
             reader.clearArticleMemory();assertNull(reader.publicArticle(url,second))
+        }
+    }
+    @Test fun reopeningCannotRefreshTheAcquisitionClockOrCountAsNewBytes():Unit=runBlocking {
+        MockWebServer().use {server->
+            server.start()
+            val html=article()
+            repeat(2){server.enqueue(MockResponse().setHeader("Content-Type","text/html").setBody(html))}
+            val gateway=NetworkGateway(cleaner,allow,true)
+            val sizes=java.util.concurrent.CopyOnWriteArrayList<Long>()
+            gateway.onNetworkEvent={event->event.responseBytes?.let {sizes.add(it)}}
+            var now=System.currentTimeMillis()
+            val reader=ContextEvidenceReader(gateway,routes(),clock={now})
+            val url=server.url("/report").toString()
+            suspend fun open()=reader.articleConditional(url,url,ContextArticleValidators(),purpose=FetchPurpose.DELIBERATE)
+            open()
+            now+=14*60_000L
+            open()
+            assertEquals(1,server.requestCount)
+            now+=14*60_000L
+            open()
+            assertEquals(2,server.requestCount)
+            assertEquals(List(2){html.toByteArray().size.toLong()},sizes.toList())
         }
     }
     @Test fun deliberateReadsDoNotBecomeAutomaticallyPreparedPublicArticles():Unit=runBlocking {

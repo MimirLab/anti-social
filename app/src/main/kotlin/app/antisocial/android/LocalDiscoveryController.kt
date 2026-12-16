@@ -351,17 +351,21 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
     /** Opening a restaurant can fill its menu without starting another index
      * search. Reuse known location routes and their successful/failure rests. */
     fun menu(value:LocalBusiness,force:Boolean=false) {
-        if(!LocalMenuRouting.restaurant(value)||state.value.savedOnly)return
-        val area=state.value.area ?: return
+        val selection=state.value
+        val area=selection.area
+        if(area==null||selection.savedOnly||!LocalMenuRouting.restaurant(value))return stopMenu()
         if(menuRequest?.isActive==true&&state.value.menuLoading==value.id)return
         stopMenu();val bound=generation;val menuBound=menuGeneration
-        fun current()=bound==generation&&menuBound==menuGeneration
+        val selected=repo.gateway.selectionGuard()
         menuRequest=scope.launch {
+            val task=coroutineContext.job
+            fun current()=task.isActive&&bound==generation&&menuBound==menuGeneration&&selected()
             val activity=repo.cardWork.begin(listOf(businessWorkKey(value.id)),"Menu")
             state.update {it.copy(menuLoading=value.id)}
             try {withTimeout(35_000) {withContext(Dispatchers.IO) {
                 val visited=mutableSetOf<String>()
                 repeat(4) {
+                    if(!current())return@withContext
                     val owner=store.business(value.id) ?: value
                     val known=LocalMenuRouting.known(owner)
                     val routes=(known+if(known.isEmpty())owner.websites.filterNot {LocalBusinessOwnership.directoryLink(owner,it)}.take(1).map {LocalPublisherSource(it,businessId=owner.id,label=owner.name)}else emptyList())
@@ -378,7 +382,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                         if(data.businesses.isEmpty()&&data.sources.isEmpty())throw SourceFailure(HealthStatus.EMPTY,"No readable menu was supplied")
                         currentCoroutineContext().ensureActive();if(!current())return@withContext
                         store.ingest(data,area,::current)
-                        val observed=LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-before,System.currentTimeMillis(),photoOwner=owner.id)
+                        val observed=LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-before,System.currentTimeMillis(),photoOwner=owner.id,owner=owner)
                         store.sourceResult(area,source.copy(checkedAt=observed.checkedAt,nextCheckAt=observed.nextAt),observed,admit=::current)
                         publish()
                         if(data.businesses.flatMap {it.menus.orEmpty()}.any {m->m.title!="Menu highlights"&&(m.items.isNotEmpty()||m.text.isNotBlank())&&(m.sourceUrl==source.url||m.checkedAt>=before)})return@withContext
@@ -569,7 +573,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     currentCoroutineContext().ensureActive()
                     if(!current())return@read
                     if(data.businesses.isNotEmpty())store.ingest(data,area,current)
-                    LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-start,System.currentTimeMillis(),photoOwner=owner.id)
+                    LocalBusinessEnrichment.observe(old,data,System.currentTimeMillis()-start,System.currentTimeMillis(),photoOwner=owner.id,owner=owner)
                 }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
                 catch(e:CancellationException){throw e}
                 catch(_:Exception){LocalBusinessEnrichment.failed(old,System.currentTimeMillis())}
@@ -764,7 +768,9 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                             lane(source.label.ifBlank {"Public page"}) {
                                 val before=System.currentTimeMillis();val previous=history(source)
                                 try {
-                                    val data=withTimeout(18_000){backend.read(source,query,owners[source.businessId])}
+                                    val linkAdmission=if(query.mode==LocalSearchMode.EVENTS)repo.localLinks.admission() else null
+                                    val captured=owners[source.businessId]
+                                    val data=withTimeout(18_000){backend.read(source,query,captured)}
                                     if(data.businesses.isEmpty()&&data.events.isEmpty()&&data.sources.isEmpty()&&!data.validEmpty)throw SourceFailure(HealthStatus.EMPTY,"No readable business or calendar data")
                                     if(source.kind==LocalSourceKind.SOCIAL&&readableProfile(source.url)) {
                                         val key=accountKey(source.url)
@@ -774,7 +780,12 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                                             availabilityRevision.incrementAndGet()
                                         }
                                     }
-                                    if(current())data.events.filter {LocalDiscoveryFilter.event(query,it)}.take(24).forEach {repo.localLinks.rememberReadable(source.url,source.label,it)}
+                                    if(linkAdmission!=null&&current()) {
+                                        val task=currentCoroutineContext().job
+                                        data.events.filter {LocalDiscoveryFilter.event(query,it)}.take(24).forEach {
+                                            repo.localLinks.rememberReadable(source.url,source.label,it){task.isActive&&current()&&linkAdmission()}
+                                        }
+                                    }
                                     ingest(data)
                                     if(query.mode==LocalSearchMode.EVENTS) {
                                         val places=store.businesses(area)
@@ -799,7 +810,7 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                                     // can be read in this same bounded request.
                                     data.sources.forEach {currentSources.add(it.url)}
                                     if(data.sources.any {it.url !in visited})followup.set(true)
-                                    val observed=LocalBusinessEnrichment.observe(previous,data,System.currentTimeMillis()-before,System.currentTimeMillis(),calendar=query.mode==LocalSearchMode.EVENTS,photoOwner=owners[source.businessId]?.id)
+                                    val observed=LocalBusinessEnrichment.observe(previous,data,System.currentTimeMillis()-before,System.currentTimeMillis(),calendar=query.mode==LocalSearchMode.EVENTS,photoOwner=captured?.id,owner=captured)
                                     store.sourceResult(area,source.copy(checkedAt=observed.checkedAt,nextCheckAt=observed.nextAt,failures=0,window=LocalCalendarPlatforms.window(source,query)),observed,admit=::current)
                                 }catch(e:TimeoutCancellationException){currentCoroutineContext().ensureActive();val failed=LocalBusinessEnrichment.failed(previous,System.currentTimeMillis());store.sourceResult(area,source.copy(nextCheckAt=failed.nextAt,failures=failed.failures),failed,admit=::current);throw SourceFailure(HealthStatus.UNAVAILABLE,"This source timed out")}
                                 catch(e:CancellationException){throw e}

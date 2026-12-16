@@ -127,7 +127,8 @@ class BusinessAccountReaderLiveTest {
             .filter {ReaderScope.isFeedSource(it.platform)}.take(4)
         Assert.assertTrue("No listed public accounts to visit",choices.isNotEmpty())
         val output=File(ui.activity.getExternalFilesDir("validation"),"shop-visits").apply {mkdirs()}
-        val log=File(output,"results.txt")
+        val log=File(output,"results.txt").apply {writeText("profiles planned="+choices.size+"\n")}
+        var delivered=0
         runBlocking(Dispatchers.IO){repo.localDiscovery.save(owner)}
         try {
             ui.runOnIdle {vm.section("saved")}
@@ -145,7 +146,8 @@ class BusinessAccountReaderLiveTest {
                 }
                 val state=vm.screen.value
                 val count=state.page?.posts.orEmpty().count {!it.preview}
-                val outcome=when {count>0->"posts";state.loading->"timeout";state.error!=null->"unavailable";else->"profile only"}
+                if(count>0&&state.target==target)delivered++
+                val outcome=when {state.target!=target->"superseded";count>0->"posts";state.loading->"timeout";state.error!=null->"unavailable";else->"profile only"}
                 log.appendText("${target.platform.id} $outcome count=$count\n")
                 ui.waitForIdle()
                 android.os.SystemClock.sleep(350)
@@ -155,6 +157,8 @@ class BusinessAccountReaderLiveTest {
                 ui.onNodeWithContentDescription("Back").performClick()
                 ui.onNodeWithTag(button).assertIsDisplayed()
             }
+            log.appendText("profiles with posts=$delivered of "+choices.size+"\n")
+            Assert.assertTrue("Navigation succeeded but no target returned readable posts",delivered>0)
         }finally {
             runBlocking(Dispatchers.IO){repo.localDiscovery.removeSaved(owner.id)}
         }

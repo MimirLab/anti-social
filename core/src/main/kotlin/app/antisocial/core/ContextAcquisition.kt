@@ -94,7 +94,11 @@ class ContextEvidenceReader(private val gateway: NetworkGateway,private val rout
         val session=gateway.currentSession();val originals=gateway.originalFallback
         val context=announcement?.let(LocalAnnouncementReading::key)
         articleMemo.entries.removeAll {clock()-it.value.at !in 0..15*60_000L}
-        return articleMemo.entries.lastOrNull {(key,value)->key.session===session&&key.originals==originals&&key.purpose==FetchPurpose.SUPPLEMENTAL&&key.announcement==context&&(key.url==url||value.value.finalUrl==url)}?.value?.value
+        return articleMemo.entries.lastOrNull {(key,value)->
+            key.session===session&&key.originals==originals&&key.purpose==FetchPurpose.SUPPLEMENTAL&&
+                key.announcement==context&&(key.url==url||value.value.finalUrl==url)&&
+                (announcement?.modifiedAt?.let {it<=value.value.fetchedAt}!=false)
+        }?.value?.value
     }
     suspend fun articleConditional(url:String,sourceUrl:String,validators:ContextArticleValidators,knownRetrieval:String?=null,purpose:FetchPurpose=FetchPurpose.SUPPLEMENTAL,announcement:LocalEvent?=null):ContextArticleFetch=
         withContext(Dispatchers.IO){

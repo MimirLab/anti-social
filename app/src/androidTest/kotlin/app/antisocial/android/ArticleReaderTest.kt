@@ -27,6 +27,28 @@ import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class ArticleReaderTest {
+    @Test fun lateFailureCannotReplaceAnArticleReopenedAtTheSameUrl() {
+        val entered=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val completed=CompletableDeferred<Unit>()
+        val visible=ContextArticleEvidence(original,original,"New copy",null,null,null,listOf(ContextArticleBlock(body)),1234)
+        reader.fetch={
+            if(entered.complete(Unit)) {
+                try {withContext(NonCancellable){release.await();error("Superseded request")}}
+                finally {completed.complete(Unit)}
+            } else ContextArticleFetch.Ready(visible)
+        }
+        try {
+            ui.runOnIdle {reader.open(original)}
+            ui.waitUntil(5000){entered.isCompleted}
+            ui.runOnIdle {reader.close();reader.open(original)}
+            ui.waitUntil(5000){reader.state.value?.document==visible}
+            release.complete(Unit)
+            ui.waitUntil(5000){completed.isCompleted&&scope.coroutineContext.job.children.none()}
+            ui.runOnIdle {assertEquals(visible,reader.state.value?.document)}
+        } finally {release.complete(Unit)}
+    }
+
     @Test fun canonicalPublisherCopyKeepsTheAuthenticOriginalInTheNativeReader() {
         val canonical="https://publisher.example/reports/battery"
         reader.fetch={ContextArticleFetch.Ready(ContextArticleEvidence(original,canonical,"A practical repair",null,null,null,listOf(ContextArticleBlock(body)),1234,access=ArticleAccess("Original publisher",original,canonical)))}

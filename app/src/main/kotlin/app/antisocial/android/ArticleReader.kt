@@ -16,23 +16,22 @@ internal class ArticleReaderController(internal val repo:Repository,private val 
     internal var fetchAnnouncement:suspend (String,LocalEvent)->ContextArticleFetch={url,event->repo.evidenceReader.articleConditional(url,url,ContextArticleValidators(),purpose=FetchPurpose.DELIBERATE,announcement=event)}
     internal var pdfLoad:suspend (ContextArticleFetch.PublicPdf)->Pair<File,Int> = {loadPdf(it)}
     private var job:Job?=null
-    private val recent=linkedMapOf<String,Pair<Long,ContextArticleEvidence>>()
     fun canOpen(url:String)=routes.canRead(url)
     fun close(){job?.cancel();state.value=null}
     fun open(url:String)=openRequest(url,null)
     fun open(url:String,announcement:LocalEvent)=openRequest(url,announcement)
     private fun openRequest(url:String,announcement:LocalEvent?) {
         job?.cancel();state.value=ArticleReadingState(url)
-        val mode=repo.gateway.currentPolicy();val key="$mode|$url|${announcement?.let(LocalAnnouncementReading::key).orEmpty()}"
+        val mode=repo.gateway.currentPolicy();val selected=repo.gateway.selectionGuard()
         job=scope.launch {
             try {
-                val cached=recent[key]?.takeIf {System.currentTimeMillis()-it.first in 0..15*60_000L}?.second ?: repo.evidenceReader.publicArticle(url,announcement)
+                // The shared reader owns the acquisition clock, session and clear
+                // boundary for both deliberate and supplemental documents.
+                val cached=repo.evidenceReader.publicArticle(url,announcement)
                 val result=if(cached!=null)ContextArticleFetch.Ready(cached)else withContext(Dispatchers.IO){if(announcement==null)fetch(url)else fetchAnnouncement(url,announcement)}
-                ensureActive();check(repo.gateway.currentPolicy()==mode){"Network mode changed · reopen this article"}
+                ensureActive();check(selected()&&repo.gateway.currentPolicy()==mode){"Network mode changed · reopen this article"}
                 when(result) {
                     is ContextArticleFetch.Ready->{
-                        recent.remove(key);recent[key]=System.currentTimeMillis() to result.document
-                        while(recent.size>8)recent.remove(recent.keys.first())
                         state.value=ArticleReadingState(url,false,document=result.document,access=result.document.access)
                     }
                     is ContextArticleFetch.NotModified->error("The source returned no article body")
@@ -40,7 +39,7 @@ internal class ArticleReaderController(internal val repo:Repository,private val 
                         val lease=repo.articleReadingCache.lease(result.url)
                         try {
                         val loaded=withContext(Dispatchers.IO){pdfLoad(result)}
-                        ensureActive();check(repo.gateway.currentPolicy()==mode){"Network mode changed · reopen this document"}
+                        ensureActive();check(selected()&&repo.gateway.currentPolicy()==mode){"Network mode changed · reopen this document"}
                         state.value=ArticleReadingState(url,false,pdf=loaded.first,pages=loaded.second,access=result.access)
                         repo.scheduleCleanup()
                         awaitCancellation()
@@ -48,6 +47,7 @@ internal class ArticleReaderController(internal val repo:Repository,private val 
                     }
                 }
             }catch(e:CancellationException){throw e}catch(e:Exception) {
+                ensureActive()
                 state.value=ArticleReadingState(url,false,error=e.message?.take(200) ?: "No readable public copy was available")
             }
         }
@@ -65,8 +65,8 @@ internal class ArticleReaderController(internal val repo:Repository,private val 
             }
             val pages=repo.contentSandbox.pdfCount(file)
             require(pages in 1..2000){"This document has too many pages for the reader"}
-            file.setLastModified(now)
             return file to pages
-        }catch(e:Exception){file.delete();repo.evidenceReader.articles.reject(result.originalUrl,result.url);throw e}
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){file.delete();repo.evidenceReader.articles.reject(result.originalUrl,result.url);throw e}
     }
 }
