@@ -117,9 +117,9 @@ object LocalMenuEditions {
         if(values.isEmpty())return emptyList()
         val retained=mutableListOf<Edition>()
         val order=compareBy<Edition>{it.menu.items.isEmpty()}.thenBy {it.highlights}
-            .thenBy {it.menu.partial}.thenByDescending {it.menu.checkedAt}
+            .thenBy {it.menu.partial}.thenBy {LocalYelp.alias(it.menu.sourceUrl)!=null}.thenByDescending {it.menu.checkedAt}
         val candidates=values.sortedWith(compareBy<LocalMenu> {it.title=="Menu highlights"}
-            .thenBy {it.partial}.thenByDescending {it.items.size}.thenByDescending {it.checkedAt})
+            .thenBy {it.partial}.thenBy {LocalYelp.alias(it.sourceUrl)!=null}.thenByDescending {it.items.size}.thenByDescending {it.checkedAt})
         for(raw in candidates) {
             val edition=Edition(raw)
             val full=retained.firstOrNull {it.includes(edition)}

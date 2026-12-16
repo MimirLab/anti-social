@@ -66,7 +66,7 @@ private fun menuLinks(urls:List<String>):List<MenuLink> {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun RestaurantMenuSheet(business:LocalBusiness,loading:Boolean,onRefresh:(()->Unit)?,onDismiss:()->Unit,onRead:(String)->Unit) {
+@Composable internal fun RestaurantMenuSheet(business:LocalBusiness,loading:Boolean,onRefresh:(()->Unit)?,onDismiss:()->Unit,onRead:(String)->Unit,onPhotos:(()->Unit)?=null) {
     val menus=remember(business.menus){LocalMenuEditions.collect(business.menus.orEmpty())}
     val labels=remember(menus){editionLabels(menus)}
     var chosen by remember(business.id){mutableStateOf<LocalMenu?>(null)}
@@ -95,6 +95,13 @@ private fun menuLinks(urls:List<String>):List<MenuLink> {
                 Text("Menu",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
                 if(business.address.isNotBlank())Text(business.address,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }}
+            if(onPhotos!=null)item {
+                FilledTonalButton(onClick=onPhotos,modifier=Modifier.testTag("Menu photos")) {
+                    Icon(Icons.Rounded.PhotoLibrary,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Menu photos")
+                }
+            }
             if(loading)item {ReaderWorking("Reading the published menu…")}
             if(menus.size>1)item {
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -108,7 +115,7 @@ private fun menuLinks(urls:List<String>):List<MenuLink> {
                     val date=Instant.ofEpochMilli(menu.checkedAt).atZone(ZoneId.systemDefault()).toLocalDate()
                     if(menus.size==1&&labels.single()!="Menu")Text(labels.single(),style=MaterialTheme.typography.titleSmall)
                     Text(listOfNotNull(when(count){0->null;1->"1 dish";else->"$count dishes"},
-                        "Checked $date",if(menu.partial)"Published excerpt"else null).joinToString(" · "),
+                        "Checked $date",if(LocalYelp.alias(menu.sourceUrl)!=null)"Yelp"else null,if(menu.partial)"Published excerpt"else null).joinToString(" · "),
                         style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(menu.location=="Location prices unconfirmed")Text(menu.location,style=MaterialTheme.typography.bodySmall)
                 }}
@@ -154,7 +161,7 @@ private fun menuLinks(urls:List<String>):List<MenuLink> {
                     }}
                     if(otherMenus)item {MenuLinks(offered-leading.toSet(),onRead)}
                 }
-            }else if(!loading)item {Text("A readable menu has not been found yet.",style=MaterialTheme.typography.bodyMedium)}
+            }else if(!loading&&onPhotos==null)item {Text("A readable menu has not been found yet.",style=MaterialTheme.typography.bodyMedium)}
             item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick=onDismiss){Text("Back to business")}
                 if(onRefresh!=null)TextButton(onClick=onRefresh,enabled=!loading){Text("Refresh menu")}

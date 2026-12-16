@@ -213,6 +213,14 @@ import java.time.format.DateTimeFormatter
     locations:List<LocalBusiness> = emptyList(),onLocation:((LocalBusiness)->Unit)?=null,clean:(String)->String={it},repo:Repository?=null,published:List<String> = emptyList(),activity:(@Composable ()->Unit)?=null) {
     val context=LocalContext.current
     var menuOpen by remember(value.id) { mutableStateOf(false) }
+    var gallery by remember(value.id) { mutableStateOf<String?>(null) }
+    val listing=value.yelp
+    val hasPhotos=repo!=null&&repo.prefs.originalFallback&&!listing?.photos.isNullOrEmpty()
+    val menuPhotos=hasPhotos&&listing?.photos?.any {it.category=="menu"}==true
+    if(gallery!=null&&listing!=null&&hasPhotos&&repo!=null) {
+        YelpGallery(value.name,listing,gallery!!,repo,onDismiss={gallery=null})
+        return
+    }
     val scroll = key(value.id) { rememberScrollState() }
     var channel by remember(value.id) {mutableStateOf<app.antisocial.core.Target?>(null)}
     val accounts=remember(value.socials,published,repo,area==null) {
@@ -226,7 +234,8 @@ import java.time.format.DateTimeFormatter
         return
     }
     if(menuOpen) {
-        RestaurantMenuSheet(value,menuLoading,onRefresh=onMenuRefresh,onDismiss={menuOpen=false},onRead=onRead)
+        RestaurantMenuSheet(value,menuLoading,onRefresh=onMenuRefresh,onDismiss={menuOpen=false},onRead=onRead,
+            onPhotos=if(menuPhotos)({gallery="menu"})else null)
         return
     }
     fun contact(action:String,uri:String) {
@@ -246,17 +255,29 @@ import java.time.format.DateTimeFormatter
                 if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
                 else if (value.locality.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Area", value.locality)
                 PlaceHours(value, facts.firstOrNull { it.field == "special hours" }?.value)
+                if(listing!=null) {
+                    if(value.hours.isBlank()&&listing.weekHours.isNotBlank()&&listing.weekEnd>System.currentTimeMillis()) {
+                        var expanded by remember(value.id){mutableStateOf(false)}
+                        DetailRow(Icons.Rounded.Schedule,"This week on Yelp",
+                            if(expanded)listing.weekHours.replace(" · ","\n") else "View reported hours",
+                            onClick={expanded=!expanded},trailing=if(expanded)Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore)
+                    }
+                    if(listing.rating!=null) {
+                        val count=listing.reviews?.let {" · "+java.text.NumberFormat.getIntegerInstance().format(it)+if(it==1)" review" else " reviews"}.orEmpty()
+                        DetailRow(Icons.Rounded.Star,"Yelp",listing.rating.toString()+" / 5"+count)
+                    }
+                }
                 // All editions and offered documents live behind one stable
                 // action, including before extraction and after a failed read.
                 val menuLinks=remember(facts) { facts.filter {it.field=="menu"||it.field=="branch menu"}
                     .map {LocalMenuEditions.linkKey(it.value)}.toSet() }
                 val orders=remember(facts) { facts.filter {it.field=="ordering"&&LocalMenuEditions.linkKey(it.value) !in menuLinks}
                     .distinctBy {LocalMenuEditions.linkKey(it.value)} }
-                val hasMenu = !value.menus.isNullOrEmpty() || menuLoading || menuLinks.isNotEmpty() || orders.size>1
+                val hasMenu = menuPhotos || !value.menus.isNullOrEmpty() || menuLoading || menuLinks.isNotEmpty() || orders.size>1
                 val links = facts.filter { it.field in LocalBusinessDetails.links && LocalDiscoveryIdentity.url(it.value)!=null }
                     .filterNot { it.field=="menu" || it.field=="branch menu" || it.field=="ordering"&&it!=orders.firstOrNull() }
                     .distinctBy { it.value }.take(8)
-                if (hasMenu || links.isNotEmpty()) {
+                if (hasMenu || hasPhotos || links.isNotEmpty()) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=6.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         if (hasMenu) Button(onClick={ menuOpen=true }, modifier=Modifier.testTag("Read restaurant menu"),
@@ -264,6 +285,12 @@ import java.time.format.DateTimeFormatter
                             Icon(Icons.Rounded.RestaurantMenu,null,Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Menu")
+                        }
+                        if(hasPhotos) FilledTonalButton(onClick={gallery="all"},modifier=Modifier.testTag("Business photos"),
+                            shape=RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Rounded.PhotoLibrary,null,Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Photos")
                         }
                         links.forEach { link ->
                             FilledTonalButton(onClick={ onRead(link.value) }, shape=RoundedCornerShape(14.dp)) {

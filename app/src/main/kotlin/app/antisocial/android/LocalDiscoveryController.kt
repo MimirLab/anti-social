@@ -13,6 +13,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.Instant
 
 internal interface LocalDiscoveryBackend {
+    val yelpAvailable:Boolean get()=false
+    suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness):List<LocalWebHit> = emptyList()
     suspend fun areas(text:String):List<LocalArea>
     suspend fun directory(query:LocalDiscoveryQuery):LocalExtraction
     suspend fun identities(point:LocalPoint):LocalExtraction
@@ -72,6 +74,38 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
         val page=repo.pool.load(target,originalFallback=repo.prefs.originalFallback,requestedCapability=Capability.PROFILE,background=true)
         return LocalAccountAvailability.usable(target,page)
     }
+    override val yelpAvailable=true
+    override suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness):List<LocalWebHit> {
+        val provider=repo.prefs.searchProvider
+        val originals=repo.prefs.originalFallback
+        fun current()=provider==repo.prefs.searchProvider&&originals==repo.prefs.originalFallback
+        repo.awaitReady()
+        repo.localWeb.pause(provider,originals)?.let {throw it}
+        protected()
+        if(!current())throw CancellationException("The selected search policy changed")
+        return repo.localWeb.search(LocalYelpRoutes.partnerQuery(owner,area),provider,originals,::current)
+            .filter {LocalYelpRoutes.handles(it.url)}.take(12)
+    }
+
+    private suspend fun directoryPage(source:LocalPublisherSource,area:LocalArea,owner:LocalBusiness?):LocalExtraction {
+        val url=LocalYelpRoutes.resolve(source.url,owner,area)
+            ?: throw SourceFailure(HealthStatus.UNSUPPORTED,"No supported listing for this area")
+        val search=url.startsWith("https://www.yelp.com/search?")
+        if(!repo.prefs.originalFallback&&!LocalYelp.yahoo(url))
+            throw SourceFailure(HealthStatus.UNSUPPORTED,"Original-site access is disabled")
+        if(search)protected()
+        val raw=repo.gateway.extractorDocument(url,headers=mapOf("Accept" to "text/html,application/xhtml+xml,application/ld+json,application/json;q=0.8,*/*;q=0.5"),
+            sameOrigin=true,maxBytes=LocalStructuredData.MAX_DOCUMENT.toLong(),purpose=FetchPurpose.SUPPLEMENTAL,
+            route=if(search)NetworkRoute.TOR else NetworkRoute.DEFAULT)
+        if(raw.status!=200)throw SourceFailure(if(raw.status==429)HealthStatus.RATE_LIMITED else HealthStatus.UNAVAILABLE,
+            "This directory page is unavailable",httpStatus=raw.status)
+        val page=Payload(raw.text,raw.finalUrl,"text/html",raw.status)
+        val now=System.currentTimeMillis()
+        val match=if(owner!=null&&url.startsWith("https://www.yelp.com/menu/"))LocalYelp.readMenu(page,owner,area,now)
+            else LocalYelp.read(url,page,area,owner,now)
+        return LocalExtraction(businesses=listOf(match ?: throw SourceFailure(HealthStatus.EMPTY,"No matching public directory record")))
+    }
+
     override suspend fun refine(query:LocalDiscoveryQuery,business:LocalBusiness):List<LocalWebHit> {
         val text=LocalBusinessEnrichment.query(business,query.area) ?: return emptyList()
         val provider=repo.prefs.searchProvider;val originals=repo.prefs.originalFallback
@@ -126,6 +160,10 @@ internal class PublicLocalDiscoveryBackend(private val repo:Repository):LocalDis
     override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
         if(!LocalOpportunityRouting.allowed(source,query))throw SourceFailure(HealthStatus.UNSUPPORTED,"This source covers a different region")
         repo.awaitConnection()
+        if(LocalYelpRoutes.handles(source.url)) {
+            if(query.mode!=LocalSearchMode.BUSINESSES)throw SourceFailure(HealthStatus.UNSUPPORTED,"This directory supplies places only")
+            return directoryPage(source,query.area,business)
+        }
         if(source.kind==LocalSourceKind.LINKED_EVENTS)protected()
         if(source.kind==LocalSourceKind.MENU)return LocalMenuReader(repo).read(source,query,business ?: throw SourceFailure(HealthStatus.EMPTY,"This menu has no matching restaurant location"))
         val target=repo.routes.recognize(source.url)
@@ -515,6 +553,12 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
             val job=currentCoroutineContext().job
             fun current()=job.isActive&&generation==bound&&!state.value.savedOnly&&state.value.area==area
             launch {selectedWebsite(id,area,::current)}
+            launch {
+                try {
+                    YelpCardReader(repo,backend,readAdmission,detailSearchPermits).inspect(id,area,::current)
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception) { /* Optional details cannot cancel the other card readers. */ }
+            }
             val tried=mutableSetOf<String>()
             store.revision.collect {
                 if(!current()||tried.size>=4)return@collect
@@ -659,8 +703,10 @@ internal class LocalDiscoveryController(private val repo:Repository,private val 
                     suspend fun readSources(limit:Int,deep:Boolean=false) {
                         val followup=java.util.concurrent.atomic.AtomicBoolean()
                         val owners=store.businesses(area).associateBy {it.id}
+                        val originalsEnabled=repo.prefs.originalFallback
                         val candidates=store.sources(area).filter {source->
-                            source.url !in visited&&(source.kind!=LocalSourceKind.SOCIAL||query.mode==LocalSearchMode.EVENTS||owners[source.businessId]==null)&&LocalOpportunityRouting.allowed(source,query)&&(source.kind!=LocalSourceKind.MENU||deep&&query.mode==LocalSearchMode.BUSINESSES&&owners[source.businessId]?.let {b->LocalMenuRouting.known(b).any {it.url==source.url}}==true)&&(force||source.nextCheckAt<=System.currentTimeMillis()||source.failures==0&&LocalCalendarPlatforms.window(source,query)?.let {it!=source.window}==true)&&
+                            source.url !in visited&&(originalsEnabled||LocalYelp.alias(source.url)==null)&&
+                                (source.kind!=LocalSourceKind.SOCIAL||query.mode==LocalSearchMode.EVENTS||owners[source.businessId]==null)&&LocalOpportunityRouting.allowed(source,query)&&(source.kind!=LocalSourceKind.MENU||deep&&query.mode==LocalSearchMode.BUSINESSES&&owners[source.businessId]?.let {b->LocalMenuRouting.known(b).any {it.url==source.url}}==true)&&(force||source.nextCheckAt<=System.currentTimeMillis()||source.failures==0&&LocalCalendarPlatforms.window(source,query)?.let {it!=source.window}==true)&&
                                 (source.url in currentSources||source.businessId?.let {owners[it]?.let {p->query.mode==LocalSearchMode.EVENTS||LocalBusinessRouting.relevance(placePlan,p)<9}}==true||query.mode==LocalSearchMode.EVENTS&&LocalCalendarPlatforms.isCalendar(source))
                         }.map {source->
                             val owner=owners[source.businessId]

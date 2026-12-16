@@ -42,6 +42,143 @@ class RestaurantMenuTest {
         runBlocking(Dispatchers.IO){repo.localDiscovery.cleanup(true);repo.localDiscovery.removeSaved(place.id)}
         ui.runOnIdle {ui.activity.getSharedPreferences("antisocial",android.content.Context.MODE_PRIVATE).edit().clear().commit();repo.prefs.restore(JSONObject(prefs));repo.applyNetworkSettings()}
     }
+    // Cached artwork keeps these UI tests independent of public pages.
+    private val slug="example-coffee-fixture"
+    private fun galleryListing():LocalYelpListing {
+        fun photo(tab:String,label:String):LocalYelpPhoto {
+            val path="https://s3-media0.fl.yelpcdn.com/bphoto/menuFixture_$tab"
+            return LocalYelpPhoto("$path/o.jpg","$path/258s.jpg",tab,label,"2026-01-02",LocalYelp.gallery(slug,tab))
+        }
+        return LocalYelpListing(slug,LocalYelp.gallery(slug),at,4.5,123,
+            listOf(photo("outside","Painted storefront"),photo("menu","Chalkboard")))
+    }
+
+    @Test fun yelpPhotosOpenOnlyOnRequestAndMenuCanGoStraightToPhotos() {
+        val listing=galleryListing()
+        val value=place.copy(websites=emptyList(),yelp=listing)
+        val cache=ui.activity.cacheDir
+        val files=mutableListOf<File>()
+        val keys=mutableListOf<String>()
+        try {
+            runBlocking(Dispatchers.IO) {
+                for(photo in listing.photos) {
+                    val image=android.graphics.Bitmap.createBitmap(400,400,android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas=android.graphics.Canvas(image)
+                    val pen=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        textAlign=android.graphics.Paint.Align.CENTER;textSize=32f;color=0xfffefce9.toInt()
+                    }
+                    if(photo.category=="menu") {
+                        canvas.drawColor(0xff23423b.toInt())
+                        canvas.drawText("COFFEE",200f,118f,pen)
+                        canvas.drawLine(64f,144f,336f,144f,pen)
+                        pen.textSize=25f
+                        canvas.drawText("Flat white    4.50",200f,210f,pen)
+                        canvas.drawText("Espresso    3.00",200f,260f,pen)
+                    } else {
+                        canvas.drawColor(0xffffcb82.toInt())
+                        canvas.drawRect(0f,40f,400f,146f,pen)
+                        pen.color=0xff23423b.toInt()
+                        canvas.drawText("Example Coffee",200f,103f,pen)
+                        canvas.drawRect(38f,182f,210f,342f,pen)
+                        canvas.drawRect(251f,182f,366f,400f,pen)
+                        pen.color=0xfffefce9.toInt()
+                        canvas.drawCircle(270f,303f,6f,pen)
+                    }
+                    val file=File.createTempFile("gallery-fixture",".png",cache)
+                    files+=file
+                    file.outputStream().use {image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+                    image.recycle()
+                    for(url in listOf(photo.url,photo.thumbnail)) {
+                        val key=Repository.hash(url)
+                        keys+=key
+                        repo.dao.putMedia(MediaRow(key,file.path,file.length(),at))
+                    }
+                }
+            }
+            ui.runOnIdle {
+                repo.prefs.originalFallback=true
+                ui.activity.setContent {ReaderTheme(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    BusinessDetails(value,area,LocalDistanceUnit.MILES,false,false,null,{},{},{},{},repo=repo)
+                }}
+            }
+            ui.onNodeWithTag("Yelp gallery").assertDoesNotExist()
+            ui.onNodeWithTag("Business photos").performScrollTo().assertIsDisplayed()
+            screenshot("yelp-card")
+            ui.onNodeWithTag("Business photos").performClick()
+            ui.onNodeWithTag("Yelp gallery").assertIsDisplayed()
+            ui.onNodeWithText("Outside").performClick()
+            ui.onNodeWithTag("Yelp photo 1").assertDoesNotExist()
+            ui.onNodeWithText("All").performClick()
+            ui.waitUntil(8000) {listing.photos.all {
+                ui.onAllNodesWithContentDescription(it.caption,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
+            }}
+            android.os.SystemClock.sleep(300)
+            screenshot("yelp-gallery")
+            ui.onNodeWithTag("Yelp photo 0").performClick()
+            ui.onNodeWithText("Pinch to zoom").assertIsDisplayed()
+            android.os.SystemClock.sleep(650)
+            screenshot("yelp-zoom")
+            ui.onNodeWithContentDescription("Close image").performClick()
+            ui.onNodeWithContentDescription("Back to business").performClick()
+            ui.onNodeWithTag("Read restaurant menu").performScrollTo().performClick()
+            ui.onNodeWithTag("Restaurant menu").performScrollToNode(hasTestTag("Menu photos"))
+            ui.onNodeWithTag("Menu photos").performClick()
+            ui.onNodeWithTag("Yelp photo 0").assertIsDisplayed()
+            ui.onNodeWithTag("Yelp photo 1").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Back to menu").performClick()
+            ui.onNodeWithTag("Restaurant menu").assertIsDisplayed()
+        } finally {
+            ui.runOnIdle {ui.activity.setContent {}}
+            runBlocking(Dispatchers.IO){repo.dao.removeMedia(keys)}
+            files.forEach {it.delete()}
+        }
+    }
+
+    @Test fun galleryRejectsLateResponsesReusesReadsAndLeavesSavesAlone() {
+        val selected=java.util.concurrent.atomic.AtomicBoolean(true)
+        val started=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        val owner=place.copy(websites=emptyList(),hours="Tu 10:00-17:00")
+        val listing=galleryListing()
+        var reads=0
+        val source=object:LocalDiscoveryBackend by backend {
+            override val yelpAvailable=true
+            override suspend fun yelpLinks(area:LocalArea,owner:LocalBusiness)=listOf(LocalWebHit(listing.url,"Lead"))
+            override suspend fun read(source:LocalPublisherSource,query:LocalDiscoveryQuery,business:LocalBusiness?):LocalExtraction {
+                reads++
+                started.complete(Unit)
+                release.await()
+                return LocalExtraction(businesses=listOf(owner.copy(yelp=listing)))
+            }
+        }
+        ui.runOnIdle {repo.prefs.originalFallback=true}
+        runBlocking(Dispatchers.IO) {
+            val store=repo.localDiscovery
+            store.ingest(LocalExtraction(businesses=listOf(owner)),area)
+            store.save(owner)
+            val reader=YelpCardReader(repo,source,LocalDiscoveryReadAdmission(),kotlinx.coroutines.sync.Semaphore(1))
+            val old=launch {reader.inspect(owner.id,area,selected::get)}
+            withTimeout(8000){started.await()}
+            selected.set(false)
+            release.complete(Unit)
+            old.join()
+            assertNull(store.business(owner.id)!!.yelp)
+            selected.set(true)
+            reader.inspect(owner.id,area,selected::get)
+            assertEquals(listing,store.business(owner.id)!!.yelp)
+            val before=reads
+            reader.inspect(owner.id,area,selected::get)
+            assertEquals(before,reads)
+            assertNull(store.savedCopies(listOf(owner.id)).getValue(owner.id).business!!.yelp)
+            store.save(owner.copy(yelp=listing))
+            val exported=LocalDiscoveryPortability.encode(store)
+            assertEquals(listing,LocalDiscoveryPortability.decode(exported).businesses.single().yelp)
+            val photos=exported["businesses"].asJsonArray[0].asJsonObject["yelp"].asJsonObject["photos"].asJsonArray
+            photos[0].asJsonObject.addProperty("thumbnail","https://example.invalid/profile")
+            try {LocalDiscoveryPortability.decode(exported);fail("Foreign thumbnail accepted")}catch(_:IllegalArgumentException){}
+        }
+    }
+
     private fun screenshot(name:String) {
         ui.waitForIdle();val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         val root=File(ui.activity.getExternalFilesDir("validation"),"restaurant-menus").apply {mkdirs()}
