@@ -353,12 +353,28 @@ internal fun DrawScope.town(motif: LocalMotif, width: Float, x: Float, pop: Floa
     return if (event) Cream else BrandInk
 }
 
+private fun DrawScope.pin(prop: LocalProps, x: Float, y: Float, angle: Float, pop: Float) {
+    val size = 12.5f + pop
+    val center = Offset(x, y)
+    drawCircle(BrandInk, size + 1.3f, center + Offset(0f, 1f))
+    drawCircle(Cream, size, center)
+    withTransform({
+        translate(x, y)
+        rotate(angle + angle * pop * .4f, Offset.Zero)
+        scale(size / 25f, size / 25f, Offset.Zero)
+        translate(-20f, -20f)
+    }) { prop.item(this) }
+}
+
 /** A short, edge-to-edge scene for an opened pass. Late facts can update
  * the prop without restarting the entry animation or moving the text. */
 @Composable internal fun DetailStrip(event: Boolean, look: LocalLook, modifier: Modifier = Modifier) {
     val motif = look.motif
     val scene = LocalScenery.of(look.occasion)
-    val props = remember(look) { if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look) }
+    val props = remember(motif, look.hat, look.occasion) {
+        if (motif == LocalMotif.PLAIN) null else LocalProps.forLook(look.copy(extras = emptyList()))
+    }
+    val pins = remember(look.extras) { look.extras.map { LocalProps.forLook(LocalLook(it)) } }
     val motion = motionEnabled()
     val entry = remember(event, motion) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(entry) { if (motion) entry.animateTo(1f, tween(760, easing = LinearEasing)) }
@@ -386,6 +402,21 @@ internal fun DrawScope.town(motif: LocalMotif, width: Float, x: Float, pop: Floa
                 val half = if (motif.food) 23f else 15f
                 panel(hand.x-half,y,half*2,5f,2.5f,Cream,BrandInk)
                 translate(hand.x-20,y-36) { props.item(this) }
+                if (pins.isNotEmpty()) {
+                    // Keep a clear lane for the stamp (ends at 66), the hat and the tray.
+                    // Prefer the food pairing above the plate. Tall items need more room.
+                    val trayX = x - if (motif.food) 77f else 83f
+                    val trayFits = trayX >= 83f
+                    val shoulderX = x + 56f
+                    val shoulderFits = shoulderX + 17f <= width
+                    val trayFirst = trayFits && (motif.food || !shoulderFits ||
+                        scene == LocalScenery.ORBIT || scene == LocalScenery.REEF || scene == LocalScenery.STANDS)
+                    val next = if (pins.size > 1 && width >= 282f) pins[1] else null
+                    val aboveTray = if (trayFirst) pins.first() else next
+                    val shoulder = if (trayFirst) next else pins.first()
+                    if (trayFits && aboveTray != null) pin(aboveTray, trayX, 17f - pop, -12f, pop)
+                    if (shoulderFits && shoulder != null) pin(shoulder, shoulderX, 48f - pop*6, 11f, pop)
+                }
             }
         }
     }

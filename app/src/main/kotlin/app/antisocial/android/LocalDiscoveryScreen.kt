@@ -240,7 +240,7 @@ import java.time.format.DateTimeFormatter
     LocalDetailSheet(onDismiss, activity, action = { DetailSave(saved, onSave) }) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal=16.dp)
             .testTag("Business details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            val look = placeLook(value)
+            val look = placeLook(value, details = true)
             DetailPass(value.name, subtitle, value.status, event=false, look=look, badge={ PlacePassStamp(look.motif) }) {
                 if (locations.size > 1 && onLocation != null) PlaceLocations(value, locations, area, unit, onLocation)
                 if (value.address.isNotBlank()) DetailRow(Icons.Rounded.LocationOn, "Address", value.address)
@@ -515,7 +515,7 @@ internal fun eventTime(event:LocalEvent,area:LocalArea?,compact:Boolean=false):S
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp)
             .testTag("Event details"), verticalArrangement=Arrangement.spacedBy(12.dp)) {
             DetailPass(value.title, eventTime(value,area), value.status.takeUnless { it=="scheduled" }.orEmpty(),
-                event=true, look=remember(value.title,value.evidence) { LocalMotif.look(value) }, badge={ EventStamp(value,area) }) {
+                event=true, look=remember(value.title,value.evidence,value.description) { LocalMotif.look(value) }, badge={ EventStamp(value,area) }) {
                 val address = value.address.ifBlank { value.locality }
                 if (value.venue.isNotBlank()) DetailRow(Icons.Rounded.Place,"Venue",value.venue)
                 if (address.isNotBlank() && !value.venue.equals(address, ignoreCase=true))

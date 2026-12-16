@@ -42,12 +42,15 @@ enum class LocalMotif {
         }
 
         private val camel = Regex("([a-z])([A-Z])")
-        private fun words(text: String): String {
-            val label = text.take(256)
+        private fun words(text: String, limit: Int = 256): String {
+            val label = text.take(limit)
             if (label.isBlank()) return ""
             if (label.length <= 64 && label.all { it in 'a'..'z' }) return " $label "
             val spaced = if (camel.containsMatchIn(label)) label.replace(camel,"$1 $2") else label
-            return SearchText.words(spaced, maxWords = 40).joinToString(" ", prefix = " ", postfix = " ")
+            val result = SearchText.words(spaced, maxWords = if (limit > 256) 80 else 40)
+                .joinToString(" ", prefix = " ", postfix = " ")
+            // Keep the food phrase from contributing a pet at the same time.
+            return if (" hot dog" in result) result.replace(" hot dog ", " hotdog ").replace(" hot dogs ", " hotdogs ") else result
         }
 
         private val dish = Rules(
@@ -163,7 +166,7 @@ enum class LocalMotif {
             group(FILM, "cinema|movie|movies|film|film screening|drive in movie|screening event|outdoor screening"),
             group(STAGE, "theater|theatre|musical|ballet|opera|performing arts|drama|audition|stage show|puppet|puppets|puppetry"),
             group(ART, "art|arts|artwork|artwalk|gallery|museum|craft|crafts|crafting|painting|pottery|exhibit|exhibition|paint|drawing|watercolor|ceramics|knitting|crochet|handicraft|sculptor|graphic design"),
-            group(MUSIC, "music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
+            group(MUSIC, "music|concert|concerts|gig|gigs|jazz|orchestra|choir|symphony|karaoke|dance|dancing|recital|dj|nightclub|night club|live band|live performance|live set|acoustic|guitar|piano|saxophone|violin|live bands|jam session|songwriter|singer songwriter|tribute band|battle of the bands|blues|bandstand|musical instrument|bluegrass|salsa dancing|symphonic|music festival"),
             group(BOOKS, "library|libraries|bookstore|books|bookshop|book club|book sale|book signing|book fair|storytime|story time|storytimes|storytelling|story hour|read aloud|literary|reading|poetry|author talk"),
             group(TOOLS, "repair|repairs|hardware|fix it|tools|diy|woodworking"),
             group(HIKE, "outdoors|outdoor"),
@@ -176,9 +179,12 @@ enum class LocalMotif {
         private val generic = terms("local business|place|organization|establishment")
         private val retail = terms("shop|store|retail|clothes|clothing|boutique|shoes|mall|shopping center|wholesale|kiosk|second hand")
 
-        fun place(business: LocalBusiness): LocalMotif = look(business).motif
+        fun place(business: LocalBusiness): LocalMotif = look(business, details = false).motif
 
-        fun look(business: LocalBusiness): LocalLook {
+        fun look(business: LocalBusiness, details: Boolean = true): LocalLook =
+            decorate(businessLook(business), business.name, business.description, details, isPlace = true)
+
+        private fun businessLook(business: LocalBusiness): LocalLook {
             val category = words(business.category)
             val isFood = category.matchesAny(dining)
             premises.exact(category)?.let { return LocalLook(it) }
@@ -278,15 +284,25 @@ enum class LocalMotif {
 
         fun event(title: String): LocalMotif {
             val s = words(title)
-            return seasonal(s) ?: activityTitle(s) ?: PLAIN
+            (seasonal(s) ?: LocalSymbols.holiday(title))?.let { return it }
+            activityTitle(s)?.let { return it }
+            var fallback = PLAIN
+            LocalSymbols.scan(title.take(256)) {
+                if (it != FESTIVAL) return it
+                fallback = it
+            }
+            return fallback
         }
 
-        fun look(event: LocalEvent): LocalLook {
+        fun look(event: LocalEvent): LocalLook =
+            decorate(eventLook(event), event.title, event.description, details = true, isPlace = false)
+
+        private fun eventLook(event: LocalEvent): LocalLook {
             val text = words(event.title)
-            val holiday = seasonal(text)
+            val holiday = seasonal(text) ?: LocalSymbols.holiday(event.title)
             val theme = activityTitle(text)
             if (holiday != null) {
-                // A holiday concert|caroling|christmas carols can carry a note under string lights. Keep the
+                // A holiday concert can carry a note under string lights. Keep the
                 // familiar holiday picture for a plain parade or celebration.
                 return when (theme) {
                     MUSIC, STAGE, FILM, RUN, BIKE, BOOKS, ART, TRIVIA, GAMES, COMEDY, YOGA ->
@@ -295,8 +311,7 @@ enum class LocalMotif {
                 }
             }
             if (theme != null) return LocalLook(theme)
-            // Some titles are just the name of a show. Only use an explicit,
-            // source-attributed category as a fallback. Never scan the venue or body.
+            // An explicit category beats incidental details in the announcement.
             for (item in event.evidence.asSequence().take(96)) {
                 if (item.field == "event category" || item.field == "event type") {
                     val fallback = LocalMotif.event(item.value)
@@ -304,6 +319,69 @@ enum class LocalMotif {
                 }
             }
             return LocalLook(PLAIN)
+        }
+
+        private val links = Regex("""(?i)(?:https?://|www\.)\S+""")
+        private val nearby = terms("next door|nearby|across from|around the corner|next to")
+
+        // Additional clues only dress the card. They never become tags, search
+        // terms, dietary claims or business facts. Keep the result row cheap.
+        private fun decorate(
+            base: LocalLook, headline: String, description: String, details: Boolean, isPlace: Boolean
+        ): LocalLook {
+            val generic = base.motif == PLAIN || base.motif == SHOP || base.motif == DINING
+            if (!details && !generic) return base
+            val title = headline.take(256)
+            val body = description.take(512).let {
+                if ("//" in it || "www." in it) it.replace(links, " ") else it
+            }
+            var look = base
+            var confetti = false
+            var first: LocalMotif? = null
+            var second: LocalMotif? = null
+            fun note(item: LocalMotif) {
+                if (item == look.motif || item == look.occasion || item == first || second != null) return
+                if (look.motif == PLAIN || look.motif == SHOP ||
+                    (look.motif == DINING && (item.food || item == FOOD_TRUCK))) {
+                    look = LocalLook(item)
+                } else if (details) {
+                    if (first == null) first = item else second = item
+                }
+            }
+            fun clues(raw: String, isTitle: Boolean) {
+                if (raw.isEmpty()) return
+                LocalSymbols.scan(raw) {
+                    // Party punctuation is common on otherwise unrelated announcements.
+                    if (it == FESTIVAL) confetti = true else note(it)
+                }
+                // The primary place selector already examined the name. No need
+                // to tokenize it again to draw a result row.
+                if (isTitle && !details) return
+                if (second != null || (!details && look.motif != base.motif)) return
+                val s = words(raw, limit = 512)
+                if (!isTitle && s.matchesAny(nearby)) return
+                if (!isTitle && generic) {
+                    val hint = if (isPlace) dish(s) ?: activity(s) ?: premises(s) else seasonal(s) ?: activityTitle(s)
+                    hint?.let(::note)
+                }
+                // Avoid generic hosts and amenities as extra props. A single
+                // recognizable word is enough, even when it follows a hashtag.
+                if (!details && look.motif != DINING) return
+                for ((item, labels) in dish.groups) {
+                    if (item != GRILL && s.matchesAny(labels)) note(item)
+                    if (second != null) return
+                }
+                if (!details) return
+                for ((item, labels) in activity.groups) {
+                    if (item == KIDS || item == PLANT || item == SCHOOL || item == SPORT || item == TOOLS) continue
+                    if (s.matchesAny(labels)) note(item)
+                    if (second != null) return
+                }
+            }
+            clues(title, true)
+            if (second == null && (details || look == base)) clues(body, false)
+            if (confetti && look.motif == PLAIN) note(FESTIVAL)
+            return if (first == null) look else look.copy(extras = listOfNotNull(first, second))
         }
     }
 }
@@ -337,5 +415,6 @@ enum class LocalHat {
 data class LocalLook(
     val motif: LocalMotif,
     val hat: LocalHat? = LocalHat.forDish(motif),
-    val occasion: LocalMotif = motif
+    val occasion: LocalMotif = motif,
+    val extras: List<LocalMotif> = emptyList()
 )

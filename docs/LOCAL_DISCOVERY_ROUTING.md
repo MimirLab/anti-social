@@ -154,16 +154,23 @@ For events, the activity in the headline takes priority over a host. Jazz at
 the aquarium gets a music note. An evening at the aquarium gets a fish.
 For an opaque show title, the reader can use the publisher's specific JSON-LD
 event type or a bounded sample of iCalendar categories from the same record.
-These fields retain source attribution. The artwork never scans the description,
-address or search terms. A Halloween 5K can combine a running shoe with a
-witch hat and bats. Dates alone never trigger holiday art. The date stamp
-stays in place throughout the animation.
+These fields retain source attribution. A Halloween 5K can combine a running
+shoe with a witch hat and bats. Dates alone never trigger holiday art.
+
+One word or emoji in the name, title or first 512 characters of the description
+can fill in a generic illustration. The selector doesn't use addresses, user
+queries or linked pages. An opened card can also pick up two small props. A
+pizzeria mentioning live music keeps its pizza and gets a music note above it.
+`LocalSymbols` maps the emoji to existing drawings. Repeated cues use one
+spot. These are playful associations, so a mention of a dog, for example,
+doesn't establish a venue's pet policy.
 
 `LocalProps` draws miniatures from built-in paths. Its eight-entry cache holds
 only drawings keyed by theme. `LocalScenery` shares backgrounds across related
-activities and uses the header's existing one-shot animation. Result icons
-stay still and the header respects reduced motion. Artwork makes no network
-requests and supplies no evidence to search, ranking or routing.
+activities and uses the header's existing one-shot animation. Available width
+and the tray and scene determine which props fit. The date stamp and result
+icons stay still and the header respects reduced motion. Artwork makes no
+network requests and supplies no evidence to search, ranking or routing.
 
 When adding a theme, give it a reachable listing or calendar example in
 `LocalMotifTest`. The test runs the directory vocabulary through the selector

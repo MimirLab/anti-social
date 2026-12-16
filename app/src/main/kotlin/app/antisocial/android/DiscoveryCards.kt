@@ -31,8 +31,10 @@ import app.antisocial.core.*
 import java.time.*
 import java.time.format.TextStyle
 
-@Composable internal fun placeLook(place: LocalBusiness): LocalLook =
-    remember(place.category, place.name, place.evidence, place.keywords) { LocalMotif.look(place) }
+@Composable internal fun placeLook(place: LocalBusiness, details: Boolean = false): LocalLook =
+    remember(place.category, place.name, place.evidence, place.keywords, place.description, details) {
+        LocalMotif.look(place, details)
+    }
 
 /** The tray has the specific item, so the second symbol stays simple. */
 @Composable internal fun PlacePassStamp(motif: LocalMotif) = ShopStamp(when {

@@ -382,11 +382,24 @@ class LocalDiscoveryTest {
         }
     }
 
-    @Test fun outingScenesSettleAfterOneBowAndKeepEventDates() {
-        val shows=listOf("Star party","Jazz concert","Nature walk","Farmers’ market","Halloween 5K","Christmas storytime")
-            .mapIndexed { i,title -> LocalEvent("fixture-scene-$i",title,LocalEventTime("2032-"+listOf("06-18","07-11","08-08","09-03","10-31","12-19")[i],allDay=true)) }
+    @Test fun outingScenesSettleAfterOneBowAndKeepEventDates() = lineup(false)
+    @Test fun mixedOutingsKeepTheirDateAndSettleWithTheRobot() = lineup(true)
+
+    private fun lineup(mixed: Boolean) {
+        fun show(day: String, title: String, clue: String = "") = LocalEvent("fixture-scene-$day", title,
+            LocalEventTime("2032-$day", allDay=true), description=if (mixed) clue else "")
+        val shows = listOf(
+            show("06-18","Star party","Bring a camera 📸"), show("07-11","Jazz concert"),
+            show("08-08","Nature walk"), show("09-03","Farmers’ market"),
+            show("10-31","Halloween 5K","Dogs welcome! 🐾"), show("12-19","Christmas storytime","Hot coffee ☕")
+        )
+        val places = listOf(
+            LocalBusiness("counter","Corner Pizza","restaurant","Fridays 🎸"),
+            LocalBusiness("library","Book Nook","bookstore","Pour-over coffee and pastries ☕🥐"),
+            LocalBusiness("pier","Reef House","aquarium","Evening shows with live music")
+        )
         val capture=InstrumentationRegistry.getArguments().getString("captureOutings")=="true"
-        val dir=File(ui.activity.getExternalFilesDir("validation"),"outing-scenes").apply { mkdirs() }
+        val dir=File(ui.activity.getExternalFilesDir("validation"),if(mixed) "pairings" else "outing-scenes").apply { mkdirs() }
         val motion=android.animation.ValueAnimator.areAnimatorsEnabled()
         ui.mainClock.autoAdvance=false
         try {
@@ -394,11 +407,15 @@ class LocalDiscoveryTest {
                 ui.activity.setContent {
                     ReaderTheme(false) {
                         Column(Modifier.fillMaxWidth().testTag("Outing scenes"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            for (event in shows) {
-                                val look=remember(event) { LocalMotif.look(event) }
+                            for ((index,event) in shows.withIndex()) {
+                                val place = if (mixed && index in 1..3) places[index-1] else null
+                                val look = if (place != null) placeLook(place,details=true) else remember(event) { LocalMotif.look(event) }
+                                if (mixed) check(look.extras.isNotEmpty())
                                 Box(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(18.dp))) {
-                                    DetailStrip(true,look,Modifier.fillMaxSize())
-                                    Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) { EventStamp(event,null) }
+                                    DetailStrip(place==null,look,Modifier.fillMaxSize())
+                                    Box(Modifier.align(Alignment.CenterStart).padding(start=16.dp)) {
+                                        if(place==null) EventStamp(event,null) else PlacePassStamp(look.motif)
+                                    }
                                 }
                             }
                         }
@@ -449,6 +466,10 @@ class LocalDiscoveryTest {
         assertEquals(position,name.getUnclippedBoundsInRoot())
         ui.onNodeWithText("8 Example Lane").assertIsDisplayed()
         evidence("burger-counter")
+        ui.runOnIdle { shop.value = shop.value.copy(description="Live music every Friday 🎸") }
+        ui.onNodeWithText("Live music every Friday 🎸").assertExists()
+        assertEquals(position,name.getUnclippedBoundsInRoot())
+        evidence("burger-with-music")
         for ((title,day) in listOf("Halloween parade" to "2032-10-31","Yule market" to "2032-12-19","Summer fireworks" to "2032-07-04")) {
             val event = LocalEvent("fixture-holiday",title,LocalEventTime(day,allDay=true),venue="Festival Hall")
             ui.runOnIdle {

@@ -116,7 +116,44 @@ class LocalMotifTest {
         assertEquals(LocalLook(MUSIC,occasion=YULE),outing("Christmas jazz concert"))
         assertEquals(LocalLook(RUN,occasion=HALLOWEEN),outing("Halloween 5K"))
         assertEquals(LocalLook(HALLOWEEN),outing("Halloween parade"))
-        assertEquals(LocalLook(PLAIN),LocalMotif.look(LocalEvent("fixture","Sunset",start,venue="Gym",description="Come for music and drinks")))
+        val vague = LocalEvent("fixture","Sunset",start,venue="Gym")
+        assertEquals(LocalLook(PLAIN),LocalMotif.look(vague))
+        assertEquals(MUSIC,LocalMotif.look(vague.copy(description="Come for music and drinks")).motif)
+    }
+
+    @Test fun aSingleWordOrSymbolCanDressAnOutingWithoutReplacingItsMainProp() {
+        val plain = LocalEvent("fixture","Friday night",LocalEventTime("2032-05-10",allDay=true))
+        fun show(text: String, title: String = plain.title) = LocalMotif.look(plain.copy(title=title,description=text))
+        assertEquals(BOAT,show("Bring your kayak!").motif)
+        assertEquals(ART,show("🎨").motif)
+        assertEquals(RUN,show("🏃🏽‍♀️").motif)
+        assertEquals(MUSIC,LocalMotif.event("🎶"))
+        assertEquals(MUSIC,LocalMotif.event("🎉✨💃"))
+        assertEquals(LocalLook(ART),show("🎉🎉📣✨📍🎨🎨🥳"))
+        assertEquals(LocalLook(FESTIVAL),show("🎉🥳"))
+        assertEquals(LocalLook(MUSIC),show("🎊 #Jazz ✨🎉"))
+        assertEquals(LocalLook(RUN,occasion=HALLOWEEN),show("","🎃 5K"))
+        assertEquals(LocalLook(BOOKS,occasion=YULE),show("","🎄 Storytime"))
+        assertEquals(LocalLook(MUSIC,extras=listOf(PIZZA)),show("Pizza after the show 🍕🍕","Jazz concert"))
+        assertEquals(LocalLook(RUN,occasion=HALLOWEEN,extras=listOf(PETS)),show("🐾","Halloween 5K"))
+        assertEquals(listOf(MUSIC,BOAT),show("🎸🎸🛶📷","Yoga class").extras)
+        assertEquals(PLAIN,show("See https://example.org/pizza or https://example.org/music").motif)
+        assertEquals(PLAIN,show("x".repeat(512)+"🎸").motif)
+        assertEquals(PLAIN,show("📍 Looking forward to it! ✨").motif)
+        assertEquals(HOT_DOG,show("Hot dog night").motif)
+        assertEquals(emptyList(),show("Hot dog night").extras)
+
+        val slice=place("restaurant","Corner Pizza")
+        for (cue in listOf("🎸","Live music","Piano","🎵 music 🎶","Friday #jazz")) {
+            val enriched = slice.copy(description=cue)
+            assertEquals(LocalLook(PIZZA,extras=listOf(MUSIC)),LocalMotif.look(enriched))
+            assertEquals(LocalLook(PIZZA),LocalMotif.look(enriched,details=false))
+        }
+        val cafe=place("restaurant").copy(description="🍕 and beer")
+        assertEquals(PIZZA,LocalMotif.place(cafe))
+        assertEquals(LocalLook(PIZZA,extras=listOf(BREW)),LocalMotif.look(cafe))
+        assertEquals(LocalLook(BOOKS,extras=listOf(COFFEE,BREAD)),
+            LocalMotif.look(place("bookstore").copy(description="Coffee ☕🥐")))
     }
 
     @Test fun everyIllustrationHasAPathFromAListingOrEvent() {
